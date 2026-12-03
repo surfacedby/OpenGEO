@@ -8,6 +8,74 @@ import { projectInput, jobInput } from "../server/contracts.js";
 import { exportProject, reportMarkdown } from "../server/export.js";
 import { importProject, previewImport, restoreBackup } from "../server/import.js";
 import { comparisonKey, recheckComparison, summarize } from "../server/analysis.js";
+import { parsePage } from "../server/audit.js";
+
+test("backup restores reviewed suggestions, competitors and recommendation evidence to their originating checks", () => {
+  const directory = mkdtempSync(join(tmpdir(), "opengeo-review-restore-")), store = new Store(directory);
+  try {
+    const project = store.createProject(projectInput.parse({ domain: "example.com", brand: "Example" }));
+    const start = (kind: string, scope = {}) => store.enqueue(jobInput.parse({ projectId: project.id, kind, ...scope }), "portable-" + kind);
+    const finish = (id: string, result: object) => store.updateJob(id, { status: "completed", result });
+    const audit = start("audit");
+    const page = parsePage("https://example.com/", 200, "<title>Example</title>");
+    store.put("page", project.id, audit.id, page);
+    finish(audit.id, {});
+    const suggestions = start("discover", { auditJobId: audit.id });
+    finish(suggestions.id, { version: 4, pagesRead: 1, auditJobId: audit.id, model: "private-fixture",
+      questions: [{ text: "Where can I find examples?", intent: "discover", pageIds: [page.id],
+        sources: [{ url: page.url, title: "Example" }] }] });
+    const check = start("measure");
+    const answer = { id: "answer", projectId: project.id, jobId: check.id, prompt: "Which example?", platform: "chat_gpt",
+      provider: "chatgpt" as const, locale: "en-US", model: "private-fixture", surface: "api" as const,
+      observedAt: new Date().toISOString(), answer: "Read Example Guides.", mentioned: true, cited: false,
+      citations: [{ url: "https://example.org/" }], costUsd: 0 };
+    store.put("observation", project.id, check.id, answer);
+    const sites = { competitors: [], references: [{ name: "Example Guides", domain: "example.org", role: "reference",
+      observationIds: [answer.id], category: "publisher", categoryEvidence: { observationId: answer.id, quote: "Example Guides", source: "answer" } }] };
+    finish(check.id, { metrics: summarize([answer], 1), comparisonKey: comparisonKey(project, check, [answer]), ...sites });
+    const roles = start("competitors", { measurementJobId: check.id });
+    finish(roles.id, { measurementJobId: check.id, ...sites });
+    const advice = start("diagnose", { measurementJobId: check.id });
+    finish(advice.id, { findings: 0, measurementJobId: check.id, pagesReviewed: 1, model: "private-fixture" });
+    const archive = exportProject(store, project.id);
+    assert.doesNotMatch(JSON.stringify(archive), /private-fixture/);
+    const copy = importProject(store, archive).project;
+    const jobs = store.jobs(copy.id);
+    const saved = (kind: string) => jobs.find(job => job.kind === kind)!;
+    const savedPage = store.pages(copy.id)[0], savedAnswer = store.observations(copy.id)[0];
+    assert.deepEqual((saved("discover").result as any).questions[0].pageIds, [savedPage.id]);
+    assert.equal(saved("discover").auditJobId, saved("audit").id);
+    assert.equal(saved("competitors").measurementJobId, saved("measure").id);
+    for (const kind of ["measure", "competitors"]) {
+      const site = (saved(kind).result as any).references[0];
+      assert.deepEqual(site.observationIds, [savedAnswer.id]);
+      assert.equal(site.categoryEvidence.observationId, savedAnswer.id);
+    }
+    assert.equal((saved("diagnose").result as any).measurementJobId, saved("measure").id);
+    assert.equal(saved("diagnose").measurementJobId, saved("measure").id);
+    const invalid = { ...archive, jobs: archive.jobs.map(job => job.id === roles.id
+      ? { ...job, result: { ...sites, measurementJobId: audit.id } } : job) };
+    assert.throws(() => importProject(store, invalid), /unrelated or missing evidence/);
+    assert.equal(store.projects().length, 2);
+    finish(roles.id, sites);
+    const legacyReview = exportProject(store, project.id).jobs.find(job => job.id === roles.id)?.result;
+    assert.equal((legacyReview as { measurementJobId?: string })?.measurementJobId, check.id);
+  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+test("the same backup can restore a deleted copy and subsequent retries reuse the replacement", () => {
+  const directory = mkdtempSync(join(tmpdir(), "opengeo-repeat-restore-")), store = new Store(directory);
+  try {
+    const project = store.createProject(projectInput.parse({ domain: "example.com", brand: "Example" }));
+    const backup = { format: "opengeo-backup", version: 1, projects: [exportProject(store, project.id)] };
+    const first = restoreBackup(store, backup)[0].project;
+    store.deleteProject(first.id, first.domain);
+    const next = restoreBackup(store, backup)[0];
+    assert.equal(next.replayed, false);
+    assert.notEqual(next.project.id, first.id);
+    assert.equal(restoreBackup(store, backup)[0].project.id, next.project.id);
+    assert.deepEqual(new Set(store.projects().map(row => row.id)), new Set([project.id, next.project.id]));
+  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
 test("portable restore isolates projects, preserves evidence provenance, and cannot replay paid work", () => {
   const directory = mkdtempSync(join(tmpdir(), "opengeo-import-test-")),
     store = new Store(directory);
@@ -122,6 +190,9 @@ test("restore preserves run order, current drafts, comparable checks and artifac
     assert.match(reportMarkdown(store, restored.id), /Brand mentions: 100\.0%/);
     assert.equal(restoredJobs.filter((job) => ["queued", "running", "paused"].includes(job.status)).length, 0);
     const before = store.projects().length;
+    const changedPlan = source.jobs.map(job => job.kind === 'measure'
+      ? { ...job, result: { ...job.result, reportedPrompts: ['Different question?'] } } : job);
+    assert.throws(() => importProject(store, { ...source, jobs: changedPlan }), /does not match/);
     assert.throws(() => previewImport(store, { ...source, content: [{ ...source.content[0], jobId: "foreign-job" }] }));
     assert.throws(() => previewImport(store, { ...source, content: [{ ...source.content[0], id: source.observations[0].id }] }));
     assert.equal(store.projects().length, before);

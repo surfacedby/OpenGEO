@@ -1,9 +1,10 @@
 import { Store } from "./storage.js";
-import type { Finding, PageEvidence, ManagedSourceEvidence } from "./contracts.js";
+import type { Finding, Job, PageEvidence, ManagedSourceEvidence } from "./contracts.js";
 import type { PortableContent } from "./import.js";
 import { portableJobResult, completedBrandMeasurement, measurementTime, analysisMeasurementId } from "./portable-results.js";
 import { currentFindings } from "./presentation.js";
 import { publicObservation, publicArtifact } from './public-results.js';
+import { portableReview } from './portable-reviews.js';
 export { escapeHtml } from "./markdown.js";
 export function exportProject(store: Store, id: string) {
   return {
@@ -27,6 +28,7 @@ export function exportProject(store: Store, id: string) {
           spentUsd,
           costBasis,
           topicId,
+          measurementJobId,
         }) => ({
           id,
           kind,
@@ -35,7 +37,7 @@ export function exportProject(store: Store, id: string) {
           status,
           createdAt,
           updatedAt,
-          result: portableJobResult({ kind, result }),
+          result: backupResult({ id, kind, status, result, measurementJobId }),
           spentUsd,
           costBasis,
           topicId,
@@ -47,6 +49,10 @@ export function exportProject(store: Store, id: string) {
     findings: store.findings(id),
     content: store.portableArtifacts<PortableContent>(id, "content").map(publicArtifact),
   };
+}
+function backupResult(job: Pick<Job, 'id' | 'kind' | 'status' | 'result' | 'measurementJobId'>) {
+  const reading = portableJobResult(job), review = portableReview(job);
+  return reading ? { ...reading, ...review } : review;
 }
 export function reportMarkdown(store: Store, id: string) {
   const p = store.project(id),

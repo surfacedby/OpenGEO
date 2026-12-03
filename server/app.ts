@@ -28,7 +28,7 @@ import { topicScope, topicSummaries, topicView, normalizeTopics, withTopicChecks
 import { workspacePresentation, currentFindings } from "./presentation.js";
 import { auditFindings, auditFindingPresentation } from './audit.js';
 import { SiteIcons } from "./site-icons.js";
-import { displayedMeasurement } from "./portable-results.js";
+import { displayedMeasurement, measurementPrompts } from "./portable-results.js";
 import { UsageSharing } from "./usage.js";
 import {
   measurementMetrics,
@@ -345,9 +345,7 @@ export async function createApp(
       measure = displayedMeasurement(brandJobs, (job) => store.answerCount(id, job.id));
     const observations = measure ? store.observations(id, measure.id) : [];
     const snapshot = measure ? store.step(measure.id, "project") : undefined;
-    const prompts = snapshot?.body
-      ? JSON.parse(snapshot.body).prompts
-      : project.prompts;
+    const prompts = measure ? measurementPrompts(measure, snapshot?.body ? JSON.parse(snapshot.body).prompts : null) : project.prompts;
     const coverage = auditCoverage.safeParse((audit?.result as any)?.coverage);
     const pages = audit && pageMode === 'full' ? store.pageSummaries(id, audit.id) : [];
     const pageFindings = new Map<string, Finding[] | null>();
@@ -365,9 +363,8 @@ export async function createApp(
       const copy = current?.find(item => item.kind === finding.kind);
       return copy ? { ...finding, title: copy.title, description: copy.description, steps: copy.steps } : finding;
     });
-    const metrics = measurementMetrics(measure, observations, measure ? prompts.length : 0);
-    const presentation = workspacePresentation(brandJobs, measure, observations,
-      snapshot?.body ? prompts : measure ? null : project.prompts, metrics.requested, pages);
+    const metrics = measurementMetrics(measure, observations, measure ? (prompts?.length ?? observations.length) : 0);
+    const presentation = workspacePresentation(brandJobs, measure, observations, prompts, metrics.requested, pages);
     if (pageMode === 'lazy' && audit) presentation.audit = store.pageCatalog.summary(id, audit.id);
     const auditCounts = pageMode === 'lazy' ? store.pageCatalog.findingCounts(id, audit?.id) : { total: 0, done: 0 };
     return {

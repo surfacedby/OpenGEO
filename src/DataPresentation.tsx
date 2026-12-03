@@ -50,9 +50,10 @@ export function MeasurementScope({
 }: {
   measurement: Job;
   observations: Observation[];
-  missing: number;
+  missing: number | null;
 }) {
   const latest = observations.at(-1);
+  const collecting = !completedMeasurement(measurement) && ['queued', 'running', 'paused'].includes(measurement.status);
   return (
     <div className="measurement-scope" aria-label="Current measurement scope">
       {measurement.provider &&
@@ -78,8 +79,8 @@ export function MeasurementScope({
       {measurement.status !== "completed" && (
         <span className="badge">{completedMeasurement(measurement) ? 'Answers ready' : ({ queued: 'Waiting to start', running: 'Collecting answers', paused: 'Paused', failed: 'Did not finish', cancelled: 'Stopped' } as Record<string, string>)[measurement.status] ?? measurement.status}</span>
       )}
-      {missing > 0 && (
-        <span className={['queued', 'running', 'paused'].includes(measurement.status) ? '' : 'scope-missing'}>{missing} {missing === 1 ? 'answer' : 'answers'} {['queued', 'running', 'paused'].includes(measurement.status) ? 'remaining' : 'missing'}</span>
+      {missing !== null && missing > 0 && (
+        <span className={collecting ? '' : 'scope-missing'}>{missing} {missing === 1 ? 'answer' : 'answers'} {collecting ? 'remaining' : 'missing'}</span>
       )}
       <details>
         <summary>
@@ -716,6 +717,12 @@ export function AnswerList({ observations }: { observations: Observation[] }) {
   </div>;
 }
 
+function AnswerDate({ answer }: { answer: Observation }) {
+  if (answer.cached && !answer.capturedAt) return <span>Reused answer, original date unknown</span>;
+  const date = answer.capturedAt ?? answer.observedAt;
+  return <time dateTime={date}>{answer.cached ? 'Reused from ' : ''}{dateTime(date)}</time>;
+}
+
 export function AnswerCard({ observation: o }: { observation: Observation }) {
   const [open, setOpen] = useState(false);
   const [detailTab, setDetailTab] = useState<'answer' | 'sources' | 'searches'>('answer');
@@ -736,13 +743,13 @@ export function AnswerCard({ observation: o }: { observation: Observation }) {
       <div className="answer-preview" dangerouslySetInnerHTML={{ __html: markdownHtml(markdownSummary(o.answer)) }} />
       <div className="answer-meta">
         <span><ProviderIcon provider={o.platform} size={14} />{platformLabel(o.platform)}</span>
-        <time dateTime={o.observedAt}>{dateTime(o.observedAt)}</time>
+        <AnswerDate answer={o} />
         {domains.length > 0 && <span className="source-stack" aria-label={sources.length + " source links"}>{domains.slice(0, 4).map((domain) => <SiteIcon key={domain} projectId={o.projectId} domain={domain} size={18} />)}<span>{sources.length} {sources.length === 1 ? "source" : "sources"}</span></span>}
         {!domains.length && <span>No source links</span>}
       </div>
       <button className="text-button answer-open" onClick={() => { setDetailTab('answer'); setOpen(true); }}>Read full answer and sources <ArrowRight size={14} /></button>
       {open && <Dialog title="Answer and sources" close={() => setOpen(false)} variant="drawer"><div className="answer-reader">
-        <div className="answer-reader-heading"><span><ProviderIcon provider={o.platform} size={20} />{platformLabel(o.platform)}<time dateTime={o.observedAt}>{dateTime(o.observedAt)}</time></span><h3>{o.prompt}</h3><p>{o.cited ? 'This answer links to your website.' : o.mentioned ? 'This answer names your brand without linking to your website.' : 'Your brand was not detected in this answer.'}</p></div>
+        <div className="answer-reader-heading"><span><ProviderIcon provider={o.platform} size={20} />{platformLabel(o.platform)}<AnswerDate answer={o} /></span><h3>{o.prompt}</h3><p>{o.cited ? 'This answer links to your website.' : o.mentioned ? 'This answer names your brand without linking to your website.' : 'Your brand was not detected in this answer.'}</p></div>
         <Tabs label="Answer details" panelId={detailId} value={detailTab} onChange={setDetailTab} items={[{ value: 'answer', label: 'Answer', icon: FileText }, { value: 'sources', label: 'Sources', icon: Link, count: sources.length + (o.retrievedSources?.length ?? 0) }, { value: 'searches', label: 'Searches', icon: Search, count: searches.length || undefined }]} />
         <div className="answer-detail-panel" id={detailId} role="tabpanel" aria-label={detailTab === 'answer' ? 'Answer' : detailTab === 'sources' ? 'Sources' : 'Searches'}>
         {detailTab === 'answer' ? <div className="document-preview answer-document" lang={o.locale} dir={['ar', 'fa', 'he', 'ur'].includes(o.locale.split('-')[0]) ? 'rtl' : 'ltr'} dangerouslySetInnerHTML={{ __html: markdownHtml(o.answer) }} /> : detailTab === 'sources' ? <>

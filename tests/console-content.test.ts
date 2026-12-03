@@ -133,7 +133,11 @@ test("managed drafts preserve approved quotes, survive interrupted collection, s
       assert.deepEqual(requests.at(-1)!.body.source_urls, ["https://example.com/"]);
       data = { id: quoteId, domain_id: domainId, operation: "content", estimated_credits: 4, estimated_usd: '0.40', expires_at: new Date(Date.now() + (expired ? -3600000 : 3600000)).toISOString() };
     } else if (path === "/content/jobs") data = remote();
-    else if (path.endsWith("/cancel")) { cancelling = true; data = remote(); }
+    else if (path.endsWith("/cancel")) {
+      const id = String(request.headers["idempotency-key"]).split(":")[0];
+      assert.equal(store.job(id).error, "cancel_remote", "An app restart during cancellation must retain the pending remote charge");
+      cancelling = true; data = remote();
+    }
     else if (path.endsWith("/results")) data = { job: remote(), brief: "Explain reports for small teams.", draft: { title: "Reports", markdown: "# Rapports\n\nCréez un rapport utile.", html: "<script>private-fixture</script>" },
       review: { requires_human_review: true, claim_scope: "numeric_and_absolute_statements", coverage_complete: false,
         issues: [{ claim: "Always complete", support: "unsupported", evidence_urls: ["https://example.com/"] }], privatePrompt: "private-fixture" },

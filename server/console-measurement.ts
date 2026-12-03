@@ -36,12 +36,14 @@ function save(runner: Runner, job: Job, project: Project, input: Input, output: 
     observations.push({ id: row.id, projectId: project.id, jobId: job.id, provider: "console",
       prompt: row.question, answer: row.answer!, citations, platform: job.platform, model: row.model || "not-disclosed",
       locale: row.locale, surface: row.surface ?? "unknown", observedAt: row.observed_at,
+      ...(row.country && { country: row.country }),
       ...(typeof row.web_search_used === 'boolean' ? { webSearchConfirmed: row.web_search_used } : {}),
       ...(row.search_queries ? { searchQueries: row.search_queries } : {}),
       retrievedSources: otherSearchLinks(row.retrieved_sources, citations),
       ...presence(project, row.answer!, citations.map(source => source.url)), costUsd: null });
   }
   const result = { metrics: summarize(observations, input.questions.length),
+    reportedPrompts: input.questions.map(question => question.question),
     comparisonKey: comparisonKey(project, job, observations), profile: "selected_questions", terminalStatus: output.job.status,
     collectionCompletedAt: observations.map(row => row.observedAt).sort().at(-1) };
   runner.store.db.transaction(() => {

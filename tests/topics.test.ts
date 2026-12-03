@@ -17,6 +17,7 @@ import { ProviderError, jobInput, projectInput } from '../server/contracts.js';
 import { exportProject } from '../server/export.js';
 import { importProject } from '../server/import.js';
 import { parsePage } from '../server/audit.js';
+import { topicView, topicSummaries } from '../server/topics.js';
 
 const prompts = ['Which example tools publish reports?', 'How do teams share example reports?', 'What is the best example dashboard?'];
 const session = 'synthetic-topic-session';
@@ -298,6 +299,40 @@ test('export and import keep topics and the topic link on checks', async () => {
     const copy = f.store.project(restored.project.id);
     assert.deepEqual(copy.topics, project.topics);
     assert.deepEqual(f.store.jobs(copy.id).map(job => job.topicId), [launch.id]);
+  } finally { f.close(); }
+});
+
+test('restored topic trends use saved comparison evidence and a waiting recheck retains its last reading', async () => {
+  const f = fixture();
+  try {
+    const tracked = topic('Reports', [prompts[0]]);
+    const project = f.store.createProject(projectInput.parse({ domain: 'example.com', brand: 'Example', prompts, topics: [tracked] }));
+    const runner = new Runner(f.store, provider([]) as any);
+    f.store.set('measurementRequestEstimateUsd', .1);
+    for (const brand of ['Former name', 'Example', 'Example']) {
+      f.store.updateProject(project.id, { ...project, brand });
+      f.store.enqueue(measure(project.id, tracked.id), randomUUID());
+      await runner.tick();
+    }
+    const source = exportProject(f.store, project.id);
+    const restored = importProject(f.store, source).project;
+    const read = topicView(f.store, restored, restored.topics[0]);
+    assert.deepEqual(read.checks.map(check => check.comparable), [true, true, false]);
+    assert.equal(read.presentation.history.length, 2);
+    const legacy = importProject(f.store, { ...source, jobs: source.jobs.map(job => ({ ...job, result: null })) }).project;
+    const unscoped = topicView(f.store, legacy, legacy.topics[0]);
+    assert.equal(unscoped.observations.length, 1);
+    assert.equal(unscoped.metrics.requested, null);
+    assert.equal(unscoped.presentation.historyScopeAvailable, false);
+    assert.equal(unscoped.presentation.history.length, 0);
+    const next = f.store.enqueue(measure(restored.id, tracked.id), randomUUID());
+    f.store.setStep(next.id, 'project', 'done', { ...restored, prompts: tracked.prompts });
+    f.store.updateJob(next.id, { status: 'running' });
+    assert.equal(topicView(f.store, restored, restored.topics[0]).measurement?.id, read.measurement?.id);
+    const loads: string[] = [], observations = f.store.observations.bind(f.store);
+    f.store.observations = (id, jobId) => { if (jobId) loads.push(jobId); return observations(id, jobId); };
+    assert.equal(topicSummaries(f.store, restored, f.store.jobs(restored.id))[0].metrics?.completed, 1);
+    assert.deepEqual(loads, [next.id, read.measurement!.id], 'Workspace summaries stop reading history once the displayed check is known');
   } finally { f.close(); }
 });
 

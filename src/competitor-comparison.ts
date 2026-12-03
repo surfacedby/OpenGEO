@@ -1,13 +1,8 @@
 import type { PublicObservation as Observation } from '../server/public-results';
+import { citationMatchesDomain } from '../server/presentation';
 
 export function citesDomain(answer: Observation, domain: string): boolean {
-  const normalized = domain.toLowerCase().replace(/^www\./, '');
-  return answer.citations.some(citation => {
-    try {
-      const url = new URL(citation.url), host = url.hostname.replace(/^www\./, '');
-      return ['http:', 'https:'].includes(url.protocol) && (host === normalized || host.endsWith('.' + normalized));
-    } catch { return false; }
-  });
+  return answer.citations.some(citation => citationMatchesDomain(citation.url, domain));
 }
 
 /** All comparison sections count the same unique saved answers, including answers citing neither website. */

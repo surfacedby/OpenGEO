@@ -6,6 +6,19 @@ import {
   comparisonKey,
 } from "../server/analysis.js";
 import type { Job, Project, Observation } from "../server/contracts.js";
+test("scope follows the settings of each answer even when the overall engine and language lists match", () => {
+  const project = { domain: "example.com", brand: "Example", aliases: [], prompts: ["First?", "Second?"], locale: "en-US" } as unknown as Project;
+  const job = { provider: "console", platform: "chatgpt" } as Job;
+  const rows = project.prompts.map((prompt, index) => ({ prompt, provider: "console", platform: "chatgpt", locale: "en-US",
+    model: index ? "model-b" : "model-a", surface: "unknown", webSearchConfirmed: Boolean(index) })) as Observation[];
+  const key = (observations: Observation[]) => comparisonKey(project, job, observations);
+  assert.equal(key(rows), key([...rows].reverse()));
+  assert.notEqual(key(rows), key(rows.map((row, index) => ({ ...row, model: rows[1 - index].model }))));
+  assert.notEqual(key(rows), key(rows.map(row => ({ ...row, webSearchConfirmed: !row.webSearchConfirmed }))));
+  assert.notEqual(key(rows), key([{ ...rows[0], locale: "fr-FR" }, rows[1]]));
+  assert.notEqual(key(rows), key([{ ...rows[0], platform: "gemini" }, rows[1]]));
+  assert.notEqual(key(rows), key([...rows, rows[0]]));
+});
 test("recheck comparisons reject changed collection scope and incomplete evidence", () => {
   const project = {
     domain: "example.com",
@@ -88,6 +101,9 @@ test("recheck comparisons reject changed collection scope and incomplete evidenc
         citations: [
           { url: "https://competitor.example/source" },
           { url: "https://competitor.example/other" },
+          { url: "invalid old citation" },
+          { url: "ftp://competitor.example/source" },
+          { url: "https://user@competitor.example/private" },
         ],
       },
     ] as Observation[],

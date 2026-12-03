@@ -80,6 +80,11 @@ export function Topics({ project, topics, openId, view, error, open, edit, evide
   </>;
 }
 
+function collectedDetail(metrics: TopicView['metrics']) {
+  if (metrics.requested === null) return 'The original requested count is unavailable.';
+  return metrics.missing ? `${metrics.completed} of ${metrics.requested} requested. Missing answers are not counted as absent mentions.` : `All ${metrics.requested} requested answers`;
+}
+
 function TopicDetail({ project, view, open, edit, evidence, openCompetitors, opportunities, activeCheck }: {
   project: Project; view: TopicView; open: (id: string | null) => void; edit: (topic: Topic | null) => void;
   evidence: Evidence; openCompetitors: () => void;
@@ -112,7 +117,7 @@ function TopicDetail({ project, view, open, edit, evidence, openCompetitors, opp
             <MetricCard title="Brand mentions" value={percent(metrics.mentionRate)} detail="Answers naming your brand" />
             <MetricCard title="Website citations" value={percent(metrics.citationRate)} detail="Answers linking to your site" tone="citation" />
             <MetricCard title="Target pages cited" value={targets.length ? cited + ' of ' + targets.length : 'Not set'} detail={targets.length ? 'Pages linked at least once' : 'Add the pages this topic should earn'} tone="citation" />
-            <MetricCard title="Answers collected" value={String(metrics.completed)} detail={metrics.missing ? `${metrics.completed} of ${metrics.requested} requested. Missing answers are not counted as absent mentions.` : `All ${metrics.requested} requested answers`} />
+            <MetricCard title="Answers collected" value={String(metrics.completed)} detail={collectedDetail(metrics)} />
           </div>
           <VisibilityChart presentation={presentation} />
           <SourcesTable presentation={presentation} collected={metrics.completed} evidence={evidence} projectId={project.id} ownDomain={project.domain} compact />
@@ -130,10 +135,10 @@ function TopicDetail({ project, view, open, edit, evidence, openCompetitors, opp
           <caption className="visually-hidden">Checks that asked every question in this topic, newest first</caption>
           <thead><tr><th>Check</th><th>Brand mentions</th><th>Website citations</th><th>Answers</th></tr></thead>
           <tbody>{view.checks.map(check => <tr key={check.jobId} className={check.jobId === measurement?.id ? 'current' : undefined}>
-            <td><span className="check-date">{dateTime(check.at)}</span><small>{check.topicCheck ? 'This topic only' : 'All questions'}{check.comparable ? '' : ', different settings'}</small></td>
+            <td><span className="check-date">{dateTime(check.at)}</span><small>{check.topicCheck ? 'This topic only' : 'Broader check'}{check.comparable ? '' : ', outside this trend'}</small></td>
             <td data-label="Brand mentions"><RateBar value={check.metrics.mentionRate} measure="mention" /></td>
             <td data-label="Website citations"><RateBar value={check.metrics.citationRate} measure="citation" /></td>
-            <td data-label="Answers">{check.metrics.completed} / {check.metrics.requested}{check.metrics.missing > 0 && <small className="scope-missing">{check.metrics.missing} missing</small>}</td>
+            <td data-label="Answers">{check.metrics.completed}{check.metrics.requested === null ? ' collected' : ' / ' + check.metrics.requested}{!!check.metrics.missing && <small className="scope-missing">{check.metrics.missing} missing</small>}</td>
           </tr>)}</tbody>
         </table></div></section>}
     </div>
@@ -149,7 +154,7 @@ export function TopicVisibility({ view, total, evidence, open, awaitingFirstAnsw
       <div className="metrics three">
         <MetricCard title="Brand mentions" value={percent(metrics.mentionRate)} detail="Answers naming your brand" />
         <MetricCard title="Website citations" value={percent(metrics.citationRate)} detail="Answers linking to your site" tone="citation" />
-        <MetricCard title="Answers collected" value={String(metrics.completed)} detail={metrics.missing ? `${metrics.completed} of ${metrics.requested} requested. Missing answers are not counted as absent mentions.` : `All ${metrics.requested} requested answers`} />
+        <MetricCard title="Answers collected" value={String(metrics.completed)} detail={collectedDetail(metrics)} />
       </div>
       <VisibilityChart presentation={presentation} />
       <PromptTable rows={presentation.prompts} evidence={evidence} collecting={!completedMeasurement(measurement)} />

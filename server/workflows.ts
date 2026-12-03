@@ -45,7 +45,7 @@ const consoleCheckStatus = z.object({
   id: z.string(), domain_id: z.string(), status: z.string().min(1),
   answers_total: z.unknown().optional(), completed_at: z.unknown().optional(), visibility_score: z.unknown().optional(),
 });
-type ConsoleAnswerCheckpoint = { observations: number; observationIds: [string, string][] };
+type ConsoleAnswerCheckpoint = { observations: number; observationIds: [string, string][]; reportedPrompts?: string[] };
 
 function requireConsoleScanReceipt(value: unknown) {
   const parsed = consoleScanReceipt.safeParse(value);
@@ -179,9 +179,10 @@ export class Runner {
     const unconfirmed = job.provider === 'console' && this.store.unconfirmedConsoleScan(id);
     if (["completed", "failed"].includes(job.status) || (job.status === "cancelled" && job.error !== "cancel_remote" && !unconfirmed)) return job;
     const fullCheckState = job.provider === 'console' ? this.store.step(id, 'console-scan')?.state : undefined;
+    const managedState = job.provider === 'console' ? this.store.step(id, managedStep(job, 'job'))?.state : undefined;
     this.store.updateJob(id, {
       status: "cancelled",
-      ...(fullCheckState === 'done' || unconfirmed ? { error: 'cancel_remote' } : {}),
+      ...(fullCheckState === 'done' || unconfirmed || (managedState && managedState !== 'rejected') ? { error: 'cancel_remote' } : {}),
       progress: job.kind === 'audit' && !job.provider ? 'Website check stopped. Pages already checked are saved.' : "Cancelled. Completed provider calls may still be billable.",
     });
     const slot = this.active?.id === id ? this.active : this.askSlots.get(id);
@@ -1358,8 +1359,10 @@ export class Runner {
     if (saved?.collectionCompletedAt) return { result: saved, answers, checkpointed: true };
     const observations = this.store.observations(project.id, job.id);
     const consoleScore = typeof state.visibility_score === 'number' && Number.isFinite(state.visibility_score) ? state.visibility_score : null;
+    const reportedPrompts = answers.reportedPrompts?.length === requested ? answers.reportedPrompts : undefined;
     const result = { metrics: summarize(observations, requested), consoleScore,
-      comparisonKey: comparisonKey(project, job, observations), collectionCompletedAt };
+      ...(reportedPrompts && { reportedPrompts }),
+      comparisonKey: comparisonKey(reportedPrompts ? { ...project, prompts: [...reportedPrompts].sort() } : project, job, observations), collectionCompletedAt };
     return { result, answers, checkpointed: false };
   }
 
@@ -1379,7 +1382,11 @@ export class Runner {
     return this.store.db.transaction(() => {
       const observationIds: [string, string][] = [];
       for (const row of evidence) {
-        if (row.status === "missing_observation" || !row.answer_text?.trim()) continue;
+        if (row.status === "missing_observation") continue;
+        if (typeof row.answer_text !== 'string' || !row.answer_text.trim() ||
+            typeof row.prompt !== 'string' || !row.prompt.trim() || typeof row.platform !== 'string' || !row.platform.trim())
+          throw new ProviderError('invalid_response', 'SurfacedBy returned an answer without its question, engine or text. Resume to reread this check.');
+        const captured = z.string().datetime({ offset: true }).safeParse(row.captured_at);
         const citations = safeCitations(Array.isArray(row.citations) ? row.citations : []);
         const answer: Observation = {
           id: randomUUID(),
@@ -1391,6 +1398,9 @@ export class Runner {
           model: row.model ?? "not-disclosed",
           locale: row.locale ?? project.locale,
           observedAt: row.observed_at ?? completedAt,
+          ...(captured.success && { capturedAt: captured.data }),
+          ...(typeof row.cached === 'boolean' && { cached: row.cached }),
+          ...(typeof row.country === 'string' && /^[a-z]{2}$/i.test(row.country) && { country: row.country.toUpperCase() }),
           answer: row.answer_text,
           citations,
           retrievedSources: otherSearchLinks(row.retrieved_sources, citations),
@@ -1405,7 +1415,9 @@ export class Runner {
         this.store.put("observation", project.id, job.id, answer);
         observationIds.push([row.id, answer.id]);
       }
-      const saved = { observations: evidence.length, observationIds };
+      const saved: ConsoleAnswerCheckpoint = { observations: evidence.length, observationIds };
+      if (evidence.every(row => typeof row.prompt === 'string' && row.prompt.trim()))
+        saved.reportedPrompts = evidence.map(row => row.prompt);
       this.store.setStep(job.id, "console-answers", "done", saved);
       return saved;
     })();
