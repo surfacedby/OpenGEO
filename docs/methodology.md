@@ -102,7 +102,7 @@ These checks do not establish search demand. Your expertise can clarify scope bu
 
 ## Competitors and opportunities
 
-The first ChatGPT check can suggest competitors named in its answers with a matching website citation in the same answer. This can miss an uncited competitor, but avoids guessing domains. You choose which sites enter the comparison. Unconfirmed websites remain under **To review**, separate from confirmed competitors and references. A reviewed parent website covers its subdomains.
+Open **Competitors** to see which alternatives appear in saved answers. When an answer recommends a competitor without linking to it, **Recommended by name** shows the passage so you can read it in context. OpenGEO leaves the website unassigned until there is evidence for it. Under **To review**, you can classify cited websites and choose which ones to track. Reviewing a parent website also covers its subdomains.
 
 Checks started with ChatGPT or OpenRouter also prepare recommendations from the saved answers and readable public pages. Topic checks use only their frozen questions and answers; their recommendations appear in the Topic's Opportunities tab as well as the general improvement list. A newer Topic check replaces only that Topic's unstarted advice, while accepted actions retain their evidence. If no website check is available, OpenGEO reads up to six pages first. Answer collection and recommendations share the same approved budget; a pause keeps collected answers available. Other connections retain their separate analysis controls.
 
