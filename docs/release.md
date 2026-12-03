@@ -94,11 +94,17 @@ that commit. Draft review assets must never be published.
 2. **Audit:** use the original prepare run ID. Hosted Linux runners unpack those
    exact packages and ASAR files, compare installed vendor files with pinned
    official archives, and scan the complete payload and fresh source/history.
-   `OPENGEO_RELEASE_REVIEW` is a temporary repository secret containing the private
-   confidential-value array. It is used only in this phase, never in builds or
-   application processes. Findings and file-level review dispositions stay in the
-   private draft. A blocked audit is retained; subsequent audit runs do not rebuild
-   installers or replace earlier evidence.
+   Findings, file-level dispositions and a deduplicated matching pack stay in the
+   private draft. The pack covers every source and unpacked file eligible for
+   targeted matching. Large-file provenance review still applies separately.
+   Download the exact review JSON and matching pack on a trusted workstation.
+   With `OPENGEO_CONFIDENTIAL_VALUES_FILE` pointing to the private list outside
+   the checkout, run `python scripts/release_confidentiality.py REVIEW PACK OUTPUT`.
+   The command checks every digest before approving the reviewed bytes. Use
+   `local-matching-PREPARE_RUN-TARGET-AUDIT_RUN.json` for OUTPUT. Upload only the
+   resulting receipt to the private draft using the same maintainer account that
+   uploads publication approval. Keep the matching list and its contents local.
+   A blocked audit is retained. Later audits reuse the original installers.
 3. **Publish:** requires an authenticated, exact-hash publication approval in the
    private draft, successful source and remote-access CI, and zero unresolved
    audit findings. Review vendor metadata and all payload exceptions before
@@ -106,8 +112,8 @@ that commit. Draft review assets must never be published.
    archive, manifest and checksums, then anonymously downloads every public file
    in full and checks its bytes. Retain the small verification receipt privately.
 
-Delete the temporary matching secret and private review draft after retaining the
-necessary audit evidence. Existing public release assets remain immutable.
+Delete the private review draft after retaining the necessary audit evidence.
+Existing public release assets remain immutable.
 
 Mac fresh startup uses the runner's normal Keychain. The encrypted upgrade check
 uses one uniquely named disposable Keychain in the runner user's Keychain directory,
