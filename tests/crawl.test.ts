@@ -5,6 +5,24 @@ import { auditFindingPresentation, auditFindings, crawl, parsePage, type CrawlCh
 import { crawlFetch, publicAgent, type CrawlPermission } from "../server/network.js";
 import { projectInput, type PageEvidence } from "../server/contracts.js";
 
+test('two discovered addresses redirecting to the same guide save one page across crawl batches', async () => {
+  const guide = 'https://example.com/guide', saved: PageEvidence[] = [];
+  let state: CrawlCheckpoint | undefined;
+  const fetcher = async (url: string) => {
+    if (url.endsWith('/robots.txt') || url.endsWith('.xml')) return { url, status: 404, contentType: 'text/plain', text: '' };
+    const home = url === 'https://example.com/';
+    return { url: home ? url : guide, status: 200, contentType: 'text/html',
+      text: home ? '<a href="/first">Guide</a><a href="/second">Other address</a>' : '<h1>Guide</h1>' };
+  };
+  const batch = () => crawl('example.com', new AbortController().signal, () => {}, () => {}, fetcher, 10, fetcher, {
+    initial: state, batchSize: 2, commit: (next, page) => { state = next; if (page) saved.push(page); },
+  });
+  assert.equal((await batch()).truncated, true);
+  const result = await batch();
+  assert.deepEqual(saved.map(page => page.url), ['https://example.com/', guide]);
+  assert.deepEqual([result.attempted, result.fetched], [3, 2]);
+});
+
 test('an interrupted crawl resumes its saved frontier without repeating saved page reads', async () => {
   const requests: string[] = [], pages: PageEvidence[] = [];
   let checkpoint: CrawlCheckpoint | undefined;

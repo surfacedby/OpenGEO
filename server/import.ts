@@ -54,6 +54,7 @@ const observation = z
     webSearchConfirmed: z.boolean().optional(),
     searchQueries: z.array(z.string().min(1)).optional(),
     mentioned: z.boolean(),
+    mentionMethod: z.literal('visible_prose').optional(),
     cited: z.boolean(),
     costUsd: z.number().nullable(),
   })

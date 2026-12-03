@@ -103,8 +103,8 @@ export async function readLimited(
 }
 /** Busy responses defer the crawl; their HTML is not evidence about the site's content. */
 export class CrawlBackoff extends Error {
-  constructor(readonly url: string, readonly retryAt?: number) {
-    super('The website is busy. Saved pages are preserved while discovery waits.');
+  constructor(readonly url: string, readonly retryAt?: number, reason = 'The website is busy.') {
+    super(reason);
   }
 }
 

@@ -1,5 +1,6 @@
 import type { PageEvidence, ManagedSourceEvidence } from "./contracts.js";
 import { ProviderError } from "./contracts.js";
+import { isSignInPageUrl, publicResearchPage } from './page-classification.js';
 
 export function evidenceBatches<T>(items: T[], maximumBytes: number): T[][] {
   const batches: T[][] = [];
@@ -26,7 +27,7 @@ export function evidenceBatches<T>(items: T[], maximumBytes: number): T[][] {
  * Pages are sized at the excerpt length actually sent, so the budget holds as many pages as it can.
  */
 export function contentSources(pages: (PageEvidence | ManagedSourceEvidence)[], subjects: string | string[], maximumBytes: number, requiredUrls: string[] = [], excerptChars = 8000) {
-  const readable = pages.filter(page => (!("status" in page) || page.status >= 200 && page.status < 300 && !page.noindex) && page.text.trim());
+  const readable = pages.filter(page => ("status" in page ? publicResearchPage(page) : !isSignInPageUrl(page.url)) && page.text.trim());
   const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
   const words = (text: string) => new Set([...segmenter.segment(text.normalize("NFKC").toLowerCase())]
     .filter(part => part.isWordLike).map(part => part.segment));
@@ -65,6 +66,7 @@ export function contentSources(pages: (PageEvidence | ManagedSourceEvidence)[], 
     }
     sources.push(source); remaining -= bytes; used.add(page.url);
   }
+  if (!readable.length) throw new ProviderError("evidence", "The website check has no readable public pages to use as sources.");
   if (!sources.length) throw new ProviderError("context", "Choose a model with more room for the website sources.");
   return { sources, coverage: { pagesAvailable: readable.length, pagesUsed: sources.length, excerpts: true } };
 }

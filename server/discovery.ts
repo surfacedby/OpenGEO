@@ -5,6 +5,8 @@ import type { Runner } from "./workflows.js";
 import { publicUrl, sameSiteHost } from "./network.js";
 import { prompts } from "./prompts.js";
 import { contentSources } from "./evidence-context.js";
+import { publicResearchPage } from './page-classification.js';
+import { namesBrand, visibleAnswer } from './answer-attribution.js';
 import { consoleQuestions } from "./console-questions.js";
 
 export const questionDiscoveryVersion = 4;
@@ -43,7 +45,7 @@ export async function discoverQuestions(runner: Runner, job: Job, project: Proje
       throw new ProviderError("evidence", ["failed", "cancelled"].includes(audit.status)
         ? "The website audit did not finish. Run it again, then suggest questions."
         : "Wait for the website audit to finish before suggesting questions.");
-    const readable = runner.store.pages(project.id, audit.id).filter(page => page.status >= 200 && page.status < 300 && !page.noindex && page.text.trim().length >= 80);
+    const readable = runner.store.pages(project.id, audit.id).filter(page => publicResearchPage(page) && page.text.trim().length >= 80);
     if (!readable.length) throw new ProviderError("evidence", "We couldn't read enough website content. Try a rendered audit or add your own questions.");
     // Shorter paths prioritize the home page within the bounded evidence context.
     const sorted = [...readable].sort((a, b) => new URL(a.url).pathname.length - new URL(b.url).pathname.length);
@@ -105,11 +107,11 @@ export async function discoverCompetitors(runner: Runner, job: Job, project: Pro
   else {
     const observations = runner.store.observations(project.id, measurementJobId);
     const audit = runner.store.jobs(project.id).find(item => item.kind === "audit" && item.status === "completed" && JSON.parse(runner.store.step(item.id, "project")?.body ?? "null")?.domain === project.domain);
-    const pages = audit ? runner.store.pages(project.id, audit.id) : [];
+    const pages = audit ? runner.store.pages(project.id, audit.id).filter(page => publicResearchPage(page) && page.text.trim()) : [];
     const others = pages.filter(page => new URL(page.url).pathname !== "/");
     // The homepage already travels as the site overview, so the website context spends its room on other pages.
     const website = others.length ? contentSources(others, observations.map(answer => answer.prompt), Math.min(12000, Math.max(0, model.contextLength - 14000)), [], 2000) : { sources: [], coverage: { pagesAvailable: 0, pagesUsed: 0, excerpts: true } };
-    const home = pages.find(page => page.status >= 200 && page.status < 300 && new URL(page.url).pathname === '/');
+    const home = pages.find(page => new URL(page.url).pathname === '/');
     inputs = { version: 3, observations, context: { brand: project.brand, domain: project.domain, locale: project.locale, businessNotes: project.knowledge.slice(0, 4000), website,
       siteOverview: home ? { id: home.id, url: home.url, title: home.title, headings: home.h1, text: home.text.slice(0, 3500) } : null } };
     runner.store.setStep(job.id, "competitor-inputs", "done", inputs);
@@ -151,6 +153,7 @@ export async function discoverCompetitors(runner: Runner, job: Job, project: Pro
 /** Cited evidence determines eligible roles; a reference cannot erase a competing-offering explanation. */
 export function confirmedWebsites(project: Pick<Project, 'domain'>, observations: Observation[], candidates: z.infer<typeof suggestedCompetitors>['competitors']) {
   const confirmed = new Map<string, DiscoveredWebsite>();
+  const prose = new Map<string, ReturnType<typeof visibleAnswer>>();
   const categories: { domain: string; category: NonNullable<DiscoveredWebsite['category']>; evidence: NonNullable<DiscoveredWebsite['categoryEvidence']> }[] = [];
   const nameText = (value: string) => value.normalize('NFKC').toLocaleLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'").replace(/\s+/g, ' ').trim();
   for (const candidate of candidates) {
@@ -158,9 +161,12 @@ export function confirmedWebsites(project: Pick<Project, 'domain'>, observations
     try { domain = publicUrl(candidate.domain).hostname.replace(/^www\./, ""); } catch { continue; }
     if (domain === project.domain || domain.endsWith("." + project.domain)) continue;
     const name = nameText(candidate.name);
-    const named = (answer: typeof observations[number]) => nameText(answer.answer).includes(name);
+    const named = (answer: Observation) => {
+      if (!prose.has(answer.id)) prose.set(answer.id, visibleAnswer(answer.answer));
+      return namesBrand(prose.get(answer.id)!, candidate.name);
+    };
     const referenceName = (answer: typeof observations[number]) => name === domain || answer.citations.some(citation => {
-      try { return publicUrl(citation.url).hostname.replace(/^www\./, '') === domain && nameText(citation.title ?? '').includes(name); } catch { return false; }
+      try { return publicUrl(citation.url).hostname.replace(/^www\./, '') === domain && namesBrand(visibleAnswer(citation.title ?? ''), candidate.name); } catch { return false; }
     });
     const evidence = observations.filter(answer => candidate.observationIds.includes(answer.id) && (named(answer) || (candidate.role === 'reference' && referenceName(answer))) && answer.citations.some(citation => {
       try { const host = publicUrl(citation.url).hostname.replace(/^www\./, ""); return host === domain || host.endsWith("." + domain); } catch { return false; }

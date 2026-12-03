@@ -37,12 +37,21 @@ export function pageType(page: PageSummary): PageType {
   return 'other';
 }
 
+export function isSignInPageUrl(url: string): boolean {
+  return /^\/(wp-login\.php(?:\/|$)|wp-admin(?:\/|$)|account\/login(?:\/|$))/i.test(new URL(url).pathname);
+}
+
 /** Intentional exclusions stay visible without being presented as content that must be made public. */
 export function pageSearchExclusion(page: PageSummary): string | null {
   if (page.status === 401) return 'Sign-in required';
-  if (/^\/(wp-login\.php|wp-admin(?:\/|$)|account\/login(?:\/|$))/i.test(new URL(page.url).pathname)) return 'Account or sign-in page';
+  if (isSignInPageUrl(page.url)) return 'Account or sign-in page';
   if (page.noindex) return 'Excluded from search by noindex';
   return null;
+}
+
+/** All evidence workflows use the same public-page eligibility as the inventory. */
+export function publicResearchPage(page: PageSummary): boolean {
+  return pageAvailable(page) && pageSearchExclusion(page) === null;
 }
 
 export function pageFolder(page: PageSummary): string {

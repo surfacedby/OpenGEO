@@ -9,6 +9,7 @@ import type { PageEvidence, Finding, Project, AuditCoverage } from "./contracts.
 export type CrawlCheckpoint = {
   base: string; maxPages: number; queue: string[]; seen: string[]; visited: string[];
   fetched: number; errors: { url: string; reason: string }[]; excluded: string[]; skippedNonHtml: string[];
+  savedResponses?: [string, number][];
 };
 export type CrawlPolicies = Map<string, { expiresAt: number; policy: ReturnType<typeof loadRobots> }>;
 export function parsePage(
@@ -109,11 +110,13 @@ export async function crawl(
   const queued = new Set([...queue, ...seen]),
     errors = [...(initial?.errors ?? [])];
   const visited = new Set<string>(initial?.visited);
+  // An alias can redirect to a page saved in an earlier batch. A changed HTTP status is new evidence.
+  const savedResponses = new Map(initial?.savedResponses);
   let fetched = initial?.fetched ?? 0;
   const excluded = [...(initial?.excluded ?? [])], skippedNonHtml = [...(initial?.skippedNonHtml ?? [])];
   // The frontier and its page evidence are committed together; a restart never discards discovery or duplicates saved pages.
   const checkpoint = (page?: PageEvidence) => {
-    if (recovery) recovery.commit({ base: base.href, maxPages, queue: [...queue], seen: [...seen], visited: [...visited], fetched, errors: [...errors], excluded: [...excluded], skippedNonHtml: [...skippedNonHtml] }, page);
+    if (recovery) recovery.commit({ base: base.href, maxPages, queue: [...queue], seen: [...seen], visited: [...visited], fetched, errors: [...errors], excluded: [...excluded], skippedNonHtml: [...skippedNonHtml], savedResponses: [...savedResponses] }, page);
     else if (page) save(page);
   };
   checkpoint();
@@ -137,8 +140,9 @@ export async function crawl(
       if (!await allowed(r.url)) throw new Error("The response is outside the website's permitted crawl scope");
       visited.add(r.url);
       if (!r.contentType.includes("text/html") && !r.contentType.includes("application/xhtml+xml")) skippedNonHtml.push(url);
-      else {
+      else if (savedResponses.get(r.url) !== r.status) {
         page = parsePage(r.url, r.status, r.text, r.robotsHeader);
+        savedResponses.set(r.url, r.status);
         fetched++;
         for (const link of page.links)
           if (

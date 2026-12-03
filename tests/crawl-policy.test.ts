@@ -1,7 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { robotsPolicy, loadRobots } from "../server/robots.js";
-import { parsePage } from "../server/audit.js";
+import { crawl, parsePage } from "../server/audit.js";
+test('a refused robots read stops before any sitemap or page request', async () => {
+  for (const status of [401, 403]) {
+    const reads: string[] = [];
+    const fetcher = async (url: string) => {
+      reads.push(url);
+      return { url, status, contentType: 'text/html', text: 'Access denied' };
+    };
+    await assert.rejects(crawl('example.com', new AbortController().signal, () => {}, () => {}, fetcher),
+      error => error instanceof Error && error.message.includes('robots.txt (HTTP ' + status + ')'));
+    assert.deepEqual(reads, ['https://example.com/robots.txt']);
+  }
+});
 test("crawl discovery retains navigation while evidence omits navigation text", () => {
   const page = parsePage(
     "https://example.com/",

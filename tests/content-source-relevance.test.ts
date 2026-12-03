@@ -22,6 +22,16 @@ test('large evidence lists preserve every record once within the byte ceiling', 
 const page = (path: string, title: string, text: string) => parsePage('https://example.com/' + path, 200,
   '<title>' + title + '</title><h1>' + title + '</h1><p>' + text + '</p>');
 
+test('sign-in screens are excluded from both ranked sources and required draft targets', () => {
+  const login = page('account/login', 'Booking', 'Booking information for signed-in accounts.');
+  const guide = page('public-guide', 'Booking guide', 'Learn about booking.');
+  assert.deepEqual(contentSources([login, guide], 'booking', 65000).sources.map(source => source.id), [guide.id]);
+  assert.throws(() => contentSources([login, guide], 'booking', 65000, [login.url]), /not available/i);
+  const managed = [login, guide].map(({ id, url, title, text, fetchedAt }) =>
+    ({ id, url, title, text, fetchedAt, jobId: 'check', provenance: 'managed_public_page' as const }));
+  assert.deepEqual(contentSources(managed, 'booking', 65000).sources.map(source => source.id), [guide.id]);
+});
+
 test('content retrieval favors distinguishing subject words over shared headings and navigation', () => {
   const common = 'How can I find the right equipment for my workshop and make it work? ';
   const unrelated = Array.from({ length: 25 }, (_, index) => page('accessory-' + index,

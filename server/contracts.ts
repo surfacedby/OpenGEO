@@ -88,6 +88,7 @@ export type Observation = {
   webSearchConfirmed?: boolean;
   searchQueries?: string[];
   mentioned: boolean;
+  mentionMethod?: 'visible_prose';
   cited: boolean;
   costUsd: number | null;
 };

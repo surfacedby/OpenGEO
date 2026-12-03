@@ -2,20 +2,12 @@ import { createHash } from "node:crypto";
 import type { Observation, Project, Job } from "./contracts.js";
 import { portableJobResult, completedMeasurement, measurementTime } from "./portable-results.js";
 import { citationMatchesDomain } from "./presentation.js";
+import { namesBrand, visibleAnswer } from './answer-attribution.js';
 export function presence(project: Project, answer: string, urls: string[]) {
-  const names = [project.brand, ...project.aliases, project.domain]
-    .map((x) => x.trim())
-    .filter(Boolean);
-  const mentioned = names.some((name) =>
-    new RegExp(
-      "(?<![\\p{L}\\p{N}])" +
-        name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
-        "(?![\\p{L}\\p{N}])",
-      "iu",
-    ).test(answer),
-  );
   const cited = urls.some(url => citationMatchesDomain(url, project.domain));
-  return { mentioned: mentioned || cited, cited };
+  const prose = visibleAnswer(answer);
+  return { mentioned: cited || [project.brand, ...project.aliases, project.domain].some(name => namesBrand(prose, name)),
+    cited, mentionMethod: 'visible_prose' as const };
 }
 export function summarize(observations: Observation[], requested: number) {
   const n = observations.length;
@@ -67,6 +59,7 @@ export function comparisonKey(
         model: job.model,
         observedModels: [...new Set(observations.map((o) => o.model))].sort(),
         observedPrompts: [...new Set(observations.map((o) => o.prompt))].sort(),
+        ...(observations.some(row => row.mentionMethod) && { visibleProsePrompts: observations.filter(row => row.mentionMethod).map(row => row.prompt).sort() }),
         surfaces: [...new Set(observations.map((o) => o.surface ?? "unknown"))].sort(),
         retrieval: [...new Set(observations.map((observation) => observation.retrieval ?? "provider_managed"))].sort(),
         ...(numberedPrompts.length ? { numberedPrompts } : {}),

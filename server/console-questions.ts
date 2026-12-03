@@ -3,6 +3,7 @@ import { ProviderError, type Job, type Project } from "./contracts.js";
 import { publicUrl, isPublicEvidenceUrl } from "./network.js";
 import { consoleManaged, managedJob } from "./console-managed.js";
 import type { Runner } from "./workflows.js";
+import { publicResearchPage } from './page-classification.js';
 
 const source = z.object({ url: z.string().refine(isPublicEvidenceUrl),
   title: z.string().max(1000), observed_at: z.string().datetime({ offset: true }) });
@@ -18,7 +19,7 @@ export async function consoleQuestions(runner: Runner, job: Job, project: Projec
       JSON.parse(runner.store.step(audit.id, "project")?.body ?? "null")?.domain !== project.domain)
       throw new ProviderError("evidence", "Complete a website audit before suggesting questions.");
     const pages = runner.store.pages(project.id, audit.id)
-      .filter(page => page.status >= 200 && page.status < 300 && !page.noindex && page.text.trim().length >= 80)
+      .filter(page => publicResearchPage(page) && page.text.trim().length >= 80)
       .sort((a, b) => new URL(a.url).pathname.length - new URL(b.url).pathname.length);
     if (!pages.length)
       throw new ProviderError("evidence", "We couldn't read enough website content. Try a rendered audit or add your own questions.");
