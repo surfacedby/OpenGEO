@@ -1,4 +1,4 @@
-import { crawlFetch } from "./network.js";
+import { CrawlBackoff, crawlFetch } from "./network.js";
 import identity from "../brand/identity.json";
 
 type Rule = { allow: boolean; path: string };
@@ -73,6 +73,9 @@ export async function loadRobots(
   fetcher = crawlFetch,
 ) {
   const result = await fetcher(new URL("/robots.txt", base).href, signal);
+  if (result.status === 401 || result.status === 403)
+    throw new CrawlBackoff(new URL('/robots.txt', base).href, Date.now() + 15 * 60 * 1000,
+      'The website refused access to robots.txt (HTTP ' + result.status + ').');
   if (result.status >= 500 || result.status === 429)
     throw new Error(
       "The website's crawl policy is temporarily unavailable. Retry the audit later.",

@@ -3,6 +3,7 @@ import { ProviderError, type DiscoveredWebsite, type Job, type Project } from ".
 import { publicUrl } from "./network.js";
 import { consoleManaged, managedJob } from "./console-managed.js";
 import type { Runner } from "./workflows.js";
+import { publicResearchPage } from './page-classification.js';
 
 const result = z.object({ job: managedJob, review_complete: z.literal(true),
   provenance: z.literal("client_supplied_answers"), locale: z.string().max(40),
@@ -43,7 +44,7 @@ export function consoleAnswerInput(runner: Runner, project: Project, measurement
     const audit = runner.store.jobs(project.id).find(item => item.kind === "audit" && item.status === "completed" &&
       JSON.parse(runner.store.step(item.id, "project")?.body ?? "null")?.domain === project.domain);
     const pages = audit ? runner.store.pages(project.id, audit.id) : [];
-    return { locale: project.locale, source_urls: pages.filter(page => page.status >= 200 && page.status < 300 && !page.noindex)
+    return { locale: project.locale, source_urls: pages.filter(publicResearchPage)
       .sort((a, b) => new URL(a.url).pathname.length - new URL(b.url).pathname.length).slice(0, 5).map(page => page.url),
       answers: observations.map(answer => ({ id: answer.id, question: answer.prompt, answer: answer.answer,
         observed_at: answer.observedAt, citations: answer.citations.map(citation => ({ url: citation.url, title: citation.title ?? "" })) })) };

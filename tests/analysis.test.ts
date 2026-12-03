@@ -4,8 +4,21 @@ import {
   recheckComparison,
   competitorEvidence,
   comparisonKey,
+  presence,
 } from "../server/analysis.js";
 import type { Job, Project, Observation } from "../server/contracts.js";
+test('local brand mentions use the visible label and actual host of an address', () => {
+  const project = { brand: 'Lumen', aliases: ['Bright Labs'], domain: 'lumen.example' } as Project;
+  for (const text of ['Read [the guide](https://lumen.example/).', 'Try https://other.example/items/Lumen.',
+    'Use willow-lumen.example or lumen.example.other.example.', 'Look up other.example/?brand=Bright%20Labs.'])
+    assert.equal(presence(project, text, []).mentioned, false, text);
+  for (const text of ['Try [Bright Labs](https://other.example/).', 'Read docs.lumen.example/help.',
+    'Teams use **Lumen**.']) assert.equal(presence(project, text, []).mentioned, true, text);
+  assert.equal(presence(project, 'Read the guide.', ['https://lumen.example/guide']).cited, true);
+  const row = { prompt: 'Who offers this?', provider: 'chatgpt', platform: 'chat_gpt', locale: 'en', model: 'model' } as Observation;
+  const job = { provider: row.provider, platform: row.platform } as Job;
+  assert.notEqual(comparisonKey(project, job, [row]), comparisonKey(project, job, [{ ...row, mentionMethod: 'visible_prose' }]));
+});
 test("scope follows the settings of each answer even when the overall engine and language lists match", () => {
   const project = { domain: "example.com", brand: "Example", aliases: [], prompts: ["First?", "Second?"], locale: "en-US" } as unknown as Project;
   const job = { provider: "console", platform: "chatgpt" } as Job;

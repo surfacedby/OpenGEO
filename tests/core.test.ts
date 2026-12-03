@@ -37,9 +37,9 @@ test('Perplexity citation numbers refer to the original pool before URL filterin
     { url: 'https://reference.example', title: 'Reference', private: 'internal' },
     { url: 'https://reference.example/' }, { url: 'https://brand.example/background' },
   ];
-  const response = (text: string) => ({ status_code: 20000, tasks: [{ status_code: 20000, result: [{
+  const response = (text: string, pool: unknown[] = annotations) => ({ status_code: 20000, tasks: [{ status_code: 20000, result: [{
     model_name: 'fixture', web_search: true, fan_out_queries: [' one ', 'one', null],
-    items: [null, { sections: [null, { type: 'text', text: { private: true } }, { type: 'text', text, annotations }] }],
+    items: [null, { sections: [null, { type: 'text', text: { private: true } }, { type: 'text', text, annotations: pool }] }],
   }] }] });
   const answer = parseDfs(response('A useful reference [3][3][90].'), 'perplexity');
   assert.equal(answer.text, 'A useful reference [3][3][90].');
@@ -47,6 +47,11 @@ test('Perplexity citation numbers refer to the original pool before URL filterin
   assert.deepEqual(answer.retrievedSources, [{ url: 'https://brand.example/background', title: 'Background' }]);
   assert.deepEqual(answer.searchQueries, ['one', 'one']);
   assert.equal(answer.webSearchConfirmed, true);
+  const sparse = parseDfs(response('The guide is source [4].', [null, ...annotations]), 'perplexity');
+  assert.deepEqual(sparse.citations, answer.citations);
+  assert.deepEqual(sparse.retrievedSources, answer.retrievedSources);
+  const background = parseDfs(response('The guide is source [3].', [null, ...annotations]), 'perplexity');
+  assert.deepEqual(background.citations, [{ url: 'https://brand.example/background', title: 'Background' }]);
   assert.equal(presence({ brand: 'Brand Ltd', aliases: [], domain: 'brand.example' } as any,
     answer.text, answer.citations.map(source => source.url)).cited, false);
   for (const [platform, text] of [['perplexity', 'No indexed citation [90].'], ['claude', 'Reference [3].']]) {

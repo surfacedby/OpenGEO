@@ -520,3 +520,13 @@ test("typographic name variants retain cited roles without accepting unnamed or 
     ['cedar.example', 'competitor', ['named']], ['guide.example', 'reference', ['reference']],
   ]);
 });
+
+test('a reference link alone and a longer word cannot establish a competing brand name', () => {
+  const observations = [{ id: 'a', answer: 'An artful [guide](https://other.example/Art).',
+    citations: [{ url: 'https://other.example/Art', title: 'Starting out' }] }] as Observation[];
+  for (const role of ['competitor', 'reference'] as const) {
+    assert.deepEqual(confirmedWebsites({ domain: 'example.com' }, observations, [{
+      name: 'Art', domain: 'other.example', role, observationIds: ['a'],
+    }]), []);
+  }
+});

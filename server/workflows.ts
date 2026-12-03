@@ -6,7 +6,7 @@ import { Providers, safeCitations, otherSearchLinks } from "./providers.js";
 import { crawl, auditFindings, type CrawlPolicies } from "./audit.js";
 import { renderedFetch } from "./render.js";
 import { CrawlBackoff, CrawlDeferred, crawlFetch, publicUrl, sameSiteHost } from "./network.js";
-import { pageSearchExclusion } from './page-classification.js';
+import { publicResearchPage } from './page-classification.js';
 import { scheduledBudgetCeiling } from "./scheduler.js";
 import { completedAnalysisBasis, completedMeasurement, portableJobResult } from "./portable-results.js";
 import { topicScope } from "./topics.js";
@@ -395,7 +395,7 @@ export class Runner {
             this.store.deferCrawlHost(new URL(e.url).hostname.replace(/^www\./, ''), retryAt);
             this.store.setStep(job.id, 'crawl-backoff', 'done', { url: e.url, attempts, retryAt });
             this.store.updateJob(job.id, { status: automatic ? 'queued' : 'paused', error: 'website_busy', availableAt: new Date(retryAt).toISOString(),
-              progress: automatic ? 'The website is busy. Discovery will retry after a cooling-off period; saved pages are ready to review.' : 'The website is still busy. Saved pages are preserved. Resume later to continue discovery.' });
+              progress: e.message + (automatic ? ' Discovery will retry after the cooling-off period.' : ' Resume later to continue discovery.') });
           })();
           return;
         }
@@ -467,6 +467,9 @@ export class Runner {
       if (retryAt) throw new CrawlDeferred(publicUrl(project.domain).href, retryAt);
       if (!this.crawlPolicies.has(job.id)) this.crawlPolicies.set(job.id, new Map());
       const priorCrawl = this.store.step(job.id, 'crawl-frontier');
+      const initial = priorCrawl?.body ? JSON.parse(priorCrawl.body) : undefined;
+      if (initial && !initial.savedResponses)
+        initial.savedResponses = this.store.pageSummaries(project.id, job.id).reverse().map(page => [page.url, page.status]);
       const coverage = await crawl(
         project.domain,
         signal,
@@ -475,7 +478,7 @@ export class Runner {
         job.render ? renderedFetch : undefined,
         job.maxPages ?? 100,
         crawlFetch,
-        { initial: priorCrawl?.body ? JSON.parse(priorCrawl.body) : undefined, batchSize: job.background ? 2 : undefined, policies: this.crawlPolicies.get(job.id), commit: (state, page) => this.store.db.transaction(() => {
+        { initial, batchSize: job.background ? 2 : undefined, policies: this.crawlPolicies.get(job.id), commit: (state, page) => this.store.db.transaction(() => {
           if (page) {
             this.store.put('page', project.id, job.id, page);
             for (const finding of auditFindings(project, job.id, [page])) this.store.put('finding', project.id, job.id, finding);
@@ -726,7 +729,7 @@ export class Runner {
       ['completed', 'queued', 'running', 'paused'].includes(item.status) && this.store.pageCount(project.id, item.id) > 0);
     const base = publicUrl(project.domain);
     const pages = audit ? this.store.pages(project.id, audit.id).filter(page => {
-      try { return page.status >= 200 && page.status < 300 && !pageSearchExclusion(page) && !!page.text.trim() && sameSiteHost(publicUrl(page.url), base); }
+      try { return publicResearchPage(page) && !!page.text.trim() && sameSiteHost(publicUrl(page.url), base); }
       catch { return false; }
     }) : [];
     return { audit, pages };

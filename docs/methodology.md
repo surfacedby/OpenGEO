@@ -18,6 +18,8 @@ Local matching uses brand names and aliases with Unicode word boundaries. A cita
 
 ## Where answers come from
 
+Local checks match brand names in visible answer text. A link label or a displayed address on your domain can identify your brand. A name appearing only in a link destination, another website's URL path, or a code sample does not count. New local checks start a separate trend from readings scored with the earlier matching rule. SurfacedBy full checks keep their supplied attribution.
+
 - **ChatGPT:** answers with web search requested, subject to your account permissions.
 - **OpenRouter:** answers without live web search.
 - **DataForSEO:** answers with web search requested.
@@ -86,6 +88,8 @@ Existing brands can start page discovery from Scans and choose a limit of 1,000,
 
 When a page, sitemap or robots policy responds with HTTP 429 or 503, the crawler preserves its position instead of treating the error page as website content. Background discovery waits at least 30 seconds, increases the delay on repeated responses and honors a valid Retry-After header. After three automatic retries at the same URL, or a requested wait longer than a day, it pauses for review. Manual checks pause immediately. Website checks share the saved wait for that host (including its www variant), even if the first check is cancelled or the app restarts. Other websites can continue. Waiting on another check does not consume a retry.
 
+If the site denies access to `robots.txt` with HTTP 401 or 403, discovery waits at least 15 minutes before retrying. A manual check pauses immediately. Within a crawl, links that redirect to the same final page with the same HTTP status count as one page, including after a restart.
+
 Page text and headings come from the declared main content, a single article, or the visible body when neither exists. Navigation, dialogs, forms, hidden elements and other interface text are excluded; useful article headers, FAQ answers and service cards remain. Navigation links still help discover pages. This is HTML evidence, not a claim that every visual or interactive element has been understood. Previously saved page records keep the content collected at their original check.
 
 Website-grounded questions reference readable page records and are reviewed before tracking. Thin or unreadable evidence can yield no suggestions. ChatGPT and OpenRouter use separate passes to understand the website, draft audience questions and review their relevance. Offering quotations must match the page text and support the current offering in context. Questions should reflect the audience's needs rather than repeat specifications or assume a diagnosis.
@@ -113,6 +117,8 @@ Original answers keep their dates and text. Changing an opportunity's progress d
 For a SurfacedBy full check, the question breakdown uses the questions SurfacedBy reports for that run, including questions that received no answer. Older backups can lack this list. In that case OpenGEO shows the answers it has and leaves unknown per-question totals out of the report.
 
 ## Drafts and revisions
+
+Question suggestions, competitor reviews and new drafts use the same public-page exclusions as the Pages view. Sign-in screens and pages marked noindex stay available for inspection in your website check.
 
 Content separates research, briefing, drafting, verification and editing, followed by a separate review of the edited article. Sources, unknowns, user expertise and unresolved findings remain inspectable. Unknown evidence IDs or unrecognized citation links stop the workflow.
 

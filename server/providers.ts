@@ -60,8 +60,8 @@ export function parseDfs(body: any, platform?: string): Completion {
     .filter((s: any) => s.type === "text" && typeof s.text === "string")
     .map((s: any) => s.text)
     .join("\n");
-  const annotations: unknown[] = sections.flatMap((s: any) => Array.isArray(s.annotations) ? s.annotations : [])
-    .filter((value: unknown) => value !== null && typeof value === 'object' && !Array.isArray(value));
+  // A malformed slot still occupies its original position in a numbered source list.
+  const annotations: unknown[] = sections.flatMap((s: any) => Array.isArray(s.annotations) ? s.annotations : []);
   const evidence = dfsSourceEvidence(platform, text, annotations);
   if (!text.trim())
     throw new ProviderError(
