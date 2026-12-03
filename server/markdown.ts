@@ -3,15 +3,17 @@ export function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
 }
 function inline(value: string) {
-  const pattern = /`([^`\n]+)`|\[([^\]\n]+)\]\(([^\s)]+)\)|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g;
+  const pattern = /\\[!-/:-@[-`{-~]|`([^`\n]+)`|\[([^\]\n]+)\]\((<[^<>\s]+>|[^\s)]+)\)|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g;
   let html = "", cursor = 0;
   for (const match of value.matchAll(pattern)) {
     html += escapeHtml(value.slice(cursor, match.index));
-    if (match[1]) html += "<code>" + escapeHtml(match[1]) + "</code>";
+    if (match[0].startsWith("\\")) html += escapeHtml(match[0].slice(1));
+    else if (match[1]) html += "<code>" + escapeHtml(match[1]) + "</code>";
     else if (match[2]) {
+      const href = match[3].startsWith('<') && match[3].endsWith('>') ? match[3].slice(1, -1) : match[3];
       let safe = false;
-      try { const url = new URL(match[3]); safe = ["http:", "https:"].includes(url.protocol) && !url.username && !url.password; } catch {}
-      html += safe ? '<a href="' + escapeHtml(match[3]) + '" target="_blank" rel="noreferrer noopener">' + inline(match[2]) + "</a>" : escapeHtml(match[2]);
+      try { const url = new URL(href); safe = ["http:", "https:"].includes(url.protocol) && !url.username && !url.password; } catch {}
+      html += safe ? '<a href="' + escapeHtml(href) + '" target="_blank" rel="noreferrer noopener">' + inline(match[2]) + "</a>" : escapeHtml(match[2]);
     } else html += match[4] ? "<strong>" + inline(match[4]) + "</strong>" : "<em>" + inline(match[5]) + "</em>";
     cursor = match.index! + match[0].length;
   }
@@ -24,7 +26,10 @@ function tableCells(line: string) {
   const cells: string[] = [];
   let cell = '', code = false;
   for (let index = 0; index < value.length; index++) {
-    if (value[index] === '\\' && value[index + 1] === '|') { cell += '|'; index++; }
+    if (!code && value[index] === '\\' && index + 1 < value.length) {
+      const next = value[++index];
+      cell += next === '|' ? next : '\\' + next;
+    }
     else if (value[index] === '`') { code = !code; cell += '`'; }
     else if (value[index] === '|' && !code) { cells.push(cell.trim()); cell = ''; }
     else cell += value[index];

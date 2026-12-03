@@ -561,5 +561,15 @@ test('unconfirmed names and dated recommendation evidence are clear on mobile', 
     await expect(page.locator('time[datetime="' + source.fetchedAt + '"]')).toBeVisible();
     if (process.env.OPENGEO_REVIEW_SCREENSHOTS) await page.screenshot({ path: join(process.env.OPENGEO_REVIEW_SCREENSHOTS, 'opportunity-read-date.png') });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await navigate(page, 'Reports');
+    await expect(page.getByText('Answers in report', { exact: true })).toBeVisible();
+    const [report] = await Promise.all([page.waitForEvent('popup'), page.getByRole('link', {name:'Print report'}).click()]);
+    await expect(report.getByRole('cell', {name: art.prompts[0], exact:true})).toBeVisible();
+    await expect(report.getByRole('link', {name:'Read cited page'})).toHaveAttribute('href', publisher);
+    assert.equal(await report.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await report.emulateMedia({media:'print'});
+    const pdf = await report.pdf({format:'A4'});
+    assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+    await report.close();
   } finally { await browser.close(); await app.close(); store.close(); rmSync(dir, { recursive: true, force: true }); }
 });
