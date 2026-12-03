@@ -199,18 +199,23 @@ def audit():
     audit_record = json.loads((out / 'audit/release-receipt.json').read_text())
     assert audit_record['commit'] == source and audit_record['clean']
     from release_confidentiality import write_review_pack
-    pack = out / ('matching-input-' + run + '-' + target + '-' + os.environ['GITHUB_RUN_ID'] + '.zip')
+    pack = out / ('matching-input-' + run + '-' + target + '.zip')
     roots = {'working-tree': fresh, **{'artifact:' + d.name: d for d in [payload, app, provenance / 'signatures', *extra]}}
     if (fresh / '.git/lfs/objects').is_dir():
         roots['artifact:objects'] = fresh / '.git/lfs/objects'
     write_review_pack(pack, audit_record['matchingFiles'], roots)
-    upload(pack)
+    pack_hash = digest(pack)
+    existing = next((item for item in review_release()['assets'] if item['name'] == pack.name), None)
+    if existing:
+        assert existing['digest'] == 'sha256:' + pack_hash and existing['size'] == pack.stat().st_size
+    else:
+        upload(pack)
     vendor_record = json.loads((provenance / 'vendor-provenance.json').read_text())
     report = {'source': source, 'candidateRun': run, 'auditRun': os.environ['GITHUB_RUN_ID'], 'target': target,
               'bundleSha256': digest(bundle), 'installer': record['installer'], 'nativeChecks': record,
               'asarFiles': app_files, 'payloadTransport': transport, 'provenance': vendor_record,
               'manualReviewMetadata': manual_review_metadata(payload, app, asar, record['payload'], app_files, vendor_record, audit_record['findings']),
-              'matchingPack': {'name': pack.name, 'sha256': digest(pack), 'bytes': pack.stat().st_size},
+              'matchingPack': {'name': pack.name, 'sha256': pack_hash, 'bytes': pack.stat().st_size},
               'audit': audit_record, 'auditExit': result.returncode, 'publicationApproved': False}
     file = out / ('review-' + run + '-' + target + '-' + os.environ['GITHUB_RUN_ID'] + '.json')
     file.write_text(json.dumps(report, indent=2))

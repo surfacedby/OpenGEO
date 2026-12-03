@@ -35,6 +35,9 @@ class LocalMatching(unittest.TestCase):
                 write_review_pack(pack, rows, {r['scope']: root for r in rows})
                 with ZipFile(pack) as archive:
                     self.assertEqual(archive.namelist(), [sha])
+                repeated = root / f'repeated-{i}.zip'
+                write_review_pack(repeated, list(reversed(rows)), {r['scope']: root for r in rows})
+                self.assertEqual(review.digest(pack), review.digest(repeated))
                 report = dict(source='source', candidateRun='1', auditRun='2', target='windows-x64',
                               audit={'matchingFiles': rows}, matchingPack={'bytes': pack.stat().st_size, 'sha256': review.digest(pack)})
                 report_file = root / 'review.json'
@@ -42,6 +45,15 @@ class LocalMatching(unittest.TestCase):
                 if i:
                     with self.assertRaisesRegex(ValueError, 'Private value detected'):
                         scan(report_file, pack, private)
+                    decisions = [{**r, 'publicText': value, 'reason': 'Exact synthetic marker deliberately included in the test.'} for r in rows]
+                    with self.assertRaisesRegex(ValueError, 'Private value detected'):
+                        scan(report_file, pack, private, decisions[:1])
+                    self.assertEqual(scan(report_file, pack, private, decisions)['unresolved'], 0)
+                    if i == 1:
+                        private.write_text(json.dumps([value, value[:9]]))
+                        with self.assertRaisesRegex(ValueError, 'Private value detected'):
+                            scan(report_file, pack, private, decisions)
+                        private.write_text(json.dumps([value]))
                 else:
                     receipt = scan(report_file, pack, private)
                     self.assertNotIn(value, json.dumps(receipt))

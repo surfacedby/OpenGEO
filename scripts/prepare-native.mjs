@@ -37,7 +37,7 @@ function verify() {
 let privateBuild = false;
 try { cleanDebugPaths(); } catch { privateBuild = true; }
 if (privateBuild || process.argv.includes('--force') || !verify()) {
-  rebuildNative(resolve('node_modules/better-sqlite3'), version);
+  await rebuildNative(resolve('node_modules/better-sqlite3'), version);
   cleanDebugPaths();
   if (!verify()) throw new Error('Native SQLite failed verification in the packaged Electron runtime.');
 }

@@ -101,6 +101,10 @@ that commit. Draft review assets must never be published.
    With `OPENGEO_CONFIDENTIAL_VALUES_FILE` pointing to the private list outside
    the checkout, run `python scripts/release_confidentiality.py REVIEW PACK OUTPUT`.
    The command checks every digest before approving the reviewed bytes. Use
+   `--dispositions FILE` only for deliberately public text verified in the
+   exact bytes, such as a vendor copyright. Each private entry binds
+   `scope`, `path`, `sha256`, `publicText` and the review `reason`.
+   Other matches in the same file still block publication. Use
    `local-matching-PREPARE_RUN-TARGET-AUDIT_RUN.json` for OUTPUT. Upload only the
    resulting receipt to the private draft using the same maintainer account that
    uploads publication approval. Keep the matching list and its contents local.
