@@ -20,6 +20,8 @@ In **Brand**, turn on **Require context for every name and alias** to apply that
 
 ## Where answers come from
 
+For new answers, a citation through a supported document viewer credits the publisher when the link identifies one public page. The answer keeps the original viewer URL. A direct link and a viewer link to the same page count once. Saved checks keep their original readings.
+
 Local checks match brand names in visible answer text. A link label or a displayed address on your domain can identify your brand. A name appearing only in a link destination, another website's URL path, or a code sample does not count. New local checks start a separate trend from readings scored with the earlier matching rule. SurfacedBy full checks keep their supplied attribution.
 
 - **ChatGPT:** answers with web search requested, subject to your account permissions.

@@ -10,7 +10,7 @@ function SourceLinks({ sources, projectId }: { sources: Citation[]; projectId: s
     if (!domain) return null;
     return <li key={index}><a href={source.url} target="_blank" rel="noreferrer">
       <SiteIcon projectId={projectId} domain={domain} size={20} />
-      <span><strong>{source.title || domain}</strong>{source.title && <small>{domain}</small>}</span>
+      <span><strong>{source.title || domain}</strong>{(source.title || source.viewerUrl) && <small>{domain}{source.viewerUrl && ' · Cited through ' + targetDomain(source.viewerUrl)}</small>}</span>
       <ExternalLink size={12} aria-hidden="true" />
     </a></li>;
   })}</ul>;

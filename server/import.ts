@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { Store } from "./storage.js";
 import { projectInput, providers, jobKinds, contentTask, opportunityDetails } from "./contracts.js";
-import { publicUrl, isPublicEvidenceUrl } from "./network.js";
+import { publicUrl, isPublicEvidenceUrl, viewerDestination } from "./network.js";
 import { portableJobResult } from "./portable-results.js";
 import { summarize } from "./analysis.js";
 import { normalizeTopics } from "./topics.js";
@@ -12,8 +12,8 @@ const date = z.string().datetime({ offset: true });
 const id = z.string().min(1).max(200);
 const safeUrl = z.string().refine(isPublicEvidenceUrl, "Use a public HTTP URL without credentials");
 const citation = z
-  .object({ url: safeUrl, title: z.string().optional() })
-  .strict();
+  .object({ url: safeUrl, title: z.string().optional(), viewerUrl: safeUrl.optional() })
+  .strict().refine(row => !row.viewerUrl || viewerDestination(row.viewerUrl) === row.url, 'The viewer must identify the saved publisher page');
 const page = z
   .object({
     id,

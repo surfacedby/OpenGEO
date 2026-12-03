@@ -1,5 +1,5 @@
 import { ProviderError } from "./contracts.js";
-import { readLimited, isPublicEvidenceUrl } from "./network.js";
+import { readLimited, isPublicEvidenceUrl, viewerDestination } from "./network.js";
 import { multiplyUsd, sumUsd, withinUsdBudget } from "./usd.js";
 import {
   deepseekAnswerEstimate,
@@ -372,15 +372,15 @@ export async function deepseekComplete(
           "DeepSeek returned no usable answer. Review usage before retrying.",
           true,
         );
-      const links = answerLinks(message.content).filter((link) =>
-        retrieved.has(link.url),
-      );
-      const cited = new Set(links.map((link) => link.url));
+      const publisher = (url: string) => viewerDestination(url) ?? url;
+      const searched = new Set([...retrieved.keys()].map(publisher));
+      const links = answerLinks(message.content).filter(link => searched.has(publisher(link.url)));
+      const cited = new Set(links.map(link => publisher(link.url)));
       return {
         text: message.content,
         links,
         retrievedSources: [...retrieved.values()].filter(
-          (link) => !cited.has(link.url),
+          (link) => !cited.has(publisher(link.url)),
         ),
         searchQueries: queries,
         webSearchConfirmed: confirmed,

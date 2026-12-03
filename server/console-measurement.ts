@@ -6,7 +6,7 @@ import { isPublicEvidenceUrl } from "./network.js";
 import { managedJob, consoleManaged, managedStep, validateManagedResult } from "./console-managed.js";
 import type { Runner } from "./workflows.js";
 import { platformKey } from './platforms.js';
-import { otherSearchLinks } from './providers.js';
+import { otherSearchLinks, safeCitations } from './providers.js';
 
 const resultSchema = z.object({ job: managedJob, profile: z.literal("selected_questions"),
   requested_answers: z.number().int().min(1).max(100), locale: z.string().max(40), platform: platformKey,
@@ -17,7 +17,7 @@ const resultSchema = z.object({ job: managedJob, profile: z.literal("selected_qu
     web_search_used: z.boolean().nullable().optional(), search_queries: z.array(z.string().min(1)).optional(),
     retrieved_sources: z.array(z.unknown()).nullish(),
     citations: z.array(z.object({ url: z.string().max(2048).refine(isPublicEvidenceUrl),
-      title: z.string().max(1000).nullable().optional() })).max(100) })).max(100) });
+      title: z.string().max(1000).nullable().optional(), original_url: z.unknown().optional() })).max(100) })).max(100) });
 type Input = { questions: { id: string; question: string }[]; platform: string; locale: string; country: string | null };
 
 /** Match every answer to its approved question; missing answers never count as absent mentions. */
@@ -32,7 +32,7 @@ function save(runner: Runner, job: Job, project: Project, input: Input, output: 
         row.locale !== input.locale || row.country !== input.country ||
         (row.status === "collected" ? !row.answer?.trim() : row.answer !== null || row.citations.length > 0)) throw invalid();
     if (row.status === "missing_observation") continue;
-    const citations = row.citations.map(source => ({ url: source.url, title: source.title ?? undefined }));
+    const citations = safeCitations(row.citations);
     observations.push({ id: row.id, projectId: project.id, jobId: job.id, provider: "console",
       prompt: row.question, answer: row.answer!, citations, platform: job.platform, model: row.model || "not-disclosed",
       locale: row.locale, surface: row.surface ?? "unknown", observedAt: row.observed_at,

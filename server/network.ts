@@ -57,6 +57,23 @@ export function isPublicEvidenceUrl(value: string): boolean {
   if (!/^https?:\/\/[^/]/i.test(value)) return false;
   try { publicUrl(value); return true; } catch { return false; }
 }
+const documentViewers = new Map([
+  ['dejavu.org', '/cgi-bin/get.cgi'], ['www.dejavu.org', '/cgi-bin/get.cgi'],
+  ['ccn.web.tr', '/web-api/iframe-proxy'],
+]);
+
+/** Only a recognized viewer with one explicit publisher URL identifies another source. Resolution is offline. */
+export function viewerDestination(value: string): string | undefined {
+  if (!isPublicEvidenceUrl(value)) return;
+  const viewer = new URL(value);
+  if (viewer.port || documentViewers.get(viewer.hostname) !== viewer.pathname || viewer.searchParams.size > 32) return;
+  const targets = viewer.searchParams.getAll('url');
+  if (targets.length !== 1 || !isPublicEvidenceUrl(targets[0])) return;
+  const page = new URL(targets[0]);
+  if (page.port || documentViewers.has(page.hostname) || !/\.[a-z][a-z0-9-]+$/i.test(page.hostname) ||
+      /\.(?:internal|localhost|local|test|invalid|example|home\.arpa)$/i.test(page.hostname)) return;
+  return page.href;
+}
 /** A site's apex and www address share crawl scope; other subdomains do not. */
 export function sameSiteHost(left: URL, right: URL) {
   return left.hostname.replace(/^www\./, "") === right.hostname.replace(/^www\./, "");

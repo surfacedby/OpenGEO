@@ -54,6 +54,40 @@ export function parsePage(
   const mains = $('main, [role="main"]').filter((_, element) => !$(element).parents('main, [role="main"]').length);
   const articles = $('article').filter((_, element) => !$(element).parents('article').length);
   const content = mains.length ? mains : articles.length === 1 ? articles : $('body');
+  // A related-reading list points the crawler to other pages. Its teasers cannot establish what this article covers.
+  content.each((_, region) => {
+    const headings = $(region).find('h2,h3,h4,h5,h6');
+    for (const heading of headings.toArray()) {
+      const label = $(heading).text().trim();
+      const explicitPosts = /^(?:related|recent|latest|more)\s+(?:posts|articles|stories)(?:\s+from our blog)?$/i.test(label);
+      if (!explicitPosts && !/^(?:you may also like|read next|further reading)$/i.test(label)) continue;
+      const siblings = $(heading).nextUntil('h1,h2,h3,h4,h5,h6');
+      const teaser = 'article,.post,.post-card,.wp-block-post,.loop-item';
+      const group = siblings.first();
+      if (!group.length) continue;
+      const cards = group.is(teaser) ? group.add(group.nextUntil(':not(' + teaser + ')')) : group.children(teaser);
+      const items = cards.length ? cards : explicitPosts && group.is('ul,ol') ? group.children('li') : group.children('a[href]');
+      if (items.length < 2 || (!explicitPosts && !cards.length)) continue;
+      if (items.toArray().some(item => {
+        const link = $(item).is('a[href]') ? $(item) : $(item).find('a[href]').first();
+        if (!cards.length && $(item).text().trim() !== link.text().trim()) return true;
+        try {
+          const href = link.attr('href');
+          return !href || publicUrl(new URL(href, url).href).href === publicUrl(url).href;
+        } catch { return true; }
+      })) continue;
+      const list = group.is(teaser) ? cards : group;
+      if (!group.is(teaser) && (group.children().toArray().some(child => !items.is(child)) ||
+          group.contents().toArray().some(child => child.type === 'text' && child.data.trim()))) continue;
+      if (list.find('h1').length || !$(region).find('p').toArray().some(p =>
+        !list.is(p) && !$(p).parents().is(list) && $(p).text().trim() && !$(p).find('a').length)) continue;
+      const more = list.last().next();
+      if (/^(?:view|see|browse) all (?:posts|articles|stories)$/i.test(more.text().trim()) &&
+          (more.is('a[href]') || (more.find('a[href]').length === 1 && more.find('a[href]').text().trim() === more.text().trim()))) more.remove();
+      list.remove();
+      $(heading).remove();
+    }
+  });
   // Article headers can carry the actual page heading; generic site headers cannot.
   content.find('header').filter((_, element) => !$(element).find('h1').length).remove();
   // Block boundaries need spaces, while inline words (e.g. "Woo<strong>Commerce</strong>") stay intact.

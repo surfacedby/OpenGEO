@@ -58,7 +58,7 @@ export const setupDraft = z.object({
   questionRows: z.array(z.object({ id: z.string().uuid(), text: z.string().max(500), selected: z.boolean() }).strict()).max(200).optional(),
 }).strict();
 export type SetupDraft = z.infer<typeof setupDraft>;
-export type Citation = { url: string; title?: string };
+export type Citation = { url: string; title?: string; viewerUrl?: string };
 export const websiteCategories = ['organization', 'product', 'publisher', 'directory', 'marketplace', 'platform', 'community'] as const;
 export type WebsiteCategory = typeof websiteCategories[number];
 export type DiscoveredWebsite = {

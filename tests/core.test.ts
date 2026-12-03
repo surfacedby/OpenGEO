@@ -14,7 +14,7 @@ import {Scheduler} from '../server/scheduler.js';
 import {jobInput,projectInput,ProviderError} from '../server/contracts.js';
 import {presence,summarize} from '../server/analysis.js';
 import {isPublicIp,publicUrl,isPublicEvidenceUrl} from '../server/network.js';
-import {parseDfs} from '../server/providers.js';
+import {parseDfs, safeCitations, otherSearchLinks} from '../server/providers.js';
 
 test('public links retain HTTP meaning and reject local host aliases and tunneled private addresses', () => {
   for (const link of ['javascript:443', 'example.com/guide', 'http://localhost./', 'http://name.localhost/',
@@ -28,6 +28,23 @@ test('public links retain HTTP meaning and reject local host aliases and tunnele
   }
   for (const address of ['2002:7f00:1::1', '2002:a00::1', '::ffff:127.0.0.1', '::ffff:7f00:0001', '2001:0::1']) {
     assert.equal(isPublicIp(address), false, address);
+  }
+});
+
+test('explicit viewer references credit the publisher once and preserve the emitted URL across repeated ingestion', () => {
+  const page = 'https://example.com/guide?edition=one&language=en';
+  for (const host of ['https://www.dejavu.org/cgi-bin/get.cgi', 'https://ccn.web.tr/web-api/iframe-proxy']) {
+    const viewer = host + '?url=' + encodeURIComponent(page);
+    const expected = [{ url: page, title: 'Guide', viewerUrl: viewer }];
+    assert.deepEqual(safeCitations([{url: page}, {url: viewer, title: 'Guide'}]), expected);
+    assert.deepEqual(safeCitations([...expected, {url: page}]), expected);
+    assert.deepEqual(otherSearchLinks([{url: viewer}], expected), []);
+    for (const target of ['//example.com', 'http://127.0.0.1/a', 'https://name.local/a', 'https://user@example.com', host]) {
+      const emitted = host + '?url=' + encodeURIComponent(target);
+      assert.deepEqual(safeCitations([{url: emitted}]), [{url: emitted}]);
+    }
+    for (const emitted of [viewer + '&url=' + encodeURIComponent(page), viewer.replace('/cgi-bin/', '/elsewhere/').replace('/web-api/', '/elsewhere/')])
+      assert.deepEqual(safeCitations([{url: emitted}]), [{url: emitted}]);
   }
 });
 

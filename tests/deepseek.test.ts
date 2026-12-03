@@ -37,6 +37,23 @@ for (const failure of [{ searchStatus: 402 }, { searchStatus: 429 }, { dropSearc
   });
 }
 
+test('Ask credits a publisher through a viewer only if search actually returned that page', async () => {
+  const page = 'https://example.com/reports';
+  const base = 'https://ccn.web.tr/web-api/iframe-proxy?url=';
+  const viewer = base + encodeURIComponent(page);
+  const script: Script = { requests: [], replies: [toolReply(['reports']),
+    answerReply('[Reports](' + viewer + ') and [unsupported](' + base + encodeURIComponent('https://example.com/other') + ').')] };
+  const f = await fixture(script);
+  try {
+    const created = await f.ask({ question, engines: ['deepseek'], maxCostUsd: 1 });
+    await f.runner.tick();
+    const { answer: saved } = (await f.read(created.json().askId)).engines[0];
+    assert.deepEqual(saved.citations, [{ url: page, title: 'Reports', viewerUrl: viewer }]);
+    assert.equal(saved.cited, true);
+    assert.ok(saved.retrievedSources.every((source: { url: string }) => source.url !== page));
+  } finally { await f.close(); }
+});
+
 test('citations require returned search evidence and other retrieved sources remain available', async () => {
   const script: Script = { requests: [], replies: [toolReply(['example reports']), answerReply('See https://example.com/invented and https://example.org/compare.')] };
   const f = await fixture(script);
