@@ -16,6 +16,43 @@ import { safeCitations } from '../server/providers.js';
 import { exportProject } from '../server/export.js';
 import { migrationPackage } from '../server/import.js';
 
+test('uncited picks open their answers and Google query imports save only chosen wording', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'opengeo-discovery-browser-')), store = new Store(dir);
+  const project = store.createProject(projectInput.parse({ domain: 'example.com', brand: 'Workshop', prompts: ['Which tool handles workshop bookings?'] }));
+  store.set('onboarding', { completed: true }); store.set('usageConsent', { enabled: false });
+  const vault = new Vault(dir, { encrypt: text => Buffer.from(text), decrypt: value => value.toString() });
+  const { app } = await createApp(store, vault, undefined, resolve('dist'));
+  const browser = await chromium.launch({ executablePath: process.env.OPENGEO_TEST_BROWSER || undefined });
+  try {
+    const job = store.enqueue(jobInput.parse({ projectId: project.id, kind: 'measure', provider: 'chatgpt' }), randomUUID());
+    const answer: Observation = { id: randomUUID(), jobId: job.id, projectId: project.id, prompt: project.prompts[0],
+      answer: 'I recommend Harbor Desk for workshop bookings.', citations: [], mentioned: false, cited: false, provider: 'chatgpt', platform: 'chat_gpt', model: 'fixture',
+      locale: 'en-US', surface: 'api', observedAt: new Date().toISOString(), costUsd: 0 };
+    store.put('observation', project.id, job.id, answer);
+    store.setStep(job.id, 'project', 'done', project);
+    store.updateJob(job.id, { status: 'completed', result: { metrics: summarize([answer], 1), comparisonKey: comparisonKey(project,job,[answer]) } });
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.route('**/*', route => new URL(route.request().url()).origin === address && !route.request().url().includes('/site-icon') ? route.continue() : route.abort());
+    await page.goto(address);
+    await navigate(page, 'Competitors');
+    await expect(page.getByRole('heading', { name: 'Recommended by name' })).toBeVisible();
+    await page.locator('summary').filter({ hasText: 'Harbor Desk' }).click();
+    await expect(page.locator('blockquote').filter({ hasText: answer.answer })).toBeVisible();
+    await navigate(page, 'Prompts');
+    await page.getByRole('tab', { name: 'Search Console' }).click();
+    await page.getByLabel('Import queries for example.com').setInputFiles({ name: 'Queries.csv', mimeType: 'text/csv',
+      buffer: Buffer.from('Top queries,Clicks,Impressions\nworkshop bookings,5,120\nrepair jobs,1,10') });
+    await page.getByRole('checkbox', { name: /workshop bookings/ }).check();
+    await page.getByLabel('Prompt to track').fill('How do I schedule a workshop booking?');
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await page.getByRole('button', { name: /Track selected prompts/ }).click();
+    await expect(page.getByText('Selected prompts are now tracked.')).toBeVisible();
+    assert.deepEqual(store.project(project.id).prompts, [...project.prompts, 'How do I schedule a workshop booking?']);
+  } finally { await browser.close(); await app.close(); store.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('topics, actual searches, persistent progress and safe outside dismissal', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'opengeo-topic-journey-'));
   const store = new Store(dir);

@@ -133,7 +133,7 @@ export function App() {
   const [projects, setProjects] = useState<Project[]>([]),
     [selected, setSelected] = useState(""),
     [page, setPage] = useState("Overview"),
-    [promptTab, setPromptTab] = useState<'tracked' | 'suggested' | 'searches'>('tracked'),
+    [promptTab, setPromptTab] = useState<'tracked' | 'suggested' | 'searches' | 'google'>('tracked'),
     [connectionsRequest, setConnectionsRequest] = useState(0),
     [mobileNavigation, setMobileNavigation] = useState(false),
     [workspace, setWorkspace] = useState<Workspace | null>(null),

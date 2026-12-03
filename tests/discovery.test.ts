@@ -32,6 +32,33 @@ function fixture() {
   store.put("page", project.id, audit.id, page); store.updateJob(audit.id, { status: "completed" });
   return { directory, store, vault, runner, project, page, audit, async close() { connections.close(); await runner.stop(); store.close(); rmSync(directory, { recursive: true, force: true }); } };
 }
+
+test('a zero-citation answer reaches competitor review and keeps only its supported name-only evidence', async () => {
+  const f = fixture(), original = globalThis.fetch;
+  try {
+    const quote = 'For a small help desk, Harbor Desk fits because it routes requests to the next available agent.';
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith('/models')) return json({ models: [{ slug: 'fixture-model', display_name: 'Fixture model', visibility: 'list', context_window: 32768 }] });
+      const request = JSON.parse(String(init?.body));
+      if (request.tools) return stream(quote);
+      const { answers } = JSON.parse(request.input[0].content);
+      assert.equal(answers[0].text, quote);
+      return stream(JSON.stringify({ competitors: [], namedAlternatives: [
+        { name: 'Harbor Desk', quote, observationId: answers[0].id },
+        { name: 'Invented', quote, observationId: answers[0].id },
+        { name: 'Harbor Desk', quote: 'Harbor Desk fits', observationId: answers[0].id },
+        { name: 'Harbor Desk', quote, observationId: 'another-check' }
+      ] }));
+    };
+    const job = f.store.enqueue(jobInput.parse({ projectId: f.project.id, kind: 'measure', provider: 'chatgpt', discoverCompetitors: true }), 'uncited-review');
+    await f.runner.tick();
+    const saved = f.store.job(job.id);
+    assert.equal(saved.status, 'completed');
+    const id = f.store.observations(f.project.id, job.id)[0].id;
+    assert.deepEqual((saved.result as any).namedAlternatives, [{ name: 'Harbor Desk', quote, observationId: id }]);
+    assert.deepEqual((saved.result as any).competitors, []);
+  } finally { globalThis.fetch = original; await f.close(); }
+});
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
 function stream(text: string, citations: unknown[] = []) {
   return new Response('data: ' + JSON.stringify({ type: "response.completed", response: { status: "completed", output: [{ type: "web_search_call", status: "completed" }, { content: [{ type: "output_text", text, annotations: citations }] }] } }) + '\n\n');

@@ -1,12 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowRight, BookOpen, Check, ExternalLink, Globe, Plus, RefreshCw, Search, Users, X } from 'lucide-react';
 import type { DiscoveredWebsite, Job, Project } from '../server/contracts';
-import type { PublicObservation as Observation } from '../server/public-results';
+import type { PublicObservation } from '../server/public-results';
 import { completedBrandMeasurement, completedMeasurement, measurementTime } from '../server/portable-results';
 import { api } from './api';
 import { Select } from './Select';
 import { SiteIcon } from './SiteIcon';
 import { CompetitorProfile } from './CompetitorProfile';
+import type { AlternativePassage } from '../server/named-alternatives';
+type Observation = PublicObservation & { picks?: AlternativePassage[] };
+import { AnswerCard } from './DataPresentation';
 import { websiteCategoryLabels } from './website-category';
 import { platformLabel, ProviderIcon } from './provider-ui';
 import './competitors.css';
@@ -44,14 +47,20 @@ export function Competitors({ project, jobs, review, run, activity, scope }: {
     setAnswers([]); setPlatform('all'); setDetail(null); setSelected([]); setError('');
     if (!check) { setLoading(false); return; }
     setLoading(true);
-    void api<Observation[]>('/projects/' + project.id + '/checks/' + check.id + '/answers').then(result => {
+    void api<Observation[]>('/projects/' + project.id + '/checks/' + check.id + '/answers?alternatives=1').then(result => {
       if (current) setAnswers(scope ? result.filter(answer => scope.prompts.includes(answer.prompt)) : result);
     }).catch(error => { if (current) setError(error.message); }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [project.id, check?.id, retry, scope?.prompts.join('\n')]);
   const analysis = jobs.find(job => job.kind === 'competitors' && job.measurementJobId === check?.id && job.status === 'completed');
   const pending = jobs.find(job => job.kind === 'competitors' && job.measurementJobId === check?.id && ['queued', 'running', 'paused'].includes(job.status));
-  const result = (analysis ?? check)?.result as { competitors?: DiscoveredWebsite[]; references?: DiscoveredWebsite[] } | null;
+  const result = (analysis ?? check)?.result as { competitors?: DiscoveredWebsite[]; references?: DiscoveredWebsite[]; namedAlternatives?: AlternativePassage[] } | null;
+  const picks = [...answers.flatMap(answer => answer.picks ?? []), ...(result?.namedAlternatives ?? [])];
+  const uniquePicks = new Map(picks.map(item => [JSON.stringify([item.observationId, item.name.toLocaleLowerCase()]), item]));
+  const named = [...uniquePicks.values()].flatMap(item => {
+    const answer = answers.find(answer => answer.id === item.observationId);
+    return answer && item.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) ? [{ ...item, answer }] : [];
+  });
   const rolesReviewed = Array.isArray(result?.competitors) && Array.isArray(result?.references);
   const cited = new Map<string, Set<string>>();
   for (const answer of answers) for (const citation of answer.citations) {
@@ -111,10 +120,18 @@ export function Competitors({ project, jobs, review, run, activity, scope }: {
           <div className="competitor-rate"><strong>{rate === null ? 'No data' : rate.toFixed(0) + '%'}</strong><span>{ids.length} / {answers.length} answers</span><div><i style={{ width: (rate ?? 0) + '%' }} /></div></div>
           <button className="secondary compact" disabled={!ids.length && !site.observationIds.length} aria-label={'View answers for ' + site.name} onClick={() => setDetail(detail === site.domain ? null : site.domain)}><ArrowRight size={16} /></button>
         </div>;
-      }) : <EmptyState icon={Users} title={filtered ? 'No matching websites' : answers.length ? tab === 'competitors' ? 'No competing offerings confirmed yet' : tab === 'references' ? 'No cited references in this check' : 'All cited websites have a reviewed role' : 'Start with a visibility check'} action={filtered ? <button className="secondary" onClick={() => { setQuery(''); setCategory('all'); }}>Clear filters</button> : undefined}>{filtered ? 'Try another website type or name, or clear the filters to see this group.' : answers.length ? tab === 'unreviewed' ? 'Explore competitors and references to read the supporting answers.' : 'Review website roles using your connected analysis provider, or add a competitor you already know below.' : 'Your saved answers will show which websites appear for your customers\' questions. You can add known competitors to your comparison list below.'}</EmptyState>}
+      }) : <EmptyState icon={Users} title={filtered ? 'No matching websites' : answers.length ? tab === 'competitors' ? (named.length ? 'No verified competitor websites in this check' : 'No competing offerings confirmed yet') : tab === 'references' ? 'No cited references in this check' : 'All cited websites have a reviewed role' : 'Start with a visibility check'} action={filtered ? <button className="secondary" onClick={() => { setQuery(''); setCategory('all'); }}>Clear filters</button> : undefined}>{filtered ? 'Try another website type or name, or clear the filters to see this group.' : answers.length ? tab === 'unreviewed' ? 'Explore competitors and references to read the supporting answers.' : 'Review website roles using your connected analysis provider, or add a competitor you already know below.' : 'Your saved answers will show which websites appear for your customers\' questions. You can add known competitors to your comparison list below.'}</EmptyState>}
       <p className="competitor-footnote">Citation rate counts answers linking to a website, not recommendations or market share. All values use {selectedPlatform === 'all' ? 'all platforms' : platformLabel(selectedPlatform)} in the selected check. Website role review covers the complete check.</p>
     </section>
     {inspected && <CompetitorProfile key={inspected.domain} site={inspected} project={project} answers={answers} close={() => setDetail(null)} />}
+    {tab === 'competitors' && named.length > 0 && (category === 'all' || category === 'unclassified') && <section className="panel competitor-ranking">
+      <div className="panel-heading"><h2>Recommended by name</h2></div>
+      <p className="small">These answers suggest an alternative without identifying its website. Open a passage to read the full answer.</p>
+      {named.map(item => <details className="competitor-profile-section" key={JSON.stringify([item.name, item.observationId])}>
+        <summary><strong>{item.name}</strong> · {platformLabel(item.answer.platform)}</summary>
+        <blockquote>{item.quote}</blockquote><AnswerCard observation={item.answer} />
+      </details>)}
+    </section>}
     <section className="panel competitor-manage"><div className="panel-heading"><h2>Your comparison list</h2><span>{project.competitors.length} websites</span></div><div className="tracked-competitors">{project.competitors.map(value => <div key={value}><SiteIcon projectId={project.id} domain={hostname(value)} size={25} /><span>{hostname(value)}</span><Check size={14} /><button className="text-button" aria-label={'Remove ' + hostname(value) + ' from comparison'} disabled={saving} onClick={() => void save(project.competitors.filter(item => item !== value), 'Comparison updated.')}><X size={14} /></button></div>)}</div><form onSubmit={event => { event.preventDefault(); if (newDomain.trim()) void save([...project.competitors, newDomain.trim()], 'Comparison website added.'); }}><label><span>Add a competitor website</span><input aria-label="Add a competitor website" placeholder="example.com" value={newDomain} onChange={event => setNewDomain(event.target.value)} disabled={saving} /></label><button className="secondary" disabled={saving || !newDomain.trim()}><Plus size={15} />Add website</button></form>{notice && <p className="save-notice" role="status">{notice}</p>}</section>
   </div>;
 }

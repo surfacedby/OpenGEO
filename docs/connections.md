@@ -57,6 +57,10 @@ A visibility check applies the same rule to every question. Each answer starts o
 
 A DeepSeek check is a reading of its own. The brand view shows the newest check from any connection, labelled with its engine, and each engine keeps its own trend and comparison. Recommendations keep reading the newest check from a connection that prepares them, so a DeepSeek check never replaces them.
 
+## Google Search Console
+
+Use [Google search queries to discover prompts](search-console.md) with a CSV export or a read-only connection.
+
 ## Spending, pauses and cancellation
 
 Ask uses your ChatGPT plan by default. Choose paid engines for each question. One spending limit covers them together. For example, two answers quoted at $0.10 and $0.30 fit a $0.40 limit.

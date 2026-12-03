@@ -11,12 +11,13 @@ import { providerOptions } from './provider-ui';
 import { EmptyState, Section, Tabs, Toolbar } from './ui/Primitives';
 import type { EditState } from './useCloseProtection';
 import { PromptGroups, type TopicCheckAction } from './Topics';
+import { SearchConsolePrompts } from './SearchConsolePrompts';
 import { PromptSearches } from './PromptSearches';
 import { dateTime } from './format';
 import { promptResults } from './prompt-results';
 
 type Suggestion = { text: string; sources?: { url: string; title: string }[] };
-export type PromptTab = 'tracked' | 'suggested' | 'searches' | 'topics';
+export type PromptTab = 'tracked' | 'suggested' | 'searches' | 'topics' | 'google';
 
 /** The same durable discovery jobs power setup and later prompt selection. */
 export function PromptWorkspace({ project, jobs, connected, refresh, openConnections, runControls, onEditState, topics, topicCheckAction, editTopic, observations, evidence, tab, setTab, topicsContent }: {
@@ -65,10 +66,10 @@ export function PromptWorkspace({ project, jobs, connected, refresh, openConnect
     <Tabs label="Prompts" panelId="prompt-content" value={tab} onChange={value => {
       if (busy || dirty) { feedback.setError('Save or cancel your prompt changes before switching tabs.'); return; }
       setTab(value);
-    }} items={[{ value: 'tracked', label: 'Tracked prompts', count: project.prompts.length }, { value: 'topics', label: 'Topics', icon: Flag, count: project.topics.filter(topic => topic.status === 'active').length }, { value: 'suggested', label: 'Suggested by AI', icon: Sparkles }, { value: 'searches', label: 'AI searches', icon: Search }]} />
+    }} items={[{ value: 'tracked', label: 'Tracked prompts', count: project.prompts.length }, { value: 'topics', label: 'Topics', icon: Flag, count: project.topics.filter(topic => topic.status === 'active').length }, { value: 'suggested', label: 'Suggested by AI', icon: Sparkles }, { value: 'searches', label: 'AI searches', icon: Search }, { value: 'google', label: 'Search Console', icon: Globe }]} />
     <FormFeedback feedback={feedback} />{message && <p role="status" className="save-notice">{message}</p>}
-    <div id="prompt-content" role="tabpanel" aria-label={tab === 'topics' ? 'Topics' : tab === 'tracked' ? 'Tracked prompts' : tab === 'searches' ? 'AI searches' : 'Suggested by AI'} tabIndex={0}>
-    {tab === 'topics' ? topicsContent : tab === 'searches' ? <PromptSearches observations={observations} evidence={evidence} /> : tab === 'tracked' ? <Section className="prompt-panel">
+    <div id="prompt-content" role="tabpanel" aria-label={tab === 'google' ? 'Search Console' : tab === 'topics' ? 'Topics' : tab === 'tracked' ? 'Tracked prompts' : tab === 'searches' ? 'AI searches' : 'Suggested by AI'} tabIndex={0}>
+    {tab === 'google' ? <SearchConsolePrompts key={project.id} project={project} refresh={refresh} /> : tab === 'topics' ? topicsContent : tab === 'searches' ? <PromptSearches observations={observations} evidence={evidence} /> : tab === 'tracked' ? <Section className="prompt-panel">
       <Toolbar actions={!editing && <>{project.topics.some(topic => topic.status === 'active') && <Select label="Group prompts" compact searchable={false} value={grouping} onChange={value => setGrouping(value as 'topic' | 'none')} options={[{ value: 'topic', label: 'Group by topic' }, { value: 'none', label: 'No grouping' }]} />}<button className="secondary" disabled={busy} onClick={() => { setRows(project.prompts.map(text => ({ id: crypto.randomUUID(), text, selected: true }))); setEditing(true); }}><Plus size={15} />Add or edit prompts</button></>}>
         {!editing && project.prompts.length > 0 ? <label className="search"><Search size={16} /><input aria-label="Search tracked prompts" placeholder="Find a prompt..." value={query} onChange={event => setQuery(event.target.value)} /></label> : <h2>Your tracked prompts</h2>}
       </Toolbar>

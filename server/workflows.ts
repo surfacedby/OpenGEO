@@ -464,8 +464,7 @@ export class Runner {
         throw new ProviderError("evidence", "Choose a completed visibility check from this website.");
       if (job.provider === "console") return consoleCompetitors(this, job, project, signal);
       const model = await this.contentModel(job);
-      const websites = await discoverCompetitors(this, job, project, model, signal, measurement.id);
-      return { measurementJobId: measurement.id, competitors: websites.filter(site => site.role !== 'reference'), references: websites.filter(site => ['reference', 'both'].includes(site.role ?? '')) };
+      return { measurementJobId: measurement.id, ...await discoverCompetitors(this, job, project, model, signal, measurement.id) };
     }
     if (job.kind === "audit") {
       // New checks must respect a site's request to slow down, including after restart.
@@ -892,10 +891,14 @@ export class Runner {
         };
         const gapPlanKey = 'content-gap-plan:' + contextIndex;
         const priorGapPlan = this.store.step(job.id, gapPlanKey);
-        const staged = evidence.version >= 4 && Buffer.byteLength(JSON.stringify(fullGapInput) + prompts.contentGaps, 'utf8') > model.contextLength - 7000;
+        const fits = (input: unknown) => Buffer.byteLength(JSON.stringify(input) + prompts.contentGaps, 'utf8') <= model.contextLength - 7000;
+        const staged = evidence.version >= 4 && !fits(fullGapInput);
+        // Drop the prior task summaries before dropping the catalog. A model proposing
+        // new pages benefits from seeing every existing title that fits its window.
+        const provisional = { ...fullGapInput, existingImprovements: [], catalogReview: 'Provisional topics only; all captured pages will be reviewed separately before acceptance.' };
         const gapPlan = priorGapPlan?.body ? JSON.parse(priorGapPlan.body) : {
           staged,
-          input: staged ? { ...fullGapInput, catalog: [], existingImprovements: [], catalogReview: 'Provisional topics only; all captured pages will be reviewed separately before acceptance.' } : fullGapInput,
+          input: staged ? (fits(provisional) ? provisional : { ...provisional, catalog: [] }) : fullGapInput,
         };
         if (evidence.version >= 4 && !priorGapPlan) this.store.setStep(job.id, gapPlanKey, 'done', gapPlan);
         const gaps = await this.structuredPass(diagnosisSchema, job, model, 'contentGaps', gapPlan.input, signal, receiptKey, 'Finding new topics from your saved answers');
@@ -1090,8 +1093,8 @@ export class Runner {
       });
     }
     const collection = this.checkpointApiMeasurement(job, project);
-    const competitors = provider === "chatgpt" && job.discoverCompetitors ? await discoverCompetitors(this, job, project, model, signal) : [];
-    const result = { ...collection, competitors: competitors.filter(site => site.role !== 'reference'), references: competitors.filter(site => ['reference', 'both'].includes(site.role ?? '')) };
+    const review = provider === "chatgpt" && job.discoverCompetitors ? await discoverCompetitors(this, job, project, model, signal) : { competitors: [], references: [] };
+    const result = { ...collection, ...review };
     if (!job.prepareRecommendations) return result;
     // Onboarding can offer saved competitor choices while page recommendations continue.
     this.store.updateJob(job.id, { result });
@@ -1149,6 +1152,7 @@ export class Runner {
       questionReview: 'Reviewing questions for relevance and natural wording',
       competitors: 'Identifying competitors in the collected answers',
       competitorsClassified: 'Identifying competitors and website types',
+      competitorsNamed: 'Reviewing linked and named alternatives',
       research: 'Researching your source material',
       brief: 'Preparing a content brief',
       draft: 'Writing your draft',
