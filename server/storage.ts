@@ -52,6 +52,10 @@ export class Store {
  CREATE TABLE IF NOT EXISTS steps(job_id TEXT NOT NULL REFERENCES jobs(id),step TEXT NOT NULL,state TEXT NOT NULL,body TEXT,PRIMARY KEY(job_id,step));
  CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS crawl_cooldowns(host TEXT PRIMARY KEY,retry_at REAL NOT NULL);
+ CREATE TABLE IF NOT EXISTS research_reads(project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+   url TEXT NOT NULL,render INTEGER NOT NULL,checked_at TEXT NOT NULL,page_id TEXT REFERENCES artifacts(id) ON DELETE CASCADE,PRIMARY KEY(project_id,render,url));
+ CREATE TABLE IF NOT EXISTS research_queue(job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+   position INTEGER NOT NULL,url TEXT NOT NULL,PRIMARY KEY(job_id,position)) WITHOUT ROWID;
  CREATE TABLE IF NOT EXISTS ask_requests(id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,input_hash TEXT NOT NULL,result TEXT);
  INSERT OR IGNORE INTO migrations VALUES(1);`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS content_recovery(content_id TEXT PRIMARY KEY REFERENCES artifacts(id),project_id TEXT NOT NULL REFERENCES projects(id),session TEXT NOT NULL,sequence INTEGER NOT NULL,body TEXT);
@@ -92,13 +96,17 @@ export class Store {
         this.updateJob(job.id, { status: settled.status, error: settled.error, progress: settled.progress });
       } else if (job.status === "running") {
         // An interrupted provider call requires review before it can resume.
+        const localRead = this.canContinueLocalRead(job);
         this.updateJob(job.id, {
-          status: job.kind === 'audit' && job.background ? 'queued' : 'paused',
-          error: job.kind === 'audit' && job.background ? null : 'interrupted',
-          progress: job.kind === 'audit' && job.background ? 'Continuing your saved website check' : 'Interrupted. Review completed evidence before resuming.',
+          status: localRead ? 'queued' : 'paused',
+          error: localRead ? null : 'interrupted',
+          progress: localRead ? 'Continuing your saved website check' : 'Interrupted. Review completed evidence before resuming.',
         });
       }
     }
+  }
+  canContinueLocalRead(job: Job) {
+    return (job.kind === 'audit' && job.background) || this.step(job.id, 'research-refresh')?.state === 'reading';
   }
   projects(): Project[] {
     return this.db
@@ -309,6 +317,40 @@ export class Store {
   }
   pages(id: string, jobId?: string) {
     return this.artifacts<PageEvidence>(id, "page", jobId);
+  }
+  researchReads(projectId: string, urls: string[], render: boolean) {
+    const rows = this.db.prepare('SELECT r.url,r.checked_at AS checkedAt,a.body FROM research_reads r LEFT JOIN artifacts a ON a.id=r.page_id WHERE r.project_id=? AND r.render=? AND r.url IN (SELECT value FROM json_each(?))')
+      .all(projectId, Number(render), JSON.stringify(urls)) as { url: string; checkedAt: string; body: string | null }[];
+    return new Map(rows.map(row => [row.url, { checkedAt: row.checkedAt, page: row.body ? JSON.parse(row.body) as PageEvidence : null }]));
+  }
+  saveResearchRead(projectId: string, jobId: string, position: number, url: string, render: boolean, page: PageEvidence | null) {
+    this.db.transaction(() => {
+      if (page) this.put('page', projectId, jobId, page);
+      this.db.prepare('INSERT INTO research_reads(project_id,url,render,checked_at,page_id) VALUES(?,?,?,?,?) ON CONFLICT(project_id,render,url) DO UPDATE SET checked_at=excluded.checked_at,page_id=excluded.page_id')
+        .run(projectId, url, Number(render), page?.fetchedAt ?? new Date().toISOString(), page?.id ?? null);
+      this.finishResearchRead(jobId, position);
+    })();
+  }
+  queueResearchReads(jobId: string, urls: string[], render: boolean, originals?: PageEvidence[]) {
+    this.db.transaction(() => {
+      if (originals) this.setStep(jobId, 'research-inventory', 'done', originals.map(page => page.id));
+      const insert = this.db.prepare('INSERT INTO research_queue(job_id,position,url) VALUES(?,?,?)');
+      urls.forEach((url, position) => insert.run(jobId, position, url));
+      this.setStep(jobId, 'research-refresh', 'reading', { render, count: urls.length });
+    })();
+  }
+  nextResearchReads(jobId: string, limit: number) {
+    return this.db.prepare('SELECT position,url FROM research_queue WHERE job_id=? ORDER BY position LIMIT ?')
+      .all(jobId, limit) as { position: number; url: string }[];
+  }
+  finishResearchRead(jobId: string, position: number) {
+    this.db.prepare('DELETE FROM research_queue WHERE job_id=? AND position=?').run(jobId, position);
+  }
+  clearResearchQueue(jobId: string) {
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM research_queue WHERE job_id=?').run(jobId);
+      this.db.prepare("DELETE FROM steps WHERE job_id=? AND step IN ('research-refresh','research-inventory')").run(jobId);
+    })();
   }
   /** Both this connection's writes and other SQLite writers invalidate a polled view; reopening cannot reuse an old validator. */
   workspaceRevision(): string {

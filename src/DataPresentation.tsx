@@ -736,7 +736,7 @@ export function AnswerCard({ observation: o }: { observation: Observation }) {
         <h3>{o.prompt}</h3>
         <div className="answer-outcomes">
           {o.cited && <span className="outcome cited"><Link size={12} />Website cited</span>}
-          <span className={"outcome " + (o.mentioned ? "named" : "absent")}>{o.mentioned ? "Brand mentioned" : "Brand not detected"}</span>
+          <span className={"outcome " + (o.mentioned ? "named" : "absent")}>{o.mentioned ? "Brand mentioned" : o.ambiguousName ? "Name unconfirmed" : "Brand not detected"}</span>
           {!o.cited && <span className="visually-hidden">Website not cited</span>}
         </div>
       </div>
@@ -749,7 +749,7 @@ export function AnswerCard({ observation: o }: { observation: Observation }) {
       </div>
       <button className="text-button answer-open" onClick={() => { setDetailTab('answer'); setOpen(true); }}>Read full answer and sources <ArrowRight size={14} /></button>
       {open && <Dialog title="Answer and sources" close={() => setOpen(false)} variant="drawer"><div className="answer-reader">
-        <div className="answer-reader-heading"><span><ProviderIcon provider={o.platform} size={20} />{platformLabel(o.platform)}<AnswerDate answer={o} /></span><h3>{o.prompt}</h3><p>{o.cited ? 'This answer links to your website.' : o.mentioned ? 'This answer names your brand without linking to your website.' : 'Your brand was not detected in this answer.'}</p></div>
+        <div className="answer-reader-heading"><span><ProviderIcon provider={o.platform} size={20} />{platformLabel(o.platform)}<AnswerDate answer={o} /></span><h3>{o.prompt}</h3><p>{o.cited ? 'This answer links to your website.' : o.mentioned ? 'This answer names your brand without linking to your website.' : o.ambiguousName ? 'The name appears, but the answer gives too little context to identify your business. It is excluded from your mention rate.' : 'Your brand was not detected in this answer.'}</p></div>
         <Tabs label="Answer details" panelId={detailId} value={detailTab} onChange={setDetailTab} items={[{ value: 'answer', label: 'Answer', icon: FileText }, { value: 'sources', label: 'Sources', icon: Link, count: sources.length + (o.retrievedSources?.length ?? 0) }, { value: 'searches', label: 'Searches', icon: Search, count: searches.length || undefined }]} />
         <div className="answer-detail-panel" id={detailId} role="tabpanel" aria-label={detailTab === 'answer' ? 'Answer' : detailTab === 'sources' ? 'Sources' : 'Searches'}>
         {detailTab === 'answer' ? <div className="document-preview answer-document" lang={o.locale} dir={['ar', 'fa', 'he', 'ur'].includes(o.locale.split('-')[0]) ? 'rtl' : 'ltr'} dangerouslySetInnerHTML={{ __html: markdownHtml(o.answer) }} /> : detailTab === 'sources' ? <>

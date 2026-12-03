@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ProviderError, type Job, type Project } from "./contracts.js";
 import { contentSources } from "./evidence-context.js";
+import { draftPages } from './research-pages.js';
 import { isPublicEvidenceUrl } from "./network.js";
 import { consoleManaged, managedJob } from "./console-managed.js";
 import type { Runner } from "./workflows.js";
@@ -26,7 +27,7 @@ export async function consoleContent(runner: Runner, job: Job, project: Project,
     else {
       const audit = runner.store.jobs(project.id).find(item => item.kind === "audit" && item.status === "completed");
       const finding = task.findingId ? runner.store.findings(project.id).find(row => row.id === task.findingId) : undefined;
-      const pages = [...(audit ? runner.store.pages(project.id, audit.id) : []),
+      const pages = [...draftPages(runner.store, project.id, audit?.id, finding?.evidenceIds),
         ...runner.store.artifacts<import("./contracts.js").ManagedSourceEvidence>(project.id, "source").filter(source => finding?.evidenceIds.includes(source.id))];
       if (!pages.length) throw new ProviderError("evidence", "Complete a website audit before creating a draft.");
       urls = contentSources(pages, question, 65000, required).sources.map(page => page.url);

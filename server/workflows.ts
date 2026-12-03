@@ -7,6 +7,7 @@ import { crawl, auditFindings, type CrawlPolicies } from "./audit.js";
 import { renderedFetch } from "./render.js";
 import { CrawlBackoff, CrawlDeferred, crawlFetch, publicUrl, sameSiteHost } from "./network.js";
 import { publicResearchPage } from './page-classification.js';
+import { draftPages, verifyResearchPages } from './research-pages.js';
 import { scheduledBudgetCeiling } from "./scheduler.js";
 import { completedAnalysisBasis, completedMeasurement, portableJobResult } from "./portable-results.js";
 import { topicScope } from "./topics.js";
@@ -146,6 +147,7 @@ export class Runner {
   constructor(
     readonly store: Store,
     readonly providers: Providers,
+    readonly researchFetch = crawlFetch,
   ) {
     for (const job of store.jobs()) {
       if (!["measure", "recheck"].includes(job.kind) || !["chatgpt", "openrouter"].includes(job.provider ?? "")) continue;
@@ -190,6 +192,7 @@ export class Runner {
       slot.abort.abort();
       await slot.done;
     }
+    if (this.store.step(id, 'research-inventory')) this.store.clearResearchQueue(id);
     const associatedRead = this.store.step(id, 'analysis-audit');
     if (associatedRead?.body) {
       const auditId: string = JSON.parse(associatedRead.body);
@@ -364,7 +367,9 @@ export class Runner {
         this.store.updateJob(job.id, { requestedAnswers: project.prompts.length });
       const result = await this.execute(job, project, abort.signal);
       if ((result as { waitingForWebsite?: boolean } | null)?.waitingForWebsite && this.store.job(job.id).status !== 'cancelled') {
-        this.store.updateJob(job.id, { status: 'queued', result, availableAt: new Date(Date.now() + 10000).toISOString(), progress: 'Answers saved. Reading your website before preparing recommendations.' });
+        const remaining = (result as { remainingPages?: number }).remainingPages;
+        const progress = remaining ? 'Answers saved. Checking ' + remaining + ' more ' + (remaining === 1 ? 'page' : 'pages') + ' before preparing advice.' : 'Answers saved. Reading your website before preparing recommendations.';
+        this.store.updateJob(job.id, { status: 'queued', result, availableAt: new Date(Date.now() + 10000).toISOString(), progress });
         return;
       }
       if (job.kind === 'audit' && job.background && (result as { continueCrawl?: boolean }).continueCrawl && this.store.job(job.id).status !== 'cancelled') {
@@ -380,9 +385,10 @@ export class Runner {
         });
     } catch (e) {
       if (this.store.job(job.id).status !== "cancelled") {
-        if (e instanceof CrawlBackoff && job.kind === 'audit' && !abort.signal.aborted) {
+        if (e instanceof CrawlBackoff && !abort.signal.aborted) {
+          const waitAutomatically = job.kind !== 'audit' || !!job.background;
           if (e instanceof CrawlDeferred) {
-            this.store.updateJob(job.id, { status: job.background ? 'queued' : 'paused', error: 'website_busy', availableAt: new Date(e.retryAt!).toISOString(),
+            this.store.updateJob(job.id, { status: waitAutomatically ? 'queued' : 'paused', error: 'website_busy', availableAt: new Date(e.retryAt!).toISOString(),
               progress: 'Another website check was asked to slow down. This check will wait for the same cooling-off period.' });
             return;
           }
@@ -390,7 +396,7 @@ export class Runner {
           const previous = prior?.body ? JSON.parse(prior.body) as { url: string; attempts: number } : undefined;
           const attempts = previous?.url === e.url ? previous.attempts + 1 : 1;
           const retryAt = Math.max(e.retryAt ?? 0, Date.now() + Math.min(900000, 30000 * 2 ** Math.min(attempts - 1, 5)));
-          const automatic = !!job.background && attempts <= 3 && retryAt - Date.now() <= 86400000;
+          const automatic = waitAutomatically && attempts <= 3 && retryAt - Date.now() <= 86400000;
           this.store.db.transaction(() => {
             this.store.deferCrawlHost(new URL(e.url).hostname.replace(/^www\./, ''), retryAt);
             this.store.setStep(job.id, 'crawl-backoff', 'done', { url: e.url, attempts, retryAt });
@@ -399,7 +405,7 @@ export class Runner {
           })();
           return;
         }
-        if (abort.signal.aborted && job.kind === 'audit' && job.background) {
+        if (abort.signal.aborted && this.store.canContinueLocalRead(job)) {
           this.store.updateJob(job.id, { status: 'queued', error: null, progress: 'Website check saved. It continues when OpenGEO is open.' });
           return;
         }
@@ -619,7 +625,7 @@ export class Runner {
     const managedSources = this.store.artifacts<import("./contracts.js").ManagedSourceEvidence>(project.id, "source");
     const finding = task.findingId ? this.store.findings(project.id).find(row => row.id === task.findingId) : undefined;
     const sourcePages = sourceIds.size ? [...this.store.pages(project.id), ...managedSources].filter(p => sourceIds.has(p.id))
-      : [...(latest ? this.store.pages(project.id, latest.id) : []), ...managedSources.filter(source => finding?.evidenceIds.includes(source.id))];
+      : [...draftPages(this.store, project.id, latest?.id, finding?.evidenceIds), ...managedSources.filter(source => finding?.evidenceIds.includes(source.id))];
     const topic = original?.topic ?? job.topic ?? project.brand;
     const savedSources = this.store.step(job.id, "content-sources");
     if (!savedSources?.body && !sourcePages.length) throw new Error("Complete a local audit first");
@@ -725,18 +731,25 @@ export class Runner {
   }
   /** Recommendations must not turn login screens, error responses or deliberately private pages into content tasks. */
   analysisPages(project: Project) {
-    const audit = this.store.jobs(project.id).find(item => item.kind === 'audit' &&
+    const audits = this.store.jobs(project.id).filter(item => item.kind === 'audit');
+    const audit = audits.find(item =>
       ['completed', 'queued', 'running', 'paused'].includes(item.status) && this.store.pageCount(project.id, item.id) > 0);
+    const previous = audit && audit.status !== 'completed' ? audits.find(item => item.status === 'completed' &&
+      !!item.render === !!audit.render && this.store.pageCount(project.id, item.id) > 0) : undefined;
+    const latest = new Map<string, import('./contracts.js').PageEvidence>();
+    // A partial crawl can supersede individual pages before it has rediscovered the rest of the site.
+    for (const snapshot of [audit, previous]) if (snapshot)
+      for (const page of this.store.pages(project.id, snapshot.id))
+        if (!latest.has(page.url)) latest.set(page.url, page);
     const base = publicUrl(project.domain);
-    const pages = audit ? this.store.pages(project.id, audit.id).filter(page => {
+    const pages = [...latest.values()].filter(page => {
       try { return publicResearchPage(page) && !!page.text.trim() && sameSiteHost(publicUrl(page.url), base); }
       catch { return false; }
-    }) : [];
+    });
     return { audit, pages };
   }
   /** Website reading is a local prerequisite, not another paid workflow or a separate setup task for the user. */
-  ensureAnalysisWebsite(job: Job, project: Project) {
-    const website = this.analysisPages(project);
+  ensureAnalysisWebsite(job: Job, project: Project, website = this.analysisPages(project)) {
     if (website.pages.length) return true;
     if (website.audit && !['queued', 'running'].includes(website.audit.status))
       throw new ProviderError('evidence', 'Your answers are saved. The website check found no readable public pages; review it in Scans before continuing recommendations.');
@@ -767,9 +780,14 @@ export class Runner {
       else {
         const latest = measurementJobId ? this.store.job(measurementJobId) : this.store.jobs(project.id).find(completedAnalysisBasis);
         if (!latest || latest.projectId !== project.id || !completedMeasurement(latest)) throw new ProviderError("evidence", "Choose a completed visibility check for this brand.");
-        if (!this.ensureAnalysisWebsite(job, project)) return { waitingForWebsite: true, measurementJobId: latest.id };
-        const { pages } = this.analysisPages(project);
-        if (!pages.length) throw new ProviderError("evidence", "Your website check has no readable public pages yet. Review it in Scans before preparing recommendations.");
+        const refreshing = this.store.step(job.id, 'research-refresh')?.state === 'reading';
+        const inventory = refreshing ? undefined : this.analysisPages(project);
+        if (inventory && !this.ensureAnalysisWebsite(job, project, inventory)) return { waitingForWebsite: true, measurementJobId: latest.id };
+        if (!this.crawlPolicies.has(job.id)) this.crawlPolicies.set(job.id, new Map());
+        const { pages, remaining } = await verifyResearchPages(this.store, job, project, inventory?.pages, !!inventory?.audit?.render,
+          signal, this.crawlPolicies.get(job.id)!, this.researchFetch);
+        if (remaining) return { waitingForWebsite: true, remainingPages: remaining, measurementJobId: latest.id };
+        if (!pages.length) throw new ProviderError("evidence", "Your answers are saved. None of the checked pages are publicly readable. Review your website in Scans before preparing recommendations.");
         const home = pages.find(page => page.status >= 200 && page.status < 300 && new URL(page.url).pathname === '/');
         const shared = { brand: project.brand, aliases: project.aliases, locale: project.locale, businessNotes: project.knowledge.slice(0, 4000),
           siteOverview: home ? { id: home.id, url: home.url, title: home.title, headings: home.h1, text: home.text.slice(0, 3500) } : null,
@@ -799,7 +817,10 @@ export class Runner {
           measurementJobId: latest.id,
         };
       }
-      if (!priorEvidence) this.store.setStep(job.id, "diagnosis-inputs", "done", evidence);
+      if (!priorEvidence) this.store.db.transaction(() => {
+        this.store.setStep(job.id, "diagnosis-inputs", "done", evidence);
+        if (this.store.step(job.id, 'research-inventory')) this.store.clearResearchQueue(job.id);
+      })();
       const context: { brand: string; aliases: string[]; locale: string; observations: Observation[] } = evidence.context;
       const sources: { id: string; url: string; title: string; h1: string[]; text: string }[] = evidence.sources;
       const contexts: (typeof context)[] = evidence.version >= 3
@@ -999,6 +1020,7 @@ export class Runner {
             description: withoutEvidenceList(r.description, r.evidenceIds),
             priority: r.priority,
             targetUrl: sources.find((p) => p.id === r.targetPageId)!.url,
+            pageCheckedAt: this.store.pageEvidence(project.id, r.targetPageId)?.fetchedAt,
             evidenceIds: r.evidenceIds,
             steps: r.steps,
             confidence: "inferred",
@@ -1074,7 +1096,7 @@ export class Runner {
     // Onboarding can offer saved competitor choices while page recommendations continue.
     this.store.updateJob(job.id, { result });
     const analysis = await this.diagnose(job, project, signal, job.id);
-    if (analysis.waitingForWebsite) return { ...result, waitingForWebsite: true };
+    if (analysis.waitingForWebsite) return { ...result, waitingForWebsite: true, remainingPages: analysis.remainingPages };
     return { ...result, analysis };
   }
   /** The answer receipt and its findings commit together, independently of later suggestions. */

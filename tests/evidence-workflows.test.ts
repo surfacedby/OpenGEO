@@ -10,6 +10,8 @@ import { Connections } from '../server/oauth.js';
 import { Providers } from '../server/providers.js';
 import { Runner, mergePageTasks } from '../server/workflows.js';
 import { parsePage } from '../server/audit.js';
+import { crawlFetch, CrawlBackoff } from '../server/network.js';
+import { draftPages } from '../server/research-pages.js';
 import { jobInput, projectInput } from '../server/contracts.js';
 import { prompts } from '../server/prompts.js';
 import { contentSources } from '../server/evidence-context.js';
@@ -18,11 +20,11 @@ import { importProject, previewImport } from '../server/import.js';
 import { withoutEvidenceList } from '../server/finding-text.js';
 import { findingGroups } from '../src/finding-groups.js';
 
-function fixture() {
+function fixture(researchFetch?: typeof crawlFetch) {
   const directory = mkdtempSync(join(tmpdir(), 'opengeo-evidence-')), store = new Store(directory);
   const vault = new Vault(directory, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
   vault.set('chatgpt', { active: 'fixture', profiles: [{ id: 'fixture', access_token: 'synthetic-access', expiresAt: Date.now() + 3600000, scopes: ['chatgpt.tokens.use.direct'] }] });
-  const connections = new Connections(store, vault), runner = new Runner(store, new Providers(vault, connections));
+  const connections = new Connections(store, vault), runner = new Runner(store, new Providers(vault, connections), researchFetch);
   const project = store.createProject(projectInput.parse({ domain: 'example.com', brand: 'Example', prompts: ['How can our team organize customer questions?'] }));
   const audit = store.enqueue(jobInput.parse({ projectId: project.id, kind: 'audit' }), 'audit');
   const pages = Array.from({length:100}, (_, index) => parsePage('https://example.com/page/' + index, 200,
@@ -514,6 +516,68 @@ test('the last cancelled analysis releases a shared prerequisite after its origi
     assert.equal(f.store.job(auditId).status, 'cancelled');
     assert.equal(f.store.observations(f.project.id, f.measurement.id).length, 1);
   } finally { globalThis.fetch = original; await f.close(); }
+});
+
+test('recommendations resume stale page verification from saved reads and never repurchase answers', async () => {
+  const reads: string[] = [], modelInputs: string[] = [];
+  let busy = true;
+  const f = fixture(async (url, _signal, permitted) => {
+    const path = new URL(url).pathname;
+    if (path === '/robots.txt') return { url, status: 200, text: 'User-agent: *\nDisallow: /restricted', contentType: 'text/plain' };
+    assert.ok(await permitted!(url));
+    reads.push(path);
+    if (path === '/retired' && busy) { busy = false; throw new CrawlBackoff(url); }
+    assert.ok(['/guide', '/retired'].includes(path), path);
+    return { url, status: path === '/retired' ? 404 : 200, text: '<h1>Updated material</h1><p>The booking tool now includes calendars.</p>', contentType: 'text/html' };
+  });
+  const original = globalThis.fetch;
+  try {
+    f.store.db.prepare("DELETE FROM artifacts WHERE kind='page'").run();
+    // Storage returns the most recent insert first. The changed page must commit before the interrupted URL.
+    for (const slug of ['fresh', 'restricted', 'retired', 'guide']) {
+      const page = parsePage('https://example.com/' + slug, 200, '<h1>' + slug + '</h1><p>Calendar scheduling.</p>');
+      if (slug !== 'fresh') { page.fetchedAt = '2020-01-01T00:00:00.000Z'; page.text = 'Obsolete booking instructions.'; }
+      f.store.put('page', f.project.id, f.audit.id, page);
+    }
+    globalThis.fetch = (async (url, init) => {
+      if (String(url).endsWith('/models')) return json({ models: [{ slug: 'fixture', display_name: 'Fixture', visibility: 'list', context_window: 50000 }] });
+      const request = JSON.parse(init!.body as string);
+      assert.ok([prompts.diagnose, prompts.contentGaps].includes(request.instructions));
+      modelInputs.push(request.input[0].content);
+      return stream(JSON.stringify({ recommendations: [], uncertainties: [] }));
+    }) as typeof fetch;
+    const job = f.store.enqueue(jobInput.parse({ projectId: f.project.id, kind: 'diagnose', provider: 'chatgpt' }), 'refresh-evidence');
+    await f.runner.tick();
+    assert.equal(f.store.job(job.id).error, 'website_busy');
+    assert.equal(f.store.job(job.id).status, 'queued');
+    assert.deepEqual(reads, ['/guide', '/retired']);
+    assert.equal(modelInputs.length, 0);
+    assert.ok(f.store.crawlRetryAt('example.com'));
+    f.store.db.prepare('UPDATE crawl_cooldowns SET retry_at=0').run();
+    f.store.updateJob(job.id, { availableAt: new Date(0).toISOString() });
+    await f.runner.tick();
+    assert.equal(f.store.job(job.id).status, 'completed', f.store.job(job.id).progress);
+    assert.deepEqual(reads, ['/guide', '/retired', '/retired']);
+    assert.equal((f.store.job(job.id).result as any).pagesReviewed, 2);
+    assert.ok(modelInputs.some(input => input.includes('now includes calendars')));
+    for (const input of modelInputs) assert.doesNotMatch(input, /Obsolete booking|example\.com\/(?:retired|restricted)/);
+    assert.equal(f.store.jobs(f.project.id).filter(item => item.kind === 'measure').length, 1);
+    assert.ok(draftPages(f.store, f.project.id, f.audit.id).some(page => page.url.endsWith('/guide') && page.text.includes('now includes calendars')));
+    assert.ok(f.store.pages(f.project.id, f.audit.id).some(page => page.text === 'Obsolete booking instructions.'));
+    previewImport(f.store, exportProject(f.store, f.project.id));
+  } finally { globalThis.fetch = original; await f.close(); }
+});
+
+test('a partial new crawl preserves prior coverage while a newer private page supersedes its older public copy', async () => {
+  const f = fixture();
+  try {
+    const next = f.store.enqueue(jobInput.parse({ projectId: f.project.id, kind: 'audit' }), 'partial');
+    const withdrawn = parsePage(f.pages[0].url, 200, '<meta name="robots" content="noindex"><h1>Private</h1>');
+    f.store.put('page', f.project.id, next.id, withdrawn);
+    const inventory = f.runner.analysisPages(f.project);
+    assert.equal(inventory.audit?.id, next.id);
+    assert.deepEqual(new Set(inventory.pages.map(page => page.id)), new Set(f.pages.slice(1).map(page => page.id)));
+  } finally { await f.close(); }
 });
 
 test('recommendations use readable public pages from this website, never private pages or error responses', async () => {

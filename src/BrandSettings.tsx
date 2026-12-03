@@ -25,7 +25,7 @@ export function BrandSettings({ project, refresh, onEditState }: { project: Proj
       event.preventDefault(); const form = new FormData(event.currentTarget);
       const lines = (name: string) => String(form.get(name) ?? '').split('\n').map(value => value.trim()).filter(Boolean);
       void perform(async () => {
-        await api('/projects/' + project.id, { brand: form.get('brand'), aliases: lines('aliases'), locale: form.get('locale'), competitors: lines('competitors'), knowledge: form.get('knowledge') }, 'PATCH');
+        await api('/projects/' + project.id, { brand: form.get('brand'), aliases: lines('aliases'), strictBrandMatching: form.has('strictBrandMatching'), locale: form.get('locale'), competitors: lines('competitors'), knowledge: form.get('knowledge') }, 'PATCH');
         setDirty(false); setSaved(true);
       });
     }}>
@@ -35,6 +35,8 @@ export function BrandSettings({ project, refresh, onEditState }: { project: Proj
         <label>Other names your customers use<textarea name="aliases" rows={3} defaultValue={project.aliases.join('\n')} placeholder="One brand name per line" {...feedback.field('aliases')} /></label>
         <label>Competitor websites<textarea name="competitors" rows={3} defaultValue={project.competitors.join('\n')} placeholder="One website per line" {...feedback.field('competitors')} /></label>
       </div>
+      <div><label className="checkbox-field"><input type="checkbox" name="strictBrandMatching" aria-describedby="brand-match-help" defaultChecked={project.strictBrandMatching} />Require context for every name and alias</label>
+        <small id="brand-match-help">Choose this if your name also has an everyday meaning. Local checks look for your website or wording that identifies a business. Common English words already use this rule.</small></div>
       <label>What should we know about your business?<textarea name="knowledge" rows={4} maxLength={50000} defaultValue={project.knowledge} placeholder="Your products, customers, expertise and important facts." {...feedback.field('knowledge')} /></label>
       </fieldset>
       {!deleting && <FormFeedback feedback={feedback} />}

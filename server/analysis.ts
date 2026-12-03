@@ -2,12 +2,15 @@ import { createHash } from "node:crypto";
 import type { Observation, Project, Job } from "./contracts.js";
 import { portableJobResult, completedMeasurement, measurementTime } from "./portable-results.js";
 import { citationMatchesDomain } from "./presentation.js";
-import { namesBrand, visibleAnswer } from './answer-attribution.js';
+import { brandNameEvidence, visibleAnswer } from './answer-attribution.js';
 export function presence(project: Project, answer: string, urls: string[]) {
   const cited = urls.some(url => citationMatchesDomain(url, project.domain));
   const prose = visibleAnswer(answer);
-  return { mentioned: cited || [project.brand, ...project.aliases, project.domain].some(name => namesBrand(prose, name)),
-    cited, mentionMethod: 'visible_prose' as const };
+  const evidence = cited ? [] : [project.domain, project.brand, ...project.aliases].map(name =>
+    brandNameEvidence(prose, name, { domain: project.domain, requireContext: project.strictBrandMatching }));
+  const mentioned = cited || evidence.includes('confirmed');
+  return { mentioned, cited, mentionMethod: 'contextual_prose' as const,
+    ...(!mentioned && evidence.includes('ambiguous') ? { ambiguousName: true as const } : {}) };
 }
 export function summarize(observations: Observation[], requested: number) {
   const n = observations.length;
@@ -59,7 +62,9 @@ export function comparisonKey(
         model: job.model,
         observedModels: [...new Set(observations.map((o) => o.model))].sort(),
         observedPrompts: [...new Set(observations.map((o) => o.prompt))].sort(),
-        ...(observations.some(row => row.mentionMethod) && { visibleProsePrompts: observations.filter(row => row.mentionMethod).map(row => row.prompt).sort() }),
+        ...(observations.some(row => row.mentionMethod === 'visible_prose') && { visibleProsePrompts: observations.filter(row => row.mentionMethod === 'visible_prose').map(row => row.prompt).sort() }),
+        ...(observations.some(row => row.mentionMethod === 'contextual_prose') && { contextualMentions: observations.flatMap((row, index) =>
+          row.mentionMethod === 'contextual_prose' ? [JSON.stringify([row.prompt, settings[index]])] : []).sort(), strictBrandMatching: project.strictBrandMatching === true }),
         surfaces: [...new Set(observations.map((o) => o.surface ?? "unknown"))].sort(),
         retrieval: [...new Set(observations.map((observation) => observation.retrieval ?? "provider_managed"))].sort(),
         ...(numberedPrompts.length ? { numberedPrompts } : {}),

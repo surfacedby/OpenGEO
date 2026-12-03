@@ -49,9 +49,11 @@ test('brand journey separates prompts and results, saves edits and confirms dele
     await expect(page.getByRole('dialog', { name: 'Discard unsaved changes?' })).toBeVisible();
     await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
     await expect(page.getByRole('textbox', { name: 'Brand name', exact: true })).toHaveValue('Example Brand');
+    await page.getByRole('checkbox', { name: 'Require context for every name and alias' }).check();
     await page.getByRole('button', { name: 'Save brand details' }).click();
     await expect(page.getByText('Brand details saved.')).toBeVisible();
     assert.equal(store.project(project.id).brand, 'Example Brand');
+    assert.equal(store.project(project.id).strictBrandMatching, true);
     assert.deepEqual(store.project(project.id).prompts, ['What does Example Domain offer?']);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await expect(page.getByText('Applies to every brand on this device')).toBeVisible();

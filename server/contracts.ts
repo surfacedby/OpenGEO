@@ -26,6 +26,7 @@ export const projectInput = z
     domain: z.string().max(253),
     brand: z.string().trim().min(1).max(100),
     aliases: z.array(z.string().trim().min(2).max(100)).default([]),
+    strictBrandMatching: z.boolean().optional(),
     competitors: z.array(z.string().trim().min(2).max(253)).default([]),
     prompts: z.array(z.string().trim().min(3).max(500)).default([]),
     locale: z
@@ -88,7 +89,8 @@ export type Observation = {
   webSearchConfirmed?: boolean;
   searchQueries?: string[];
   mentioned: boolean;
-  mentionMethod?: 'visible_prose';
+  mentionMethod?: 'visible_prose' | 'contextual_prose';
+  ambiguousName?: true;
   cited: boolean;
   costUsd: number | null;
 };
@@ -144,6 +146,7 @@ export type Finding = {
   description: string;
   priority: "high" | "medium" | "low";
   targetUrl: string;
+  pageCheckedAt?: string;
   evidenceIds: string[];
   steps: string[];
   confidence: "known" | "inferred";

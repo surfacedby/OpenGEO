@@ -229,7 +229,7 @@ export function listAsks(store: Store, projectId: string) {
       askId, question: jobs[0].question!, createdAt: jobs.map(job => job.createdAt).sort()[0],
       ...askTotals(jobs),
       engines: jobs.slice().reverse().map(job => { const { answer, state } = engineState(store, job);
-        return { engine: engineOf(job), platform: job.platform, label: savedEngineName(store, job.platform), state, mentioned: answer?.mentioned ?? null, cited: answer?.cited ?? null }; }),
+        return { engine: engineOf(job), platform: job.platform, label: savedEngineName(store, job.platform), state, mentioned: answer?.mentioned ?? null, ambiguousName: answer?.ambiguousName, cited: answer?.cited ?? null }; }),
     })),
     suggestions,
   };
@@ -240,7 +240,7 @@ function trackedHistory(store: Store, projectId: string, text: string) {
   return store.jobs(projectId).filter(completedMeasurement)
     .flatMap(job => store.observations(projectId, job.id).filter((row: Observation) => sameQuestion(row.prompt, text)))
     .sort((a, b) => b.observedAt.localeCompare(a.observedAt)).slice(0, 12)
-    .map(row => ({ observedAt: row.observedAt, provider: row.provider, platform: row.platform, mentioned: row.mentioned, cited: row.cited }));
+    .map(row => ({ observedAt: row.observedAt, provider: row.provider, platform: row.platform, mentioned: row.mentioned, ambiguousName: row.ambiguousName, cited: row.cited }));
 }
 
 function savedEngineName(store: Store, platform: string) {

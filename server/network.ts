@@ -111,6 +111,10 @@ export class CrawlBackoff extends Error {
 /** Waiting on another crawl's response does not consume a network retry. */
 export class CrawlDeferred extends CrawlBackoff {}
 
+export class CrawlScopeDenied extends Error {
+  constructor() { super("The URL is outside the website's permitted crawl scope"); }
+}
+
 export function crawlRetryAt(value: string | null, now = Date.now()): number | undefined {
   if (!value?.trim()) return undefined;
   const text = value.trim();
@@ -121,7 +125,7 @@ export function crawlRetryAt(value: string | null, now = Date.now()): number | u
 export async function crawlFetch(value: string, signal?: AbortSignal, allowed?: CrawlPermission) {
   let u = publicUrl(value);
   for (let i = 0; i < 6; i++) {
-    if (allowed && !await allowed(u.href)) throw new Error("The URL is outside the website's permitted crawl scope");
+    if (allowed && !await allowed(u.href)) throw new CrawlScopeDenied();
     const r = await safeFetch(u, {
       dispatcher: publicAgent,
       redirect: "manual",

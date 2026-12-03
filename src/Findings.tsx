@@ -89,7 +89,7 @@ export function Findings({ findings, projectId, run, compact = false, mode = 'op
           const period = analysisMeasurementId(job);
           const topic = job.topicId ?? jobs.find(item => item.id === period)?.topicId;
           return (topic ? 'Topic check, analyzed ' : period && period !== measurementId ? 'From an earlier check, analyzed ' : 'Analyzed ') + shortDate(job.createdAt);
-        })()}</small>}
+        })()}{finding.pageCheckedAt && <> · Page checked <time dateTime={finding.pageCheckedAt}>{shortDate(finding.pageCheckedAt)}</time></>}</small>}
         <div className="finding-next-step"><span>Start here</span><p>{finding.steps[0] ?? finding.description}</p></div>
         <div className="improvement-detail">{finding.steps.length > 1 && <><h3>{finding.opportunity?.type === 'new_content' ? 'Build the resource' : 'Complete the improvement'}</h3><ol start={2}>{finding.steps.slice(1).map((step, index) => <li key={index}>{step}</li>)}</ol></>}
           <Disclosure label="Why this matters"><p>{finding.description}</p>{finding.opportunity && <p>{finding.opportunity.benefit}</p>}</Disclosure>
