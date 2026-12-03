@@ -27,6 +27,19 @@ test("crawl discovery retains navigation while evidence omits navigation text", 
   assert.equal(page.text.includes("Navigation only"), false);
   assert.ok(page.text.includes("Useful information"));
 });
+test('related article teasers remain discoverable without supplying facts about the current page', () => {
+  const cards = '<article><a href="/first">Pricing</a><p>Another product costs $45.</p></article><article><a href="/second">Migration</a></article>';
+  const page = parsePage('https://example.com/guide', 200, '<main><h1>Install</h1><p>Download the application.</p>' +
+    '<section><h2>Latest posts</h2>' + cards + '<p><a href="/blog">View all posts</a></p></section>' +
+    '<h2>You may also like</h2><div>' + cards + '</div><h2>Support</h2><p>Contact support.</p></main>');
+  assert.equal(page.text, 'Install Download the application. Support Contact support.');
+  assert.deepEqual(page.links, ['https://example.com/first', 'https://example.com/second', 'https://example.com/blog']);
+  const listing = parsePage('https://example.com/blog', 200, '<main><h1>Blog</h1><h2>Recent posts</h2>' + cards + '</main>');
+  assert.match(listing.text, /Another product costs/);
+  const advice = parsePage('https://example.com/guides', 200, '<main><p>Our guide.</p><h2>Related articles</h2><ul>' +
+    '<li>Start by reading <a href="/one">step one</a>.</li><li>Then install <a href="/two">step two</a>.</li></ul></main>');
+  assert.match(advice.text, /Then install/);
+});
 test("crawl policy merges specific groups, honors longest match and handles encoded octets", () => {
   const allowed = robotsPolicy(
     "User-agent: *\nDisallow: /\nUser-agent: OpenGEO\nDisallow: /private\nAllow: /private/public\nDisallow: /*.pdf$\nUser-agent: opengeo\nDisallow: /encoded%2Fpart\nAllow: /equal\nDisallow: /equal",

@@ -12,6 +12,9 @@ import { projectInput, jobInput, type Observation } from '../server/contracts.js
 import { comparisonKey, presence, summarize } from '../server/analysis.js';
 import { navigate } from '../scripts/ui-navigation.js';
 import { parsePage, auditFindings } from '../server/audit.js';
+import { safeCitations } from '../server/providers.js';
+import { exportProject } from '../server/export.js';
+import { migrationPackage } from '../server/import.js';
 
 test('topics, actual searches, persistent progress and safe outside dismissal', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'opengeo-topic-journey-'));
@@ -531,7 +534,10 @@ test('unconfirmed names and dated recommendation evidence are clear on mobile', 
     await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' && !new URL(route.request().url()).pathname.endsWith('/site-icon') ? route.continue() : route.abort());
     const reading = store.enqueue(jobInput.parse({ projectId: art.id, kind: 'measure', provider: 'chatgpt' }), randomUUID());
     const text = 'This course teaches art and design.';
-    const ambiguous: Observation = { projectId: art.id, prompt: art.prompts[0], provider: 'chatgpt', platform: 'chatgpt', model: 'fixture', locale: 'en-US', observedAt: new Date().toISOString(), surface: 'api', costUsd: 0, id: randomUUID(), jobId: reading.id, answer: text, citations: [], ...presence(art, text, []) };
+    const publisher = 'https://example.org/course-guide';
+    const viewer = 'https://ccn.web.tr/web-api/iframe-proxy?url=' + encodeURIComponent(publisher);
+    const citations = safeCitations([{url: viewer, title: 'Course guide'}]);
+    const ambiguous: Observation = { projectId: art.id, prompt: art.prompts[0], provider: 'chatgpt', platform: 'chatgpt', model: 'fixture', locale: 'en-US', observedAt: new Date().toISOString(), surface: 'api', costUsd: 0, id: randomUUID(), jobId: reading.id, answer: text, citations, ...presence(art, text, citations.map(source => source.url)) };
     store.put('observation', art.id, reading.id, ambiguous);
     store.updateJob(reading.id, { status: 'completed', requestedAnswers: 1, result: {
       metrics: summarize([ambiguous], 1), comparisonKey: comparisonKey(art, reading, [ambiguous]) } });
@@ -546,6 +552,9 @@ test('unconfirmed names and dated recommendation evidence are clear on mobile', 
     await expect(page.locator('.compact-answer')).toHaveCount(1);
     await page.getByRole('button', { name: 'Read full answer and sources' }).click();
     await expect(page.getByRole('dialog', { name: 'Answer and sources' })).toContainText('excluded from your mention rate');
+    await page.getByRole('tab', {name: 'Sources 1'}).click();
+    await expect(page.getByRole('link', {name: /Course guide.*Cited through ccn.web.tr/})).toHaveAttribute('href', publisher);
+    assert.deepEqual(migrationPackage.parse(exportProject(store, art.id)).observations[0].citations, [{url: publisher, title: 'Course guide', viewerUrl: viewer}]);
     await page.keyboard.press('Escape');
     await navigate(page, 'Opportunities');
     await page.locator('summary').filter({ hasText: 'Explain course materials' }).click();

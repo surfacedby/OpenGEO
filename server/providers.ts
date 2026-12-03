@@ -7,7 +7,7 @@ import {
   type Citation,
   type CredentialInput,
 } from "./contracts.js";
-import { providerJson, isPublicEvidenceUrl } from "./network.js";
+import { providerJson, isPublicEvidenceUrl, viewerDestination } from "./network.js";
 import { deepseekComplete, deepseekJson, deepseekModels } from './deepseek.js';
 import { Agent } from 'undici';
 const chatGPTTimeoutMs = 15 * 60 * 1000;
@@ -258,7 +258,8 @@ export class Providers {
     }
     if (provider === "deepseek") {
       const answer = await deepseekComplete(this.deepseekKey(), model, instructions, input, signal, maxTokens, webSearch);
-      return { text: answer.text, costUsd: answer.costUsd, costEstimated: true, citations: safeCitations(answer.links), retrievedSources: safeCitations(answer.retrievedSources), model: answer.model,
+      const citations = safeCitations(answer.links);
+      return { text: answer.text, costUsd: answer.costUsd, costEstimated: true, citations, retrievedSources: otherSearchLinks(answer.retrievedSources, citations), model: answer.model,
         webSearchConfirmed: answer.webSearchConfirmed, searchQueries: answer.searchQueries };
     }
     if (provider !== "chatgpt")
@@ -453,17 +454,25 @@ export function otherSearchLinks(raw: unknown, citations: Citation[]): Citation[
 }
 /** Citation metadata is projected explicitly, without supplier tracking fields or invented links. */
 export function safeCitations(annotations: unknown): Citation[] {
-  const seen = new Set<string>(), citations: Citation[] = [];
-  if (!Array.isArray(annotations)) return citations;
+  const seen = new Map<string, Citation>();
+  if (!Array.isArray(annotations)) return [];
   for (const annotation of annotations) {
     if (!annotation || typeof annotation !== "object" || Array.isArray(annotation)) continue;
     const citation = annotation.url_citation ?? annotation;
     if (!citation || typeof citation !== "object" || Array.isArray(citation)) continue;
     if (typeof citation.url !== "string" || !isPublicEvidenceUrl(citation.url)) continue;
-    const href = new URL(citation.url).href;
-    if (seen.has(href)) continue;
-    seen.add(href);
-    citations.push({ url: citation.url, ...(typeof citation.title === "string" ? { title: citation.title } : {}) });
+    const destination = viewerDestination(citation.url);
+    const url = destination ?? citation.url;
+    const href = new URL(url).href;
+    const source: Citation = seen.get(href) ?? { url };
+    if (!source.title && typeof citation.title === 'string') source.title = citation.title;
+    if (destination) source.viewerUrl ??= citation.url;
+    else {
+      const original = citation.viewerUrl ?? citation.original_url;
+      if (typeof original === 'string' && viewerDestination(original) === href) source.viewerUrl ??= original;
+    }
+    if (source.viewerUrl) source.url = href;
+    seen.set(href, source);
   }
-  return citations;
+  return [...seen.values()];
 }
