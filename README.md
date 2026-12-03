@@ -68,4 +68,4 @@ Optional usage sharing is preselected during setup. Uncheck it before finishing,
 
 Found a bug or have an idea? [Open an issue](https://github.com/surfacedby/OpenGEO/issues). Contributions to the app, documentation and accessibility are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities through the [security policy](SECURITY.md).
 
-Maintained by [SurfacedBy](https://surfacedby.com). Original application code is [MIT licensed](LICENSE); bundled libraries keep their own [licenses and notices](THIRD_PARTY_NOTICES.md).
+OpenGEO is maintained by [Ali Khallad (@bomsn)](https://github.com/bomsn) at [SurfacedBy](https://surfacedby.com). Original application code is [MIT licensed](LICENSE); bundled libraries keep their own [licenses and notices](THIRD_PARTY_NOTICES.md).
