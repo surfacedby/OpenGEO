@@ -16,7 +16,9 @@ export function AuditCoverageDetails({ coverage }: { coverage: AuditCoverage }) 
   ].filter(group => group.rows.length);
   return <div className="panel-padding audit-coverage">
     <p>{coverage.fetched} {coverage.fetched === 1 ? "page inspected" : "pages inspected"} from {coverage.attempted} {coverage.attempted === 1 ? "address checked" : "addresses checked"}.</p>
-    {coverage.truncated && <p role="status">The page limit was reached. {coverage.remainingDiscovered} discovered addresses remain. Increase the limit in a new audit to inspect more.</p>}
+    {coverage.truncated && <p role="status">{coverage.attempted >= coverage.maxPages
+      ? 'The page limit was reached. ' + coverage.remainingDiscovered + ' discovered addresses remain. Increase the limit in a new audit to inspect more.'
+      : coverage.remainingDiscovered + ' discovered addresses remain in the crawl queue.'}</p>}
     {groups.length > 0 && <details><summary>Pages and files not included<ChevronDown size={15} /></summary><div className="coverage-groups">{groups.map(({ title, description, Icon, rows, file }) => <details key={title} className="coverage-group">
       <summary><Icon size={16} /><strong>{title}</strong><span>{rows.length}</span><ChevronDown size={15} className="coverage-chevron" /></summary>
       <p>{description}</p><ul>{rows.map(row => <li key={row.url}><a href={row.url} target="_blank" rel="noreferrer" title={row.url}>{file ? <FileText size={16} /> : <Globe size={16} />}<span>{addressLabel(row.url, file)}</span><ArrowUpRight size={14} /></a>{row.reason && <small>{row.reason}</small>}</li>)}</ul>

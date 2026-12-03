@@ -32,7 +32,7 @@ Local checks match brand names in visible answer text. A link label or a display
 
 Results can differ from a conversation in a chat app. Each public answer keeps its question, engine, language, collection time and citations. Internal model identifiers and collection details stay out of result screens, public response metadata and project exports. Direct connections still let you choose your own answer settings.
 
-Citations come from returned source evidence, not guessed links in answer text. Requesting search does not prove it ran. The AI searches tab shows only searches reported with the answer, up to 20 per answer. Older answers without that evidence show no reported searches; OpenGEO does not invent them.
+Citations come from returned source evidence, not guessed links in answer text. Requesting search does not prove it ran. The AI searches tab shows searches reported with the answer. Older answers without that evidence show no reported searches.
 
 Responses label answers that SurfacedBy reports reusing. When the original collection date is available, it appears on the answer card and in the full response. Check history keeps the date of the check itself.
 
@@ -121,6 +121,8 @@ Recommendations distinguish existing-page edits, new resources and website chang
 Original answers keep their dates and text. Changing an opportunity's progress does not change its source observation. Managed findings retain their originating scan and evidence period; older domain findings are not presented as new-scan evidence.
 
 For a SurfacedBy full check, the question breakdown uses the questions SurfacedBy reports for that run, including questions that received no answer. Older backups can lack this list. In that case OpenGEO shows the answers it has and leaves unknown per-question totals out of the report.
+
+The Markdown and printable reports use the latest completed brand-wide check. They include its tracked questions, the engines that answered, and the websites cited. A website counts once per answer even when the answer links to several of its pages. When two complete checks have matching settings and question coverage, the report shows how each question's mention and citation rates moved in percentage points. Review the questions before sharing a report.
 
 ## Drafts and revisions
 

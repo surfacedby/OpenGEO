@@ -23,6 +23,32 @@ test('two discovered addresses redirecting to the same guide save one page acros
   assert.deepEqual([result.attempted, result.fetched], [3, 2]);
 });
 
+test('robots exclusions cannot exhaust the page budget or crowd a public guide out of the queue', async () => {
+  const base = 'https://example.com/', guide = base + 'guide';
+  const blocked = Array.from({length:12}, (_, i) => base + 'private/' + i);
+  const requests: string[] = [];
+  const read = async (url: string) => {
+    requests.push(url);
+    if (url.endsWith('/robots.txt')) return {url, status:200, contentType:'text/plain', text:'User-agent: *\nDisallow: /private/'};
+    if (url.endsWith('.xml')) return {url, status:404, contentType:'text/plain', text:''};
+    return {url, status:200, contentType:'text/html', text:url === base
+      ? [...blocked, guide].map(link => '<a href="' + link + '">Page</a>').join('') : '<p>Public guide.</p>'};
+  };
+  let state: CrawlCheckpoint | undefined;
+  const batch = () => crawl('example.com', new AbortController().signal, () => {}, () => {}, read, 2, read, {
+    initial:state, batchSize:1, commit:next => { state = next; },
+  });
+  const first = await batch();
+  assert.deepEqual(first.excludedByRobots, blocked);
+  assert.deepEqual([first.attempted, first.fetched, first.remainingDiscovered], [1, 1, 1]);
+  assert.deepEqual(state!.queue, [guide]);
+  // A checkpoint written before the accounting change can include a refused address in seen.
+  state!.seen.push(blocked[0]);
+  const last = await batch();
+  assert.deepEqual([last.attempted, last.fetched, last.truncated], [2, 2, false]);
+  assert.deepEqual(requests.filter(url => url === base || url === guide || blocked.includes(url)), [base, guide]);
+});
+
 test('an interrupted crawl resumes its saved frontier without repeating saved page reads', async () => {
   const requests: string[] = [], pages: PageEvidence[] = [];
   let checkpoint: CrawlCheckpoint | undefined;

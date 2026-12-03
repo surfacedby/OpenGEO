@@ -151,47 +151,56 @@ export async function crawl(
   // An alias can redirect to a page saved in an earlier batch. A changed HTTP status is new evidence.
   const savedResponses = new Map(initial?.savedResponses);
   let fetched = initial?.fetched ?? 0;
-  const excluded = [...(initial?.excluded ?? [])], skippedNonHtml = [...(initial?.skippedNonHtml ?? [])];
+  const excluded = new Set(initial?.excluded), skippedNonHtml = [...(initial?.skippedNonHtml ?? [])];
+  // Older checkpoints counted robots exclusions as attempts. Those addresses never received a page request.
+  for (const url of excluded) seen.delete(url);
   // The frontier and its page evidence are committed together; a restart never discards discovery or duplicates saved pages.
   const checkpoint = (page?: PageEvidence) => {
     if (recovery) recovery.commit({ base: base.href, maxPages, queue: [...queue], seen: [...seen], visited: [...visited], fetched, errors: [...errors], excluded: [...excluded], skippedNonHtml: [...skippedNonHtml], savedResponses: [...savedResponses] }, page);
     else if (page) save(page);
   };
   checkpoint();
-  const batchEnd = seen.size + (recovery?.batchSize ?? maxPages);
-  while (queue.length && seen.size < maxPages && seen.size < batchEnd) {
+  let batchRemaining = recovery?.batchSize ?? Infinity;
+  while (queue.length && seen.size < maxPages && batchRemaining > 0) {
     signal.throwIfAborted();
+    batchRemaining--;
     const url = queue[0];
     if (visited.has(url)) { queue.shift(); checkpoint(); continue; }
-    // A small, cancellable gap between reads keeps the local crawler from hammering a website.
-    if (seen.size) await delay(500, undefined, { signal });
     visited.add(url);
-    seen.add(url);
     if (!await allowed(url)) {
-      excluded.push(url); queue.shift(); checkpoint();
+      excluded.add(url); queue.shift(); checkpoint();
       continue;
     }
+    // Pace actual page requests, including the first request after a resumed batch.
+    if (seen.size) await delay(500, undefined, { signal });
+    seen.add(url);
     progress("Checking page " + seen.size + ": " + new URL(url).pathname);
     let page: PageEvidence | undefined;
     try {
       const r = await fetcher(url, signal, allowed);
-      if (!await allowed(r.url)) throw new Error("The response is outside the website's permitted crawl scope");
+      const origin = publicUrl(r.url);
+      if (!sameSiteHost(origin, base)) throw new Error("The response is outside the website's permitted crawl scope");
+      const pagePolicy = await policy(origin);
+      if (!pagePolicy(origin.href)) throw new Error("The response is outside the website's permitted crawl scope");
       visited.add(r.url);
       if (!r.contentType.includes("text/html") && !r.contentType.includes("application/xhtml+xml")) skippedNonHtml.push(url);
       else if (savedResponses.get(r.url) !== r.status) {
         page = parsePage(r.url, r.status, r.text, r.robotsHeader);
         savedResponses.set(r.url, r.status);
         fetched++;
-        for (const link of page.links)
-          if (
-            sameSiteHost(new URL(link), base) &&
-            !visited.has(link) &&
-            !queued.has(link) &&
-            queue.length < maxPages * 4
-          ) {
-            queue.push(link);
+        for (const link of page.links) {
+          if (visited.has(link) || queued.has(link)) continue;
+          const next = new URL(link);
+          if (!sameSiteHost(next, base)) continue;
+          // A menu of excluded links must not fill the discovery queue ahead of the article links.
+          if (next.origin === origin.origin && !pagePolicy(link)) {
+            excluded.add(link);
+            visited.add(link);
+          } else if (queue.length < maxPages * 4) {
             queued.add(link);
+            queue.push(link);
           }
+        }
       }
     } catch (e) {
       if (signal.aborted || e instanceof CrawlBackoff) throw e;
@@ -207,7 +216,7 @@ export async function crawl(
     attempted: seen.size,
     fetched,
     failed: errors,
-    excludedByRobots: excluded,
+    excludedByRobots: [...excluded],
     skippedNonHtml,
     truncated: queue.length > 0,
     remainingDiscovered: queue.length,

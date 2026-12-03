@@ -68,7 +68,7 @@ import { PageHeader, EmptyState, emptyIcon, ActionCard, Disclosure, MetricCard a
 import { OverviewSummary } from './OverviewSummary';
 import { ActivityNotice } from './ui/ActivityNotice';
 import { Dialog as Modal } from './ui/Dialog';
-import { completedBrandMeasurement, completedMeasurement, completedAnalysisResult, analysisInProgress, analysisMeasurementId, analysisBasisCheck, completedAnalysisBasis } from "../server/portable-results";
+import { portableJobResult, completedBrandMeasurement, completedMeasurement, completedAnalysisResult, analysisInProgress, analysisMeasurementId, analysisBasisCheck, completedAnalysisBasis } from "../server/portable-results";
 import type { TopicSummary } from "../server/topics";
 import { TopicLens, Topics, TopicVisibility, useTopicView, type TopicCheckAction } from "./Topics";
 import type { PublicObservation as Observation } from '../server/public-results';
@@ -297,7 +297,8 @@ export function App() {
   if (!setupState) return <div className="startup-state" role="status"><img src="/logo.svg" width="40" height="40" alt="" /><h1>{identity.name}</h1>{error || refreshError ? <><p role="alert">{error || refreshError}</p><button className="secondary" disabled={refreshing} onClick={() => { setError(""); setRefreshError(""); void api("/session").then(() => { setSessionReady(true); return refresh(); }).catch((failure) => setError(failure.message)); }}>Try again</button></> : <p>Opening your workspace...</p>}</div>;
   if (page !== "Settings" && (!setupState.completed || !projects.length || newProject || setupState.draft)) return <Onboarding openSettings={openConnections} connected={connected} profiles={profiles} refresh={refresh} draft={setupState.draft} savedProject={projects.find((project) => project.id === setupState.draft?.projectId)} initialStep={setupState.completed && Object.values(connected).some(Boolean) ? 1 : 0} cancel={projects.length && setupState.completed ? () => setNewProject(false) : undefined} finish={async (project, startVisibility) => { if (startVisibility) setJobDialog("measure"); selectedRef.current = project.id; setSelected(project.id); setNewProject(false); changePage("Overview"); await refresh(); }} />;
   const audited = !!w?.pages.length, measured = !!w?.metrics.completed;
-  const comparison = w?.comparison?.status === "comparable" && w.jobs.find(completedBrandMeasurement)?.id === w.measurement?.id ? w.comparison as { previousAt: string; mentionPoints: number | null; citationPoints: number | null } : null;
+  const completedCheck = w?.jobs.find(completedBrandMeasurement);
+  const comparison = w?.comparison?.status === "comparable" && completedCheck?.id === w.measurement?.id ? w.comparison as { previousAt: string; mentionPoints: number | null; citationPoints: number | null } : null;
   const analysisMeasurement = w?.jobs.find(completedAnalysisBasis);
   const activeMeasurement = w?.jobs.find(job => ['measure', 'recheck'].includes(job.kind) && !job.topicId && ['queued', 'running', 'paused'].includes(job.status) && !completedMeasurement(job));
   const activeScan = w?.jobs.find(job => !job.topicId && isActiveCheck(job));
@@ -677,14 +678,13 @@ export function App() {
                   <div className="panel-heading">
                     <h2>Export your work</h2>
                   </div>
-                  <div className="report-overview"><div><h3>{p!.brand}</h3><p>Reports use your current visibility results. Project exports also preserve earlier checks and draft versions. One-off Ask history stays on this device and is not included.</p></div><dl className="evidence-summary" aria-label="Current workspace evidence"><div><dt>Audited pages</dt><dd>{w.presentation.audit.pages}</dd></div><div><dt>Answers in current check</dt><dd>{w.metrics.completed}</dd></div><div><dt>Improvements</dt><dd>{w.findingCounts.total}</dd></div><div><dt>Saved drafts</dt><dd>{w.content.length}</dd></div></dl></div>
+                  <div className="report-overview"><div><h3>{p!.brand}</h3><p>The visibility report uses your latest completed brand-wide check. Project exports also preserve earlier checks and draft versions. One-off Ask history stays on this device.</p></div><dl className="evidence-summary" aria-label="Current workspace evidence"><div><dt>Audited pages</dt><dd>{w.presentation.audit.pages}</dd></div><div><dt>Answers in report</dt><dd>{completedCheck ? portableJobResult(completedCheck)?.metrics.completed ?? 0 : 0}</dd></div><div><dt>Improvements</dt><dd>{w.findingCounts.total}</dd></div><div><dt>Saved drafts</dt><dd>{w.content.length}</dd></div></dl></div>
                   <div className="report-grid">
                     <div>
                       <FileText size={25} />
                       <h3>Evidence and improvement report</h3>
                       <p>
-                        Download an editable report or open a print-friendly
-                        version.
+                        See which questions mentioned your brand, which websites were cited, and what changed since a comparable check.
                       </p>
                       <ul className="report-includes"><li>Visibility measurements and their scope</li><li>Page findings and recommended improvements</li><li>Page addresses and steps for following up</li></ul>
                       <div className="button-row">
