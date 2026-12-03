@@ -24,11 +24,11 @@ build = root / 'release' / ('candidate' if suffix == '.exe' else 'mac-sealed')
 files = list(build.glob('*' + suffix))
 assert len(files) == 1
 shutil.copyfile(files[0], candidate)
-previous_version = '0.1.0-beta.11'
+previous_version = '0.1.0-beta.12'
 old_hash = {
-    'windows-x64': '5c24a293551243fd3ca7622935d765a9df9980daf3856ea36eca136497ebe975',
-    'macos-arm64': '8796efa480bd7be5460bae8a4dd683e96f5040a38d8e29e1a213234173d15f52',
-    'macos-x64': 'cd6c668016df52456b8ca119975c9733649f116f1e05ac41b7fc65dc2039f8e3',
+    'windows-x64': '0042fbaafe836e0ca8d7b680703bda9d04f6a45f85697cacad2062fbe2947ce9',
+    'macos-arm64': '85ea6b9ed231209b9251f0bd4b40231349638181d6c6fc6e57572fb5696527e7',
+    'macos-x64': 'a6c358e8f9452c60138118e8de910cd1ab3816e01ed7bcf508ea395b306ed3a2',
 }[target]
 previous = out / ('previous' + suffix)
 download_public(f'https://github.com/surfacedby/OpenGEO/releases/download/v{previous_version}/OpenGEO-{previous_version}-{target}{suffix}', previous, old_hash)

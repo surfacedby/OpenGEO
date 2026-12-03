@@ -1,6 +1,6 @@
 {
   "name": "opengeo",
-  "version": "0.1.0-beta.12",
+  "version": "0.1.0-beta.13",
   "private": true,
   "type": "module",
   "description": "Open-source generative engine optimization (GEO) workspace: track AI visibility, mentions and citations, audit your site and create evidence-based content.",
@@ -131,7 +131,8 @@
   },
   "overrides": {
     "esbuild": "^0.28.1",
-    "minimatch@>=7 <11.0.4": "11.0.4"
+    "minimatch@>=7 <11.0.8": "11.0.10",
+    "tar@^7": "8.1.0"
   },
   "main": "desktop/main.cjs"
 }
