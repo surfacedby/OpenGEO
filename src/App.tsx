@@ -147,7 +147,7 @@ export function App() {
     [jobDialog, setJobDialog] = useState<Job["kind"] | null>(null),
     [revision, setRevision] = useState<any>(null),
     [query, setQuery] = useState(""),
-    [answerStatus, setAnswerStatus] = useState<'all' | 'cited' | 'named' | 'absent'>('all'),
+    [answerStatus, setAnswerStatus] = useState<'all' | 'cited' | 'named' | 'absent' | 'ambiguous'>('all'),
     [evidenceFilter, setEvidenceFilter] = useState<{ ids: string[]; label: string } | null>(null),
     [contentTopic, setContentTopic] = useState(""),
     [contentFinding, setContentFinding] = useState<Finding | null>(null),
@@ -257,7 +257,7 @@ export function App() {
   const showLens = !!w && lensPage && w.project.topics.some((topic) => topic.status === "active" || topic.id === scoped);
   const chooseScope = (id: string | null) => { setScope(id); setEvidenceFilter(null); };
   const scopedAnswers = (lens ?? w)?.observations.filter((answer) => (!evidenceFilter || evidenceFilter.ids.includes(answer.id)) && (answer.prompt + " " + answer.answer).toLowerCase().includes(query.trim().toLowerCase())) ?? [];
-  const answerMatches = (answer: Observation, status: typeof answerStatus) => status === 'all' || (status === 'cited' ? answer.cited : status === 'named' ? answer.mentioned && !answer.cited : !answer.mentioned && !answer.cited);
+  const answerMatches = (answer: Observation, status: typeof answerStatus) => status === 'all' || (status === 'cited' ? answer.cited : status === 'named' ? answer.mentioned && !answer.cited : !answer.mentioned && !answer.cited && (status === 'ambiguous' ? !!answer.ambiguousName : !answer.ambiguousName));
   const filteredAnswers = scopedAnswers.filter(answer => answerMatches(answer, answerStatus));
   useEffect(() => {
     if (w) setSelectedContent((id) => w.content.some((draft) => draft.id === id) ? id : "");
@@ -483,7 +483,7 @@ export function App() {
                   </div> : activeAudit && <section className="next-step-card"><ScanSearch size={25} /><div><h2>{activeAudit.status === "queued" ? "Your site audit is queued" : "Your site audit is running"}</h2><p>{activeAudit.progress}</p></div></section>}
                   <RunsPanel jobs={runsNeedingAttention(w.jobs).filter((job) => measured || job.id !== activeAudit?.id)} run={run} />
                   {measured && <><div className="analytics-grid"><VisibilityChart presentation={w.presentation} openVisibility={() => changePage("Visibility")} /><SourcesTable presentation={w.presentation} collected={w.metrics.completed} compact evidence={openEvidence} openSources={() => changePage("Sources")} projectId={p!.id} ownDomain={p!.domain} /></div><div className="analytics-grid"><AnswerDistribution presentation={w.presentation} collected={w.metrics.completed} requested={w.metrics.requested} missing={w.metrics.missing} collecting={activeMeasurement?.id === w.measurement?.id} evidence={openEvidence} /><CitationComparison projectId={p!.id} ownDomain={p!.domain} rows={[ownWebsite!,...w.competitors]} evidence={openEvidence} openCompetitors={() => changePage("Competitors")} /></div></>}
-                  {measured && !activeMeasurement && !analyzed && !activeAnalysis && !pausedAnalysis && <section className="insight-banner"><Lightbulb size={22} /><div><h2>{w.metrics.mentionRate === 0 ? 'Your brand was missing from this check' : 'Turn your visibility into your next improvement'}</h2><p>{`${w.metrics.completed} answers collected. Analyze them alongside your pages to find where useful content can make a difference.`}</p></div><button className="secondary" onClick={() => canAnalyze ? changePage('Opportunities') : openConnections()}>{canAnalyze ? 'Review next steps' : 'Connect for analysis'} <ArrowRight size={15} /></button></section>}
+                  {measured && !activeMeasurement && !analyzed && !activeAnalysis && !pausedAnalysis && <section className="insight-banner"><Lightbulb size={22} /><div><h2>{w.metrics.mentionRate === 0 ? 'This check found no confirmed brand mentions' : 'Turn your visibility into your next improvement'}</h2><p>{`${w.metrics.completed} answers collected. Analyze them alongside your pages to find where useful content can make a difference.`}</p></div><button className="secondary" onClick={() => canAnalyze ? changePage('Opportunities') : openConnections()}>{canAnalyze ? 'Review next steps' : 'Connect for analysis'} <ArrowRight size={15} /></button></section>}
                   {!measured && audited && <AuditSummary audit={w.presentation.audit} domain={p!.domain} findingCounts={w.findingCounts} openAudit={() => changePage("Scans")} />}
                   {!measured && <section className="panel next-steps">
                       <div className="panel-heading">
@@ -633,7 +633,7 @@ export function App() {
                     </label>
                   </div>
                   {evidenceFilter && <div className="evidence-filter"><span>Answers for: {evidenceFilter.label}</span><button className="text-button" onClick={() => setEvidenceFilter(null)}>Show all answers <X size={14} /></button></div>}
-                  {(lens ?? w).observations.length > 0 && <div className="response-toolbar"><div className="filter-chips" role="group" aria-label="Filter answers by outcome">{([{ value: 'all', label: 'All answers' }, { value: 'cited', label: 'Cited' }, { value: 'named', label: 'Named only' }, { value: 'absent', label: 'Not mentioned' }] as const).map(option => <button key={option.value} type="button" aria-pressed={answerStatus === option.value} onClick={() => setAnswerStatus(option.value)}>{option.label}<span>{scopedAnswers.filter(answer => answerMatches(answer, option.value)).length}</span></button>)}</div><span className="small" role="status">{filteredAnswers.length} matching {filteredAnswers.length === 1 ? 'answer' : 'answers'}</span></div>}
+                  {(lens ?? w).observations.length > 0 && <div className="response-toolbar"><div className="filter-chips" role="group" aria-label="Filter answers by outcome">{([{ value: 'all', label: 'All answers' }, { value: 'cited', label: 'Cited' }, { value: 'named', label: 'Named only' }, { value: 'ambiguous', label: 'Name unconfirmed' }, { value: 'absent', label: 'Not mentioned' }] as const).filter(option => option.value !== 'ambiguous' || answerStatus === 'ambiguous' || scopedAnswers.some(answer => answer.ambiguousName)).map(option => <button key={option.value} type="button" aria-pressed={answerStatus === option.value} onClick={() => setAnswerStatus(option.value)}>{option.label}<span>{scopedAnswers.filter(answer => answerMatches(answer, option.value)).length}</span></button>)}</div><span className="small" role="status">{filteredAnswers.length} matching {filteredAnswers.length === 1 ? 'answer' : 'answers'}</span></div>}
                   {filteredAnswers.length ? (
                     <AnswerList key={JSON.stringify([p?.id, (lens ?? w).measurement?.id, scoped, query, answerStatus, evidenceFilter?.ids])} observations={filteredAnswers} />
                   ) : (

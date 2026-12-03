@@ -54,7 +54,8 @@ const observation = z
     webSearchConfirmed: z.boolean().optional(),
     searchQueries: z.array(z.string().min(1)).optional(),
     mentioned: z.boolean(),
-    mentionMethod: z.literal('visible_prose').optional(),
+    mentionMethod: z.enum(['visible_prose', 'contextual_prose']).optional(),
+    ambiguousName: z.literal(true).optional(),
     cited: z.boolean(),
     costUsd: z.number().nullable(),
   })
@@ -70,6 +71,7 @@ const finding = z
     description: z.string(),
     priority: z.enum(["high", "medium", "low"]),
     targetUrl: z.string(),
+    pageCheckedAt: date.optional(),
     evidenceIds: z.array(id),
     steps: z.array(z.string()),
     confidence: z.enum(["known", "inferred"]),

@@ -53,7 +53,7 @@ export function AnswerColumn({ row, projectId, brand, domain, reload, askAgain }
 
     {answer && <>
       <div className="ask-marks">
-        <div className={answer.mentioned ? 'ask-mark mentioned' : 'ask-mark missing'}><span>{brand}</span><strong>{answer.mentioned ? 'Mentioned' : 'Not mentioned'}</strong></div>
+        <div className={answer.mentioned ? 'ask-mark mentioned' : 'ask-mark missing'}><span>{brand}</span><strong>{answer.mentioned ? 'Mentioned' : answer.ambiguousName ? 'Name unconfirmed' : 'Not mentioned'}</strong></div>
         <div className={answer.cited ? 'ask-mark cited' : 'ask-mark missing'}><span>{domain}</span><strong>{answer.cited ? 'Cited' : 'Not cited'}</strong></div>
       </div>
       <div className="ask-answer-text" lang={answer.locale} dangerouslySetInnerHTML={{ __html: markdownHtml(answer.answer) }} />

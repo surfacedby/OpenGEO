@@ -42,7 +42,7 @@ function AskHistory({ projectId, version, setAskId, ask }: { projectId: string; 
     <ul>{matching.slice(currentPage * 20, (currentPage + 1) * 20).map(row => <li key={row.askId}><button type="button" onClick={() => setAskId(row.askId)}>
       <span className="ask-history-question"><strong>{row.question}</strong><small>{relativeTime(row.createdAt)}{row.spentUsd > 0 ? ', ' + usd(row.spentUsd) + (row.costBasis === 'includes_estimates' ? ' including estimates' : ' charged') : ''}</small></span>
       <span className="ask-history-engines">{row.engines.map((engine, index) => <span key={index} className={'ask-dot ' + (engine.cited ? 'cited' : engine.mentioned ? 'mentioned' : engine.state === 'answered' ? 'absent' : 'none')}
-        title={engine.label + ': ' + (engine.state !== 'answered' ? ({ collecting: 'collecting', paused: 'needs attention', skipped: 'skipped', no_answer: 'no answer collected' }[engine.state]) : engine.cited ? 'website cited' : engine.mentioned ? 'brand mentioned' : 'not mentioned')}>
+        title={engine.label + ': ' + (engine.state !== 'answered' ? ({ collecting: 'collecting', paused: 'needs attention', skipped: 'skipped', no_answer: 'no answer collected' }[engine.state]) : engine.cited ? 'website cited' : engine.mentioned ? 'brand mentioned' : engine.ambiguousName ? 'name unconfirmed' : 'not mentioned')}>
         <ProviderIcon provider={engine.platform} size={14} /></span>)}</span>
       <ArrowRight size={15} />
     </button></li>)}</ul>
@@ -95,7 +95,7 @@ function SampleHistory({ detail }: { detail: AskDetail }) {
     <ul>{detail.history.map((row, index) => <li key={index}>
       <time dateTime={row.observedAt}>{shortDate(row.observedAt)}</time>
       <span><ProviderIcon provider={row.platform} size={14} />{platformLabel(row.platform)}</span>
-      <strong className={row.cited ? 'cited' : row.mentioned ? 'mentioned' : 'absent'}>{row.cited ? 'Cited' : row.mentioned ? 'Mentioned, not cited' : 'Not mentioned'}</strong>
+      <strong className={row.cited ? 'cited' : row.mentioned ? 'mentioned' : 'absent'}>{row.cited ? 'Cited' : row.mentioned ? 'Mentioned, not cited' : row.ambiguousName ? 'Name unconfirmed' : 'Not mentioned'}</strong>
     </li>)}</ul>
   </section>;
 }

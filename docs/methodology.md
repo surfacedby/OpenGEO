@@ -14,7 +14,9 @@ For example, if 8 of 10 collected answers mention your brand, the mention rate i
 
 **Missing answers stay missing.** If you request 10 answers and collect 8, the requested and missing counts stay visible. The two missing answers are not converted into answers with zero mentions.
 
-Local matching uses brand names and aliases with Unicode word boundaries. A citation must link to the configured host or a subdomain. Generic brand names can produce ambiguous matches, so read the answer. This matching is not an entity classifier. SurfacedBy full checks retain the provider's canonical recognition and proprietary scores, with separate labels.
+Local checks look for your brand name, its aliases and your website. When a name is also an everyday English word, OpenGEO looks for evidence that the answer identifies a business. For a company called Art, “we teach art” earns no mention. A link labeled “Art” leading to its website, or a statement that the company called Art launched a product, can establish one. **Name unconfirmed** means the word appeared and the answer did not identify the business clearly enough to count it.
+
+In **Brand**, turn on **Require context for every name and alias** to apply that test to a name in another language or to a distinctive spelling. This affects future local readings. Automatic recognition of common English words uses lowercase entries from Alan Beale's public-domain 3esl list. [12Dicts source](https://github.com/en-wl/wordlist/tree/b22230cc5250887737fdefe9ca4c9d9d01230eaa/alt12dicts)
 
 ## Where answers come from
 
@@ -101,6 +103,8 @@ These checks do not establish search demand. Your expertise can clarify scope bu
 The first ChatGPT check can suggest competitors named in its answers with a matching website citation in the same answer. This can miss an uncited competitor, but avoids guessing domains. You choose which sites enter the comparison. Unconfirmed websites remain under **To review**, separate from confirmed competitors and references. A reviewed parent website covers its subdomains.
 
 Checks started with ChatGPT or OpenRouter also prepare recommendations from the saved answers and readable public pages. Topic checks use only their frozen questions and answers; their recommendations appear in the Topic's Opportunities tab as well as the general improvement list. A newer Topic check replaces only that Topic's unstarted advice, while accepted actions retain their evidence. If no website check is available, OpenGEO reads up to six pages first. Answer collection and recommendations share the same approved budget; a pause keeps collected answers available. Other connections retain their separate analysis controls.
+
+Before preparing new local recommendations, OpenGEO checks when it last read each supporting page. It rereads pages older than seven days in small batches, keeps fresh reads and reuses the saved AI answers. Removed and restricted pages drop out of the review. If the website is temporarily unavailable, the scan shows what needs attention and keeps the reads already completed. The recommendation shows when its target page was checked. Earlier recommendations and draft revisions keep their original evidence.
 
 Local competitor review reads complete saved answers and their citation links in durable batches. A single answer that exceeds the chosen model's capacity pauses review rather than silently losing its ending. Recommendations exclude failed page responses, sign-in pages and pages marked noindex. These exclusions are still visible in Pages.
 

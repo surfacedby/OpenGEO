@@ -19,6 +19,26 @@ test('local brand mentions use the visible label and actual host of an address',
   const job = { provider: row.provider, platform: row.platform } as Job;
   assert.notEqual(comparisonKey(project, job, [row]), comparisonKey(project, job, [{ ...row, mentionMethod: 'visible_prose' }]));
 });
+test('common names need an identified business, visible own link, distinctive alias or citation', () => {
+  const project = { brand: 'Art', domain: 'art.example', aliases: ['Artivelo'] } as Project;
+  for (const answer of ['We teach art.', 'Art is taught here.', '[Art](https://unrelated.example/) is on the syllabus.',
+    'Art and other hobbies are popular.', 'Art offers a sense of community.', 'Try [Art](https://unrelated.example/).', 'Read [this guide](https://art.example/) on colour.'])
+    assert.equal(presence(project, answer, []).mentioned, false, answer);
+  for (const answer of ['The company called Art launched a studio.', '[Art](https://docs.art.example/start) is worth a look.',
+    'Art offers a collaboration tool.', 'Artivelo is another option.', 'See docs.art.example for details.'])
+    assert.equal(presence(project, answer, []).mentioned, true, answer);
+  const strict = { ...project, strictBrandMatching: true };
+  assert.equal(presence(project, 'A class about art.', []).ambiguousName, true);
+  assert.equal(presence(project, 'A class about colour.', []).ambiguousName, undefined);
+  assert.equal(presence(strict, 'A heading about Artivelo.', []).mentioned, false);
+  assert.equal(presence(strict, 'The brand called Artivelo released an update.', []).mentioned, true);
+  assert.equal(presence(strict, 'A useful reference.', ['https://art.example/guide']).cited, true);
+  const row = { prompt: 'Where?', ...presence(project, 'We teach art.', []) } as Observation;
+  const job = { platform: 'engine' } as Job;
+  assert.notEqual(comparisonKey(project, job, [row]), comparisonKey(strict, job, [row]));
+  assert.notEqual(comparisonKey(project, job, [row]), comparisonKey(project, job, [{ ...row, mentionMethod: 'visible_prose' }]));
+});
+
 test("scope follows the settings of each answer even when the overall engine and language lists match", () => {
   const project = { domain: "example.com", brand: "Example", aliases: [], prompts: ["First?", "Second?"], locale: "en-US" } as unknown as Project;
   const job = { provider: "console", platform: "chatgpt" } as Job;

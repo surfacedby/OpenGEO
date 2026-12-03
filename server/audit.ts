@@ -76,6 +76,22 @@ export function parsePage(
     links,
   };
 }
+/** Discovery and targeted rereads must enforce the same policy on every redirect hop. */
+export function websitePermissions(base: URL, signal: AbortSignal, metadataFetcher = crawlFetch, policies: CrawlPolicies = new Map()) {
+  const policy = (url: URL) => {
+    const cached = policies.get(url.origin);
+    if (cached && cached.expiresAt > Date.now()) return cached.policy;
+    const pending = loadRobots(url, signal, metadataFetcher).catch(error => { policies.delete(url.origin); throw error; });
+    policies.set(url.origin, { expiresAt: Date.now() + 3600000, policy: pending });
+    return pending;
+  };
+  const allowed = async (value: string) => {
+    const url = publicUrl(value);
+    return sameSiteHost(url, base) && (await policy(url))(url.href);
+  };
+  return { allowed, policy };
+}
+
 export async function crawl(
   domain: string,
   signal: AbortSignal,
@@ -87,20 +103,8 @@ export async function crawl(
   recovery?: { initial?: CrawlCheckpoint; batchSize?: number; policies?: CrawlPolicies; commit: (state: CrawlCheckpoint, page?: PageEvidence) => void },
 ): Promise<AuditCoverage> {
   const base = publicUrl(domain);
-  const policies = recovery?.policies ?? new Map<string, { expiresAt: number; policy: ReturnType<typeof loadRobots> }>();
-  const policy = (url: URL) => {
-    const cached = policies.get(url.origin);
-    if (cached && cached.expiresAt > Date.now()) return cached.policy;
-    const pending = loadRobots(url, signal, metadataFetcher).catch(error => { policies.delete(url.origin); throw error; });
-    // Short background batches share a one-hour policy read, rather than requesting robots.txt every few pages.
-    policies.set(url.origin, { expiresAt: Date.now() + 3600000, policy: pending });
-    return pending;
-  };
+  const { policy, allowed } = websitePermissions(base, signal, metadataFetcher, recovery?.policies);
   const basePolicy = await policy(base);
-  const allowed = async (value: string) => {
-    const url = publicUrl(value);
-    return sameSiteHost(url, base) && (await policy(url))(url.href);
-  };
   progress("Discovering your website pages");
   const initial = recovery?.initial;
   if (initial && (initial.base !== base.href || initial.maxPages !== maxPages)) throw new Error('The saved crawl belongs to a different scope');

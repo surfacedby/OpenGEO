@@ -9,7 +9,7 @@ import { Store } from '../server/storage.js';
 import { Vault } from '../server/vault.js';
 import { createApp } from '../server/app.js';
 import { projectInput, jobInput, type Observation } from '../server/contracts.js';
-import { comparisonKey, summarize } from '../server/analysis.js';
+import { comparisonKey, presence, summarize } from '../server/analysis.js';
 import { navigate } from '../scripts/ui-navigation.js';
 import { parsePage, auditFindings } from '../server/audit.js';
 
@@ -510,5 +510,47 @@ test('topics, actual searches, persistent progress and safe outside dismissal', 
     mkdirSync(output, { recursive: true });
     await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(output, 'synthetic-journey-failure.png') });
     throw error;
+  } finally { await browser.close(); await app.close(); store.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('unconfirmed names and dated recommendation evidence are clear on mobile', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'opengeo-research-ux-')), store = new Store(dir);
+  const vault = new Vault(dir, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
+  const { app } = await createApp(store, vault, undefined, resolve('dist'));
+  const browser = await chromium.launch({ executablePath: process.env.OPENGEO_TEST_BROWSER || undefined });
+  try {
+    const art = store.createProject(projectInput.parse({ domain: 'example.com', brand: 'Art', prompts: ['What does this course teach?'] }));
+    store.set('onboarding', { completed: true }); store.set('usageConsent', { enabled: false });
+    const audit = store.enqueue(jobInput.parse({projectId: art.id, kind: 'audit'}), randomUUID());
+    const source = parsePage('https://example.com/courses', 200, '<p>Course materials</p>');
+    store.put('page', art.id, audit.id, source);
+    store.updateJob(audit.id, {status:'completed'});
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const address = app.server.address(); assert.ok(address && typeof address !== 'string');
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' && !new URL(route.request().url()).pathname.endsWith('/site-icon') ? route.continue() : route.abort());
+    const reading = store.enqueue(jobInput.parse({ projectId: art.id, kind: 'measure', provider: 'chatgpt' }), randomUUID());
+    const text = 'This course teaches art and design.';
+    const ambiguous: Observation = { projectId: art.id, prompt: art.prompts[0], provider: 'chatgpt', platform: 'chatgpt', model: 'fixture', locale: 'en-US', observedAt: new Date().toISOString(), surface: 'api', costUsd: 0, id: randomUUID(), jobId: reading.id, answer: text, citations: [], ...presence(art, text, []) };
+    store.put('observation', art.id, reading.id, ambiguous);
+    store.updateJob(reading.id, { status: 'completed', requestedAnswers: 1, result: {
+      metrics: summarize([ambiguous], 1), comparisonKey: comparisonKey(art, reading, [ambiguous]) } });
+    const advice = store.enqueue(jobInput.parse({ projectId: art.id, kind: 'diagnose', provider: 'chatgpt', measurementJobId: reading.id }), randomUUID());
+    store.put('finding', art.id, advice.id, { id: randomUUID(), projectId: art.id, jobId: advice.id, kind: 'analysis', status: 'open',
+      title: 'Explain course materials', description: 'Help readers choose the supplies they need.', priority: 'medium', confidence: 'inferred',
+      targetUrl: source.url, pageCheckedAt: source.fetchedAt, evidenceIds: [source.id, ambiguous.id], steps: ['List the required materials.'] });
+    store.updateJob(advice.id, { status: 'completed', result: { findings: 1, measurementJobId: reading.id, pagesReviewed: 1, uncertainties: [] } });
+    await page.goto(`http://127.0.0.1:${address.port}`);
+    await navigate(page, 'Responses');
+    await page.getByRole('button', { name: /Name unconfirmed/ }).click();
+    await expect(page.locator('.compact-answer')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Read full answer and sources' }).click();
+    await expect(page.getByRole('dialog', { name: 'Answer and sources' })).toContainText('excluded from your mention rate');
+    await page.keyboard.press('Escape');
+    await navigate(page, 'Opportunities');
+    await page.locator('summary').filter({ hasText: 'Explain course materials' }).click();
+    await expect(page.locator('time[datetime="' + source.fetchedAt + '"]')).toBeVisible();
+    if (process.env.OPENGEO_REVIEW_SCREENSHOTS) await page.screenshot({ path: join(process.env.OPENGEO_REVIEW_SCREENSHOTS, 'opportunity-read-date.png') });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   } finally { await browser.close(); await app.close(); store.close(); rmSync(dir, { recursive: true, force: true }); }
 });

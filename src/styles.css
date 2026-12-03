@@ -2,6 +2,7 @@
 @import "./ui/tokens.css";
 @import "./setup.css";
 @import "./ui/primitives.css";
+@source not "../server/common-english-words.json";
 
 /* Component contracts are shared by every view. Visual values live in ui/tokens.css. */
 :root {

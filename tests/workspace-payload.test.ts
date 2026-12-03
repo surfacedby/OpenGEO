@@ -42,6 +42,12 @@ test('workspace and report preserve brand advice while a Topic recheck retires o
     assert.deepEqual(updated.json().findings.map((finding: any) => finding.id), [brand.id]);
     assert.match(reportMarkdown(store, project.id), /Brand advice/);
     assert.doesNotMatch(reportMarkdown(store, project.id), /Topic advice/);
+    const refresh = store.enqueue(jobInput.parse({ projectId: project.id, kind: 'diagnose', provider: 'chatgpt', measurementJobId: next.id }), 'refresh-topic-advice');
+    store.updateJob(refresh.id, { status: 'queued', result: { waitingForWebsite: true, measurementJobId: next.id } });
+    const waiting = await app.inject({ url: `/api/projects/${project.id}/workspace`, headers });
+    assert.deepEqual(new Set(waiting.json().findings.map((row: any) => row.title)), new Set(['Brand advice', 'Topic advice']));
+    store.updateJob(refresh.id, { status: 'completed', result: { findings: 0, measurementJobId: next.id } });
+    assert.doesNotMatch(reportMarkdown(store, project.id), /Topic advice/);
   } finally { await app.close(); store.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 

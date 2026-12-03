@@ -1,5 +1,5 @@
 import type { Finding, Job, Observation, PageSummary } from "./contracts.js";
-import { portableJobResult, completedMeasurement, completedAnalysisResult, analysisMeasurementId, analysisBasisCheck } from "./portable-results.js";
+import { portableJobResult, completedMeasurement, completedAnalysisResult, analysisMeasurementId, analysisBasisCheck, analysisInProgress } from "./portable-results.js";
 
 export type SourceRow = {
   key: string;
@@ -73,6 +73,15 @@ export function currentFindings(findings: Finding[], jobs: Job[], auditJobId?: s
     if (analyses.has(key)) continue;
     const measurement = measurements.get(key), period = analysisMeasurementId(job);
     if (!measurement || (period ? period === measurement.id : job.createdAt >= measurement.createdAt)) analyses.set(key, job);
+  }
+  // Show the previous published plan while this check is gathering evidence for its replacement.
+  for (const job of jobs.filter(analysisInProgress)) {
+    const key = scope(job), measurement = measurements.get(key);
+    const period = analysisMeasurementId(job) ?? (job.kind === 'diagnose' ? measurement?.id : job.id);
+    if (!measurement || period !== measurement.id || analyses.has(key)) continue;
+    const prior = jobs.find(item => scope(item) === key &&
+      (completedAnalysisResult(item) || (item.kind === 'diagnose' && item.status === 'completed')));
+    if (prior) analyses.set(key, prior);
   }
   return findings.filter(finding => {
     if (finding.kind === 'visibility') return false;
@@ -272,7 +281,7 @@ export function workspacePresentation(
           ),
         },
         {
-          label: "Brand not detected",
+          label: observations.some(answer => answer.ambiguousName) ? "No confirmed brand mention" : "Brand not detected",
           kind: "absent",
           answers: observations.filter(
             (answer) => !answer.mentioned && !answer.cited,

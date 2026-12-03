@@ -6,7 +6,7 @@ import { publicUrl, sameSiteHost } from "./network.js";
 import { prompts } from "./prompts.js";
 import { contentSources } from "./evidence-context.js";
 import { publicResearchPage } from './page-classification.js';
-import { namesBrand, visibleAnswer } from './answer-attribution.js';
+import { brandNameEvidence, visibleAnswer } from './answer-attribution.js';
 import { consoleQuestions } from "./console-questions.js";
 
 export const questionDiscoveryVersion = 4;
@@ -163,10 +163,10 @@ export function confirmedWebsites(project: Pick<Project, 'domain'>, observations
     const name = nameText(candidate.name);
     const named = (answer: Observation) => {
       if (!prose.has(answer.id)) prose.set(answer.id, visibleAnswer(answer.answer));
-      return namesBrand(prose.get(answer.id)!, candidate.name);
+      return brandNameEvidence(prose.get(answer.id)!, candidate.name, { domain, citation: 'in_answer' }) === 'confirmed';
     };
     const referenceName = (answer: typeof observations[number]) => name === domain || answer.citations.some(citation => {
-      try { return publicUrl(citation.url).hostname.replace(/^www\./, '') === domain && namesBrand(visibleAnswer(citation.title ?? ''), candidate.name); } catch { return false; }
+      try { return publicUrl(citation.url).hostname.replace(/^www\./, '') === domain && brandNameEvidence(visibleAnswer(citation.title ?? ''), candidate.name, { domain, citation: 'source_title' }) === 'confirmed'; } catch { return false; }
     });
     const evidence = observations.filter(answer => candidate.observationIds.includes(answer.id) && (named(answer) || (candidate.role === 'reference' && referenceName(answer))) && answer.citations.some(citation => {
       try { const host = publicUrl(citation.url).hostname.replace(/^www\./, ""); return host === domain || host.endsWith("." + domain); } catch { return false; }
