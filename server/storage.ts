@@ -107,12 +107,16 @@ export class Store {
       .map((r: any) => ({ topics: [], ...JSON.parse(r.body) }));
   }
   /** Projects saved before topics existed read as having none. */
-  project(id: string): Project {
+  findProject(id: string): Project | undefined {
     const r = this.db
       .prepare("SELECT body FROM projects WHERE id=?")
       .get(id) as any;
-    if (!r) throw new Error("Project not found");
-    return { topics: [], ...JSON.parse(r.body) };
+    return r ? { topics: [], ...JSON.parse(r.body) } : undefined;
+  }
+  project(id: string): Project {
+    const project = this.findProject(id);
+    if (!project) throw new Error("Project not found");
+    return project;
   }
   createProject(input: ProjectInput) {
     const p = {
@@ -170,6 +174,7 @@ export class Store {
       this.db.prepare("DELETE FROM artifacts WHERE project_id=?").run(id);
       this.db.prepare("DELETE FROM steps WHERE job_id IN (SELECT id FROM jobs WHERE project_id=?)").run(id);
       this.db.prepare("DELETE FROM jobs WHERE project_id=?").run(id);
+      this.db.prepare("DELETE FROM settings WHERE key GLOB 'import:*' AND body=?").run(JSON.stringify(id));
       this.db.prepare("DELETE FROM projects WHERE id=?").run(id);
       return { deleted: true };
     })();
@@ -214,7 +219,8 @@ export class Store {
         throw new ProviderError('in_progress', 'Website discovery is already saved for this brand. Follow or resume it in Scans.');
       if (['measure', 'recheck'].includes(input.kind) && this.jobs(input.projectId).some(job =>
         ['measure', 'recheck'].includes(job.kind) && job.provider === input.provider &&
-        job.topicId === input.topicId && ['queued', 'running', 'paused'].includes(job.status) && (!completedMeasurement(job) || job.prepareRecommendations)))
+        job.topicId === input.topicId && (job.error === 'cancel_remote' || (job.provider === 'console' && this.unconfirmedConsoleScan(job.id)) ||
+          (['queued', 'running', 'paused'].includes(job.status) && (!completedMeasurement(job) || job.prepareRecommendations)))))
         throw new ProviderError('in_progress', 'This visibility check is already in progress. Open the current check to follow or resume it.');
       if (input.kind === 'diagnose' && this.jobs(input.projectId).some(job => analysisInProgress(job) && ['queued', 'running'].includes(job.status)))
         throw new ProviderError('in_progress', 'An improvement plan is already being prepared. Follow its progress in Opportunities.');

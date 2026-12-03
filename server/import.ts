@@ -7,6 +7,7 @@ import { portableJobResult } from "./portable-results.js";
 import { summarize } from "./analysis.js";
 import { normalizeTopics } from "./topics.js";
 import { topicNames } from "./topic-migration.js";
+import { portableReview } from "./portable-reviews.js";
 const date = z.string().datetime({ offset: true });
 const id = z.string().min(1).max(200);
 const safeUrl = z.string().refine(isPublicEvidenceUrl, "Use a public HTTP URL without credentials");
@@ -42,6 +43,9 @@ const observation = z
     model: z.string().default('not-disclosed'),
     locale: z.string(),
     observedAt: date,
+    capturedAt: date.optional(),
+    cached: z.boolean().optional(),
+    country: z.string().regex(/^[A-Z]{2}$/).optional(),
     answer: z.string(),
     citations: z.array(citation),
     retrievedSources: z.array(citation).optional(),
@@ -221,9 +225,10 @@ export function importProject(store: Store, input: unknown) {
   const digest = createHash("sha256")
     .update(JSON.stringify(data))
     .digest("hex");
-  const prior = store.setting<string | null>("import:" + digest, null);
-  if (prior) return { project: store.project(prior), replayed: true };
   return store.db.transaction(() => {
+    const prior = store.setting<string | null>("import:" + digest, null);
+    const existing = prior && store.findProject(prior);
+    if (existing) return { project: existing, replayed: true };
     const { id: oldId, createdAt, ...configuration } = data.project;
     const project = store.createProject(configuration);
     const ids = new Map<string, string>();
@@ -238,9 +243,35 @@ export function importProject(store: Store, input: unknown) {
       if (ids.has(row.id)) throw new Error("Duplicate ids");
       ids.set(row.id, randomUUID());
     }
+    const records = new Map<string, { kind: string; owner?: string }>();
+    for (const job of data.jobs) records.set(job.id, { kind: ['measure', 'recheck'].includes(job.kind) ? 'measurement' : job.kind });
+    for (const page of data.pages) records.set(page.id, { kind: 'page', owner: page.jobId });
+    const byJob = new Map<string, typeof data.observations>();
+    for (const answer of data.observations) {
+      records.set(answer.id, { kind: 'observation', owner: answer.jobId });
+      const rows = byJob.get(answer.jobId);
+      if (rows) rows.push(answer); else byJob.set(answer.jobId, [answer]);
+    }
     for (const old of [...data.jobs].reverse()) {
       const measurement = portableJobResult(old);
-      const observations = data.observations.filter((row) => row.jobId === old.id);
+      const observations = byJob.get(old.id) ?? [];
+      if (measurement?.reportedPrompts) {
+        const counts = new Map<string, number>();
+        for (const prompt of measurement.reportedPrompts) counts.set(prompt, (counts.get(prompt) ?? 0) + 1);
+        if (measurement.reportedPrompts.length !== measurement.metrics.requested)
+          throw new Error('Reported question count does not match the saved check total.');
+        for (const answer of observations) {
+          const remaining = counts.get(answer.prompt) ?? 0;
+          if (!remaining) throw new Error('Saved answer does not match the reported questions.');
+          counts.set(answer.prompt, remaining - 1);
+        }
+      }
+      const review = portableReview(old, (ref, kind, owner) => {
+        const record = records.get(ref);
+        if (!record || record.kind !== kind || (owner !== undefined && record.owner !== owner))
+          throw new Error('Saved review references unrelated or missing evidence.');
+        return ids.get(ref)!;
+      });
       const measuredResult = measurement && measurement.metrics.completed === observations.length
         ? { ...measurement, metrics: summarize(observations, measurement.metrics.requested),
           analysis: measurement.analysis && measurement.analysis.measurementJobId === old.id
@@ -256,7 +287,9 @@ export function importProject(store: Store, input: unknown) {
         step: 0,
         progress: "Imported historical work. Original status: " + old.status,
         error: null,
-        result: measuredResult,
+        result: measuredResult ? { ...measuredResult, ...review } : review,
+        ...(review && 'measurementJobId' in review && { measurementJobId: review.measurementJobId }),
+        ...(review && 'auditJobId' in review && { auditJobId: review.auditJobId }),
         importedAt: new Date().toISOString(),
         originalId: old.id,
       };
@@ -335,5 +368,5 @@ export function importProject(store: Store, input: unknown) {
       }
     store.set("import:" + digest, project.id);
     return { project, replayed: false };
-  })();
+  }).immediate();
 }

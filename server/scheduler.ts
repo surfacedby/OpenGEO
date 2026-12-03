@@ -30,8 +30,12 @@ export function nextRun(s: z.infer<typeof scheduleInput>, now = new Date()) {
     .next()
     .toISOString()!;
 }
-function committedCost(job: Job) {
-  return ["queued", "running", "paused"].includes(job.status) ? Math.max(job.maxCostUsd, job.spentUsd) : job.spentUsd;
+function outstandingRun(store: Store, job: Job) {
+  return ["queued", "running", "paused"].includes(job.status) || job.error === "cancel_remote" ||
+    (job.provider === "console" && store.unconfirmedConsoleScan(job.id));
+}
+function committedCost(store: Store, job: Job) {
+  return outstandingRun(store, job) ? Math.max(job.maxCostUsd, job.spentUsd) : job.spentUsd;
 }
 /** Manual recovery cannot silently exceed the monthly ceiling approved for a scheduled run. */
 export function scheduledBudgetCeiling(store: Store, job: Job) {
@@ -44,7 +48,7 @@ export function scheduledBudgetCeiling(store: Store, job: Job) {
       if (!ids.includes(job.id)) continue;
       const budget = approvals[key] ?? schedules.find((schedule) => key.startsWith(schedule.id + ":"))?.monthlyBudgetUsd;
       if (budget === undefined) throw new Error("The spending approval for this scheduled run is missing. Review the schedule before resuming.");
-      const otherCommitted = ids.filter((id) => id !== job.id).map(id => committedCost(store.job(id)));
+      const otherCommitted = ids.filter((id) => id !== job.id).map(id => committedCost(store, store.job(id)));
       ceilings.push(remainingUsd(budget, otherCommitted));
   }
   return ceilings.length ? Math.min(...ceilings) : undefined;
@@ -116,8 +120,8 @@ export class Scheduler {
       const outstanding = Object.entries(runs)
         .filter(([key]) => key.startsWith(s.id + ":"))
         .flatMap(([, runIds]) => runIds)
-        .some((id) => ["queued", "running", "paused"].includes(this.store.job(id).status));
-      const committed = jobs.map(committedCost);
+        .some((id) => outstandingRun(this.store, this.store.job(id)));
+      const committed = jobs.map(job => committedCost(this.store, job));
       const due = s.nextAt;
       s.nextAt = nextRun(s, now);
       if (
@@ -129,7 +133,17 @@ export class Scheduler {
       } else if (outstanding) {
         s.lastError = "A previous scheduled run still needs attention.";
       } else {
-        const job = this.store.enqueue(s.job, "schedule:" + s.id + ":" + due);
+        let job: Job;
+        try {
+          if (s.job.topicId) topicScope(this.store.project(s.job.projectId), s.job.topicId);
+          job = this.store.enqueue(s.job, "schedule:" + s.id + ":" + due);
+        } catch (error) {
+          // A website's current state can refuse its occurrence while other schedules are due.
+          if (!(error instanceof ProviderError)) throw error;
+          s.lastError = error.message;
+          changed = true;
+          continue;
+        }
         runs[s.id + ":" + month] = ids.concat(job.id);
         this.store.set("scheduleRuns", runs);
         const approvals = this.store.setting<Record<string, number>>("scheduleBudgetApprovals", {});

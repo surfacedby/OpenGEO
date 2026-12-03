@@ -77,6 +77,9 @@ export type Observation = {
   model: string;
   locale: string;
   observedAt: string;
+  capturedAt?: string;
+  cached?: boolean;
+  country?: string;
   answer: string;
   citations: Citation[];
   retrievedSources?: Citation[];

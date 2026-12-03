@@ -25,6 +25,8 @@ test('topics, actual searches, persistent progress and safe outside dismissal', 
     const job = store.enqueue(jobInput.parse({ projectId: project.id, kind: 'measure', provider: 'chatgpt' }), randomUUID());
     const observation: Observation = { id: randomUUID(), projectId: project.id, jobId: job.id, prompt: project.prompts[0], provider: 'chatgpt', platform: 'chat_gpt', model: 'synthetic-test-model', locale: 'en-US', observedAt: new Date().toISOString(), answer: 'Synthetic test evidence: example domains are reserved for documentation.', citations: [{ url: 'https://iana.org/domains/reserved', title: 'Reserved domains' }, { url: 'https://example.com/docs/start', title: 'Example documentation' }], surface: 'api', retrieval: 'web_search', webSearchConfirmed: true, searchQueries: ['example domains documentation'], mentioned: false, cited: true, costUsd: 0 };
     observation.retrievedSources = [{ url: 'https://example.org/background', title: 'Background reading' }];
+    observation.cached = true;
+    observation.capturedAt = '2026-09-01T12:00:00Z';
     store.put('observation', project.id, job.id, observation);
     store.setStep(job.id, 'project', 'done', project);
     store.updateJob(job.id, { status: 'completed', requestedAnswers: 1, result: { metrics: summarize([observation], 1), comparisonKey: comparisonKey(project, job, [observation]), references: [{ name: 'Example reference', domain: 'iana.org', role: 'reference', observationIds: [observation.id], reason: 'Synthetic reference classification for browser testing.', category: 'organization', categoryEvidence: { observationId: observation.id, source: 'citation', url: 'https://iana.org/domains/reserved', quote: 'Reserved domains' } }] } });
@@ -70,6 +72,7 @@ test('topics, actual searches, persistent progress and safe outside dismissal', 
     await page.getByRole('button', { name: 'Read full answer and sources', exact: true }).click();
     const drawer = page.getByRole('dialog', { name: 'Answer and sources', exact: true });
     await expect(drawer).toBeVisible();
+    await expect(drawer.locator('time', { hasText: 'Reused from' })).toHaveAttribute('datetime', observation.capturedAt);
     await expect(drawer.getByRole('tabpanel', { name: 'Answer', exact: true })).toContainText(observation.answer);
     assert.equal(await drawer.evaluate(element => getComputedStyle(element).borderTopLeftRadius), '0px');
     await expect(drawer).not.toContainText('Model connection.');

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Observation, Project, Job } from "./contracts.js";
 import { portableJobResult, completedMeasurement, measurementTime } from "./portable-results.js";
+import { citationMatchesDomain } from "./presentation.js";
 export function presence(project: Project, answer: string, urls: string[]) {
   const names = [project.brand, ...project.aliases, project.domain]
     .map((x) => x.trim())
@@ -13,14 +14,7 @@ export function presence(project: Project, answer: string, urls: string[]) {
       "iu",
     ).test(answer),
   );
-  const cited = urls.some((url) => {
-    try {
-      const host = new URL(url).hostname.replace(/^www\./, "");
-      return host === project.domain || host.endsWith("." + project.domain);
-    } catch {
-      return false;
-    }
-  });
+  const cited = urls.some(url => citationMatchesDomain(url, project.domain));
   return { mentioned: mentioned || cited, cited };
 }
 export function summarize(observations: Observation[], requested: number) {
@@ -52,6 +46,14 @@ export function comparisonKey(
   // rates only when the same prompts used the numbered-reference method.
   const numberedPrompts = observations.filter(row => row.provider === 'dataforseo' &&
     row.platform === 'perplexity' && row.retrievedSources !== undefined).map(row => row.prompt).sort();
+  // Uniform one-answer-per-question checks retain their original digest. Mixed settings
+  // must stay paired with the question where they occurred, including repeated answers.
+  const settings = observations.map(row => JSON.stringify([row.provider, row.platform, row.locale,
+    row.model, row.surface ?? "unknown", row.retrieval ?? "provider_managed", row.webSearchConfirmed ?? null, row.country ?? null, row.cached === true]));
+  const needsCells = new Set(settings).size > 1 ||
+    new Set(observations.map(row => row.prompt)).size !== observations.length ||
+    observations.some(row => row.platform !== job.platform || row.locale !== project.locale || row.provider !== job.provider ||
+      row.country !== undefined || row.cached === true || (row.provider !== "chatgpt" && row.webSearchConfirmed !== undefined));
   return createHash("sha256")
     .update(
       JSON.stringify({
@@ -68,6 +70,7 @@ export function comparisonKey(
         surfaces: [...new Set(observations.map((o) => o.surface ?? "unknown"))].sort(),
         retrieval: [...new Set(observations.map((observation) => observation.retrieval ?? "provider_managed"))].sort(),
         ...(numberedPrompts.length ? { numberedPrompts } : {}),
+        ...(needsCells && { answerCells: observations.map((row, index) => JSON.stringify([row.prompt, settings[index]])).sort() }),
         webSearchConfirmed: [...new Set(observations.filter((observation) => observation.provider === "chatgpt").map((observation) => observation.webSearchConfirmed === true))].sort(),
       }),
     )
@@ -123,16 +126,12 @@ export function competitorEvidence(
     const domain = new URL(
       value.includes("://") ? value : "https://" + value,
     ).hostname.replace(/^www\./, "");
-    const matched = observations.filter((o) =>
-      o.citations.some((c) => {
-        try {
-          const h = new URL(c.url).hostname.replace(/^www\./, "");
-          return h === domain || h.endsWith("." + domain);
-        } catch {
-          return false;
-        }
-      }),
-    );
+    const urls = new Set<string>();
+    const matched = observations.filter(answer => {
+      const links = answer.citations.filter(link => citationMatchesDomain(link.url, domain));
+      for (const link of links) urls.add(link.url);
+      return links.length > 0;
+    });
     return {
       domain,
       answersCiting: matched.length,
@@ -141,18 +140,7 @@ export function competitorEvidence(
         ? (matched.length / observations.length) * 100
         : null,
       observationIds: matched.map((o) => o.id),
-      urls: [
-        ...new Set(
-          matched.flatMap((o) =>
-            o.citations
-              .filter((c) => {
-                const h = new URL(c.url).hostname.replace(/^www\./, "");
-                return h === domain || h.endsWith("." + domain);
-              })
-              .map((c) => c.url),
-          ),
-        ),
-      ],
+      urls: [...urls],
     };
   });
 }

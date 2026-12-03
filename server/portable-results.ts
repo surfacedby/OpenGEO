@@ -14,6 +14,7 @@ const measurementResult = z.object({
   metrics: z.object({ requested: count, completed: count, missing: count,
     mentionRate: rate, citationRate: rate, citations: count }),
   comparisonKey: z.string().regex(/^[a-f0-9]{64}$/),
+  reportedPrompts: z.array(z.string().min(1)).optional(),
   consoleScore: z.number().finite().nullable().optional(),
   collectionCompletedAt: z.string().datetime().optional(),
   analysis: analysisResult.optional(),
@@ -27,8 +28,16 @@ export function portableJobResult(job: { kind: Job["kind"]; result?: unknown }) 
   return result.success ? result.data : null;
 }
 
+/** Managed full checks may dispatch a different question list. Only their returned rows establish that plan. */
+export function measurementPrompts(job: Job, frozen: string[] | null) {
+  const result = portableJobResult(job);
+  if (result?.reportedPrompts && result.reportedPrompts.length === result.metrics.requested) return result.reportedPrompts;
+  if (job.provider !== 'console' || (job.result as { profile?: string } | null)?.profile === 'selected_questions') return frozen;
+  return null;
+}
+
 /** A scan's follow-up and a separately requested analysis use the same completion receipt. */
-export function completedAnalysisResult(job: Job) {
+export function completedAnalysisResult(job: Pick<Job, 'status' | 'kind'> & { result?: unknown }) {
   if (job.status !== 'completed') return null;
   const payload = job.kind === 'diagnose' ? job.result
     : ['measure', 'recheck'].includes(job.kind) ? (job.result as { analysis?: unknown } | null)?.analysis : null;

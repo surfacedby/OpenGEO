@@ -87,6 +87,19 @@ export function currentFindings(findings: Finding[], jobs: Job[], auditJobId?: s
   });
 }
 
+export function citationUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url : null;
+  } catch { return null; }
+}
+
+export function citationMatchesDomain(value: string, domain: string) {
+  const host = citationUrl(value)?.hostname.replace(/^www\./, "");
+  const target = domain.toLowerCase().replace(/^www\./, "");
+  return !!host && (host === target || host.endsWith("." + target));
+}
+
 /** Count answers rather than links: one answer citing a domain repeatedly is one observation. */
 export function sourceCoverage(observations: Pick<Observation, 'id' | 'citations'>[]) {
   const domains = new Map<
@@ -96,18 +109,8 @@ export function sourceCoverage(observations: Pick<Observation, 'id' | 'citations
   const pages = new Map<string, { label: string; ids: Set<string> }>();
   for (const observation of observations) {
     for (const citation of observation.citations) {
-      let url: URL;
-      try {
-        url = new URL(citation.url);
-      } catch {
-        continue;
-      }
-      if (
-        !["http:", "https:"].includes(url.protocol) ||
-        url.username ||
-        url.password
-      )
-        continue;
+      const url = citationUrl(citation.url);
+      if (!url) continue;
       url.hash = "";
       const page = url.href,
         domain = url.hostname.replace(/^www\./, "");

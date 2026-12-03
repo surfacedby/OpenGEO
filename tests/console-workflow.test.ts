@@ -45,7 +45,7 @@ test('an unconfirmed full-check submission cannot be resubmitted or discarded by
   }) as typeof fetch;
   try {
     const project = store.createProject(projectInput.parse({ domain: domain.domain, brand: 'Example', prompts: ['Which examples are useful?'] }));
-    const enqueue = (key: string) => store.enqueue(jobInput.parse({ projectId: project.id, kind: 'measure', provider: 'console', maxCostUsd: .5 }), key);
+    const enqueue = (key: string, owner = project) => store.enqueue(jobInput.parse({ projectId: owner.id, kind: 'measure', provider: 'console', maxCostUsd: .5 }), key);
     const newJob = enqueue('unconfirmed-charge');
     await runtime.runner.tick();
     assert.equal(store.job(newJob.id).error, 'cost_unknown');
@@ -54,14 +54,15 @@ test('an unconfirmed full-check submission cannot be resubmitted or discarded by
     assert.equal(store.job(newJob.id).maxCostUsd, .5);
     assert.equal((await runtime.runner.cancel(newJob.id)).error, 'cancel_remote');
 
-    const former = enqueue('old-approved-retry');
+    assert.throws(() => enqueue('unconfirmed-replacement'), /already in progress/);
+    const former = enqueue('old-approved-retry', store.createProject({ ...project, domain: 'former.example' }));
     store.setStep(former.id, 'console-scan', 'approved-retry');
     await runtime.runner.tick();
     assert.equal(store.job(former.id).status, 'paused');
     assert.equal(runtime.runner.resumePreview(former.id).uncertainRequests, 1);
     assert.equal((await runtime.runner.cancel(former.id)).error, 'cancel_remote');
 
-    const malformed = enqueue('old-incomplete-receipt');
+    const malformed = enqueue('old-incomplete-receipt', store.createProject({ ...project, domain: 'malformed.example' }));
     store.setStep(malformed.id, 'console-scan', 'done', { scan_id: randomUUID() });
     assert.equal((await runtime.runner.cancel(malformed.id)).error, 'cancel_remote');
     assert.equal(store.step(malformed.id, 'console-scan')?.state, 'done');
@@ -237,7 +238,7 @@ test("Console check totals and public citations survive project edits, dashboard
       evidenceReads++;
       return json([
         { id: "remote-answer-1", scan_id: "fixture-scan", prompt: "First question?", platform: "chatgpt", model: "fixture-model", status: "collected",
-          surface: "consumer_interface",
+          surface: "consumer_interface", cached: true, captured_at: "2026-09-01T12:00:00Z", country: "GB",
           web_search_used: true, search_queries: ["weekly reports", "weekly reports", "compare reporting tools"],
           answer_text: "Example provides examples.", presence: "cited", citations: [null, "unusable annotation", { url_citation: "unusable nested annotation" },
             { url: "https://example.com/", title: null, supplier_secret: "synthetic-hidden-field" }, { url: "javascript:alert(1)" }, { url: "https://example.com/" }] },
@@ -298,6 +299,13 @@ test("Console check totals and public citations survive project edits, dashboard
     assert.deepEqual(portable.observations[1].searchQueries, ["weekly reports", "weekly reports", "compare reporting tools"]);
     const restored = importProject(store, portable).project;
     const restoredCheck = await workspace(restored.id);
+    for (const view of [check, restoredCheck]) {
+      assert.deepEqual(view.presentation.prompts.map((row: any) => [row.prompt, row.requested, row.missing]), [
+        ['First question?', 1, 0], ['Second question?', 1, 0], ['Third question?', 1, 1],
+      ]);
+    }
+    const originalCapture = restoredCheck.observations.find((row: { prompt: string }) => row.prompt === "First question?");
+    assert.deepEqual([originalCapture.cached, originalCapture.capturedAt, originalCapture.country], [true, "2026-09-01T12:00:00Z", "GB"]);
     assert.deepEqual(restoredCheck.observations.find((row: { prompt: string }) => row.prompt === "First question?").searchQueries,
       ["weekly reports", "weekly reports", "compare reporting tools"]);
     assert.equal(restoredCheck.metrics.requested, 3);
@@ -449,6 +457,10 @@ test('a Console check rejects mixed scopes and duplicate answers without replaci
     await resume();
     refuse();
     assert.equal(store.observations(project.id, job.id).length, 0);
+    observations = [answer, { ...second, prompt: '' }];
+    await resume();
+    refuse();
+    assert.equal(store.observations(project.id, job.id).length, 0);
     observations = [answer, second];
     await resume();
     refuse();
@@ -465,7 +477,7 @@ test('a Console check rejects mixed scopes and duplicate answers without replaci
     assert.deepEqual(store.findings(project.id)[0].evidenceIds, [saved.find(row => row.prompt === answer.prompt)?.id]);
     assert.deepEqual(store.observations(project.id, job.id), saved);
     assert.equal(submissions, 1);
-    assert.equal(evidenceReads, 3);
+    assert.equal(evidenceReads, 4, 'Only rejected evidence pages are reread. Once answers are saved, recommendation retries reuse them.');
   } finally {
     globalThis.fetch = original;
     await runtime.app.close(); store.close(); rmSync(directory, { recursive: true, force: true });

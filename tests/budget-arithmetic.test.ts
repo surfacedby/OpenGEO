@@ -17,6 +17,48 @@ function fixture() {
   return { store, project, close() { store.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
 
+test('a manual check skips only its overlapping schedule at startup', () => {
+  const f = fixture();
+  const scheduler = new Scheduler(f.store);
+  try {
+    const other = f.store.createProject(projectInput.parse({ domain: 'other.example', brand: 'Other' }));
+    const schedule = (projectId: string) => scheduler.add({ job: { projectId, kind: 'measure', provider: 'chatgpt' },
+      frequency: 'daily', hour: 9, timezone: 'UTC', monthlyBudgetUsd: 0 });
+    const independent = schedule(other.id), overlapping = schedule(f.project.id);
+    const manual = f.store.enqueue(overlapping.job, 'manual-before-scheduled');
+    f.store.set('schedules', [independent, overlapping].map(s => ({ ...s, nextAt: '2020-01-01T09:00:00Z' })));
+    scheduler.start();
+    scheduler.tick();
+    assert.deepEqual(f.store.jobs(f.project.id).map(job => job.id), [manual.id]);
+    assert.equal(f.store.jobs(other.id).length, 1);
+    assert.match(scheduler.list()[1].lastError ?? '', /already in progress/);
+    f.store.updateJob(manual.id, { status: 'completed' });
+    scheduler.tick(new Date(scheduler.list()[1].nextAt));
+    assert.equal(f.store.jobs(f.project.id).length, 2);
+    assert.equal(scheduler.list()[1].lastError, undefined);
+  } finally { scheduler.stop(); f.close(); }
+});
+
+test('an unconfirmed cancellation holds scheduled work across billing months until settlement', () => {
+  const f = fixture();
+  try {
+    const scheduler = new Scheduler(f.store);
+    const s = scheduler.add({ job: { projectId: f.project.id, kind: 'measure', provider: 'console', maxCostUsd: 1 },
+      frequency: 'daily', hour: 9, timezone: 'UTC', monthlyBudgetUsd: 2 });
+    f.store.set('schedules', [{ ...s, nextAt: '2026-10-31T09:00:00Z' }]);
+    scheduler.tick(new Date('2026-10-31T09:00:00Z'));
+    const first = f.store.jobs()[0];
+    f.store.updateJob(first.id, { status: 'cancelled', error: 'cancel_remote' });
+    assert.throws(() => f.store.enqueue(s.job, 'manual-replacement'), /already in progress/);
+    scheduler.tick(new Date('2026-11-01T09:00:00Z'));
+    assert.equal(f.store.jobs().length, 1);
+    assert.match(scheduler.list()[0].lastError ?? '', /needs attention/);
+    f.store.updateJob(first.id, { error: null, spentUsd: 0.2 });
+    scheduler.tick(new Date('2026-11-02T09:00:00Z'));
+    assert.equal(f.store.jobs().length, 2);
+  } finally { f.close(); }
+});
+
 test('a schedule uses its exact remaining decimal allowance and retains it after removal', () => {
   const f = fixture();
   try {

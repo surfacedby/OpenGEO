@@ -28,6 +28,8 @@ Results can differ from a conversation in a chat app. Each public answer keeps i
 
 Citations come from returned source evidence, not guessed links in answer text. Requesting search does not prove it ran. The AI searches tab shows only searches reported with the answer, up to 20 per answer. Older answers without that evidence show no reported searches; OpenGEO does not invent them.
 
+Responses label answers that SurfacedBy reports reusing. When the original collection date is available, it appears on the answer card and in the full response. Check history keeps the date of the check itself.
+
 SurfacedBy visibility scans include analysis and recommendations. Ask uses selected-question measurement: it preserves the approved question, language, original answer, citations and collection date, then uses local presence matching. It does not buy full analysis. Older saved visibility runs that used selected-question measurement keep that original workflow when resumed; they are never silently replaced with a full scan. Failed or cancelled checks can retain answers already collected.
 
 ## Compare checks fairly
@@ -42,6 +44,8 @@ Use the same brand identity, aliases, question list, language, connection and an
 
 The history chart uses actual check timestamps. Incomplete checks create gaps; one check is a point rather than a trend. The underlying counts and timestamps remain available in an accessible table.
 
+When answer settings vary within a check, new checks record which settings applied to each question. Two checks that switched settings between questions start separate trends. Earlier backups keep the comparison evidence recorded by their original version.
+
 Question coverage uses the saved request plan. Editing today's questions does not rewrite an earlier check. Older imports without a request plan, or jobs with a different request profile, show collected answers without inventing per-question requested counts.
 
 Even comparable checks are samples. They can show a change worth investigating, but cannot isolate its cause.
@@ -55,6 +59,8 @@ A topic reads every check that asked all of its questions: a check of the whole 
 A check limited to a topic asks only that topic's questions, so providers collect and price only those answers. Its answers count in the topic. The brand's totals stay on the latest check of every question, and the brand's history shows the topic check as a gap named after the topic rather than as a reading.
 
 A target page is cited when an answer links to it. Each answer counts once per page. Fragments, a trailing slash, a leading `www.` and `utm_` tracking parameters (ChatGPT adds `utm_source=openai` to the links it cites) are ignored; any other difference in path or query is a different page.
+
+While a recheck waits for its first answer, the Topic keeps its last reading. After a restore, Topic history uses saved comparison records. You can still read the answers from an older backup that lacks those records.
 
 ## Asks
 
@@ -103,6 +109,8 @@ When supported, SurfacedBy role review reads selected saved answers and cited we
 Recommendations distinguish existing-page edits, new resources and website changes. SurfacedBy reviews business scope and website roles before proposing and independently checking improvements. Fresh page excerpts keep their own read dates and travel with credential-free backups and imports. Selected excerpts are not a complete site inventory: check existing coverage before creating a resource. Empty reviewed sets are valid; unsupported or incomplete results publish no recommendations.
 
 Original answers keep their dates and text. Changing an opportunity's progress does not change its source observation. Managed findings retain their originating scan and evidence period; older domain findings are not presented as new-scan evidence.
+
+For a SurfacedBy full check, the question breakdown uses the questions SurfacedBy reports for that run, including questions that received no answer. Older backups can lack this list. In that case OpenGEO shows the answers it has and leaves unknown per-question totals out of the report.
 
 ## Drafts and revisions
 
