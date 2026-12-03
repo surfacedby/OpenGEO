@@ -16,6 +16,10 @@
 .prompt-suggestion label { display:flex; gap:var(--space-3); align-items:flex-start; margin:0; }
 .prompt-suggestion input[type=checkbox] { width:16px; flex-shrink:0; margin-top:3px; }
 .prompt-suggestion small { display:block; margin-top:5px; color:var(--muted); }
+.search-console-form { border:0; padding:0; margin:0; min-width:0; display:grid; gap:var(--space-4); }
+.search-console-form > .primary, .search-console-form > .text-button { justify-self:start; }
+.search-console-form input[type=file] { display:block; max-width:100%; margin-top:var(--space-2); }
+.search-console-form .prompt-suggestion label + label { display:grid; gap:var(--space-2); margin:var(--space-3) 0 0 var(--space-6); }
 .prompt-source-links { margin:10px 0 0 28px; display:flex; flex-wrap:wrap; gap:10px; }
 .prompt-source-links a { display:inline-flex; gap:5px; align-items:center; font-size:var(--text-caption); max-width:100%; overflow-wrap:anywhere; }
 .brand-domain { display:flex; align-items:center; gap:var(--space-2); color:var(--muted); }

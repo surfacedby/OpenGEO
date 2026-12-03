@@ -8,6 +8,7 @@ import { contentSources } from "./evidence-context.js";
 import { publicResearchPage } from './page-classification.js';
 import { brandNameEvidence, visibleAnswer } from './answer-attribution.js';
 import { consoleQuestions } from "./console-questions.js";
+import { supportedAlternatives, type AlternativePassage } from './named-alternatives.js';
 
 export const questionDiscoveryVersion = 4;
 const offeringInventory = z.object({
@@ -21,6 +22,7 @@ const suggestedQuestions = z.object({
 }).strict();
 const reviewedQuestions = z.object({ questions: z.array(z.object({ index: z.number().int().min(0), text: z.string().trim().min(10).max(500) }).strict()).max(20) }).strict();
 const suggestedCompetitors = z.object({
+  namedAlternatives: z.array(z.object({ name: z.string().trim().min(2).max(100), observationId: z.string(), quote: z.string().trim().min(4).max(1000) }).strict()).max(100).optional(),
   competitors: z.array(z.object({ name: z.string().trim().min(2).max(100), domain: z.string().max(253), observationIds: z.array(z.string()).min(1),
     role: z.enum(['competitor', 'reference', 'both']).optional(), reason: z.string().trim().min(1).max(600).optional(),
     category: z.enum(websiteCategories).optional(),
@@ -99,7 +101,7 @@ export async function discoverQuestions(runner: Runner, job: Job, project: Proje
   return { ...result, questions };
 }
 
-/** A suggested alternative needs an answer mention and its own cited domain before user review. */
+/** Website roles require a matching citation. Name-only alternatives keep their own answer passages. */
 export async function discoverCompetitors(runner: Runner, job: Job, project: Project, model: Model, signal: AbortSignal, measurementJobId = job.id) {
   const saved = runner.store.step(job.id, "competitor-inputs");
   let inputs;
@@ -112,13 +114,13 @@ export async function discoverCompetitors(runner: Runner, job: Job, project: Pro
     // The homepage already travels as the site overview, so the website context spends its room on other pages.
     const website = others.length ? contentSources(others, observations.map(answer => answer.prompt), Math.min(12000, Math.max(0, model.contextLength - 14000)), [], 2000) : { sources: [], coverage: { pagesAvailable: 0, pagesUsed: 0, excerpts: true } };
     const home = pages.find(page => new URL(page.url).pathname === '/');
-    inputs = { version: 3, observations, context: { brand: project.brand, domain: project.domain, locale: project.locale, businessNotes: project.knowledge.slice(0, 4000), website,
+    inputs = { version: 4, observations, context: { brand: project.brand, domain: project.domain, locale: project.locale, businessNotes: project.knowledge.slice(0, 4000), website,
       siteOverview: home ? { id: home.id, url: home.url, title: home.title, headings: home.h1, text: home.text.slice(0, 3500) } : null } };
     runner.store.setStep(job.id, "competitor-inputs", "done", inputs);
   }
   const { observations, context } = inputs as { observations: ReturnType<typeof runner.store.observations>; context: Record<string, unknown> };
   const legacy = runner.store.step(job.id, "competitors");
-  const prompt = !legacy && inputs.version >= 3 ? 'competitorsClassified' : 'competitors';
+  const prompt = !legacy && inputs.version >= 4 ? 'competitorsNamed' : !legacy && inputs.version >= 3 ? 'competitorsClassified' : 'competitors';
   const batches: { id: string; question: string; text: string; citations: typeof observations[number]["citations"] }[][] = [];
   const savedBatches = runner.store.step(job.id, 'competitor-batches');
   if (savedBatches?.body) batches.push(...JSON.parse(savedBatches.body));
@@ -129,7 +131,7 @@ export async function discoverCompetitors(runner: Runner, job: Job, project: Pro
     const room = model.contextLength - 6000 - Buffer.byteLength(JSON.stringify(context) + prompts[prompt], "utf8");
     const ceiling = Math.min(18000, room);
     let batch: typeof batches[number] = [];
-    for (const answer of observations.filter(answer => answer.citations.length > 0)) {
+    for (const answer of observations.filter(answer => inputs.version >= 4 || answer.citations.length > 0)) {
       const source = { id: answer.id, question: answer.prompt, text: inputs.version >= 2 ? answer.answer : answer.answer.slice(0, 12000), citations: answer.citations };
       if (Buffer.byteLength(JSON.stringify([source]), "utf8") > (inputs.version >= 2 ? room : ceiling))
         throw new ProviderError("context", "Choose a model with more room to review competitor evidence. Your answers are saved.");
@@ -142,12 +144,18 @@ export async function discoverCompetitors(runner: Runner, job: Job, project: Pro
   }
   if (!savedBatches) runner.store.setStep(job.id, 'competitor-batches', 'done', batches);
   const candidates: z.infer<typeof suggestedCompetitors>["competitors"] = [];
+  const namedAlternatives: AlternativePassage[] = [];
   for (const [index, answers] of batches.entries()) {
     signal.throwIfAborted();
     const data = await runner.structuredPass(suggestedCompetitors, job, model, prompt, { ...context, answers }, signal, legacy ? "competitors" : "competitors:" + index);
     candidates.push(...data.competitors);
+    const batchIds = new Set(answers.map(answer => answer.id));
+    namedAlternatives.push(...(data.namedAlternatives ?? []).filter(item => batchIds.has(item.observationId)));
   }
-  return confirmedWebsites(project, observations, candidates);
+  const sites = confirmedWebsites(project, observations, candidates);
+  return { competitors: sites.filter(site => site.role !== 'reference'), references: sites.filter(site => ['reference', 'both'].includes(site.role ?? '')),
+    ...(inputs.version >= 4 && { namedAlternatives: supportedAlternatives(project, observations, namedAlternatives).filter(item =>
+      !sites.some(site => site.name.toLowerCase() === item.name.toLowerCase() && site.observationIds.includes(item.observationId))) }) };
 }
 
 /** Cited evidence determines eligible roles; a reference cannot erase a competing-offering explanation. */

@@ -25,6 +25,12 @@ In PowerShell, use `$env:OPENGEO_SECRET_FILE = (Resolve-Path .local/encryption-s
 
 Open <http://localhost:4318>. Keep `.local` private. The desktop app uses the operating-system credential store instead of this secret file.
 
+## Check visibility accuracy
+
+Run `npm run benchmark:visibility` for the offline attribution benchmark. It scores brand mentions, citations and explicit name-only picks separately, reporting precision, recall and unmatched cases. The bundled examples are synthetic regression fixtures. To evaluate independently labelled answers, set `OPENGEO_BENCHMARK_FILE` to a private JSON file following `tests/fixtures/visibility-benchmark.json`. Each case can supply its own domain, brand, aliases and locale. The name-only metric covers the local English explicit-pick reader. Model-assisted role judgements require their own human review on representative answers.
+
+To score a blind human or provider review, give the reviewer the answers, citations and brand settings without the expected labels. Set `OPENGEO_BENCHMARK_PREDICTIONS` to their JSON array with one `{id, mentioned, cited, picks}` per answer. The scorer rejects missing, extra or repeated answers and reports which labels disagree. Keep real customer answers and review files outside the checkout.
+
 ## Work on the interface
 
 Use the shared [design system](design-system.md) for tokens, components and screen patterns.

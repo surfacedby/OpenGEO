@@ -30,6 +30,8 @@ import { auditFindings, auditFindingPresentation } from './audit.js';
 import { SiteIcons } from "./site-icons.js";
 import { displayedMeasurement, measurementPrompts } from "./portable-results.js";
 import { UsageSharing } from "./usage.js";
+import { searchConsoleProperties, searchConsoleQueries } from './search-console.js';
+import { explicitPicks } from './named-alternatives.js';
 import {
   measurementMetrics,
   recheckComparison,
@@ -313,6 +315,11 @@ export async function createApp(
     if (runner.hasActiveProject((req.params as any).id)) throw new ProviderError('in_progress', 'Wait for this brand\'s current scan or cancellation to finish.');
     return store.deleteProject((req.params as any).id, input.confirmation);
   });
+  app.get('/api/projects/:id/search-console', req => searchConsoleProperties(store.project((req.params as { id: string }).id).domain));
+  app.post('/api/projects/:id/search-console', req => {
+    const { property } = z.object({ property: z.string().min(1).max(2048) }).strict().parse(req.body);
+    return searchConsoleQueries(store.project((req.params as { id: string }).id).domain, property);
+  });
   app.post('/api/projects/:id/prompts', (req) => {
     const input = z.object({ prompts: z.array(z.string().trim().min(3).max(500)).min(1).max(200) }).strict().parse(req.body);
     return store.db.transaction(() => {
@@ -449,10 +456,12 @@ export async function createApp(
   });
   app.get('/api/projects/:id/checks/:check/answers', (req, res) => {
     const { id, check } = z.object({ id: z.string().uuid(), check: z.string().uuid() }).parse(req.params);
-    store.project(id);
+    const project = store.project(id);
     const job = store.job(check);
     if (job.projectId !== id || !['measure', 'recheck'].includes(job.kind)) return res.code(404).send();
-    return store.observations(id, check).map(publicObservation);
+    const answers = store.observations(id, check);
+    return (req.query as { alternatives?: string }).alternatives === '1' ?
+      answers.map(answer => ({ ...publicObservation(answer), picks: explicitPicks(project, answer) })) : answers.map(publicObservation);
   });
   app.patch("/api/projects/:id/findings/:finding", (req) => {
     const status = z
