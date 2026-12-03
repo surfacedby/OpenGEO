@@ -185,13 +185,8 @@ def audit():
     fresh = out / 'source'
     subprocess.run(['git', 'clone', '--no-hardlinks', '--quiet', '.', str(fresh)], check=True)
     subprocess.run(['git', 'checkout', '--quiet', '--detach', source], cwd=fresh, check=True)
-    private = json.loads(os.environ['OPENGEO_RELEASE_REVIEW'])
-    assert isinstance(private, list) and all(isinstance(value, str) for value in private)
-    values = out / 'confidential-values.json'
-    values.write_text(json.dumps(private))
-    values.chmod(0o600)
     env = {name: value for name, value in os.environ.items() if name in ['PATH', 'HOME', 'TMPDIR', 'LANG']}
-    env.update(OPENGEO_CONFIDENTIAL_VALUES_FILE=str(values), OPENGEO_AUDIT_OUTPUT=str(out / 'audit'))
+    env['OPENGEO_AUDIT_OUTPUT'] = str(out / 'audit')
     dispositions = next((row for row in review_release()['assets'] if row['name'] == 'dispositions-' + run + '-' + target + '.json'), None)
     if dispositions:
         env['OPENGEO_DISPOSITIONS_FILE'] = str(download_asset(dispositions['name'], out))
@@ -200,15 +195,22 @@ def audit():
         command += ['--artifact', str(directory)]
     with (out / 'audit.stdout').open('wb') as stdout, (out / 'audit.stderr').open('wb') as stderr:
         result = subprocess.run(command, cwd=fresh, env=env, stdout=stdout, stderr=stderr)
-    values.unlink()
     assert result.returncode in [0, 1]
     audit_record = json.loads((out / 'audit/release-receipt.json').read_text())
     assert audit_record['commit'] == source and audit_record['clean']
+    from release_confidentiality import write_review_pack
+    pack = out / ('matching-input-' + run + '-' + target + '-' + os.environ['GITHUB_RUN_ID'] + '.zip')
+    roots = {'working-tree': fresh, **{'artifact:' + d.name: d for d in [payload, app, provenance / 'signatures', *extra]}}
+    if (fresh / '.git/lfs/objects').is_dir():
+        roots['artifact:objects'] = fresh / '.git/lfs/objects'
+    write_review_pack(pack, audit_record['matchingFiles'], roots)
+    upload(pack)
     vendor_record = json.loads((provenance / 'vendor-provenance.json').read_text())
     report = {'source': source, 'candidateRun': run, 'auditRun': os.environ['GITHUB_RUN_ID'], 'target': target,
               'bundleSha256': digest(bundle), 'installer': record['installer'], 'nativeChecks': record,
               'asarFiles': app_files, 'payloadTransport': transport, 'provenance': vendor_record,
               'manualReviewMetadata': manual_review_metadata(payload, app, asar, record['payload'], app_files, vendor_record, audit_record['findings']),
+              'matchingPack': {'name': pack.name, 'sha256': digest(pack), 'bytes': pack.stat().st_size},
               'audit': audit_record, 'auditExit': result.returncode, 'publicationApproved': False}
     file = out / ('review-' + run + '-' + target + '-' + os.environ['GITHUB_RUN_ID'] + '.json')
     file.write_text(json.dumps(report, indent=2))
@@ -244,6 +246,12 @@ def publish():
         assert audited['head_sha'] == source and audited['path'] == '.github/workflows/release.yml' and audited['conclusion'] == 'success'
         assert report['auditExit'] == 0 and not report['audit']['findings']
         assert report['audit']['clean'] and report['audit']['commit'] == source
+        from release_confidentiality import verify_local_receipt
+        name = 'local-matching-' + run + '-' + target + '-' + str(report['auditRun']) + '.json'
+        receipt_asset = next(row for row in review_release()['assets'] if row['name'] == name)
+        approval_asset = next(row for row in review_release()['assets'] if row['name'] == approval_path.name)
+        assert approval_asset['uploader']['type'] == 'User' and receipt_asset['uploader']['id'] == approval_asset['uploader']['id']
+        verify_local_receipt(json.loads(download_asset(name, out).read_text()), report, digest(report_path))
         assert report['payloadTransport']['allArchiveHeaderModesVerified'] and report['payloadTransport']['allNativeFilesAndDirectoriesExact']
         assert approved['provenanceAndPackagingReviewed'] is True
         bundle = download_asset('candidate-' + run + '-' + target + '.tar.gz', out)

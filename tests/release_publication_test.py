@@ -1,6 +1,8 @@
 """Exercise draft discovery and actual Git boundaries before spending release runners."""
 from pathlib import Path
 import importlib.util
+import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -12,6 +14,44 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'scripts'))
 spec = importlib.util.spec_from_file_location('release_review', Path(__file__).resolve().parent.parent / 'scripts/release-review.py')
 review = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(review)
+from release_confidentiality import scan, verify_local_receipt, write_review_pack
+from zipfile import ZipFile
+
+
+class LocalMatching(unittest.TestCase):
+    def test_exact_files_are_required_and_receipt_binds_the_hosted_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            value = 'synthetic:/review'
+            private = root / 'private.json'
+            private.write_text(json.dumps([value]))
+            for i, content in enumerate([b'public fixture', value.encode('utf-16-be'),
+                                         b'synthetic%3A%2Freview', value.encode().hex().encode()]):
+                file = root / 'sample'
+                file.write_bytes(content)
+                sha = hashlib.sha256(content).hexdigest()
+                rows = [dict(scope=s, path='sample', sha256=sha, bytes=len(content)) for s in ('working-tree', 'artifact:payload')]
+                pack = root / f'pack-{i}.zip'
+                write_review_pack(pack, rows, {r['scope']: root for r in rows})
+                with ZipFile(pack) as archive:
+                    self.assertEqual(archive.namelist(), [sha])
+                report = dict(source='source', candidateRun='1', auditRun='2', target='windows-x64',
+                              audit={'matchingFiles': rows}, matchingPack={'bytes': pack.stat().st_size, 'sha256': review.digest(pack)})
+                report_file = root / 'review.json'
+                report_file.write_text(json.dumps(report))
+                if i:
+                    with self.assertRaisesRegex(ValueError, 'Private value detected'):
+                        scan(report_file, pack, private)
+                else:
+                    receipt = scan(report_file, pack, private)
+                    self.assertNotIn(value, json.dumps(receipt))
+                    verify_local_receipt(receipt, report, review.digest(report_file))
+                    with self.assertRaises(ValueError):
+                        verify_local_receipt(receipt, {**report, 'target': 'macos-arm64'}, review.digest(report_file))
+                    report['audit']['matchingFiles'] = []
+                    report_file.write_text(json.dumps(report))
+                    with self.assertRaises(ValueError):
+                        scan(report_file, pack, private)
 
 
 class DraftDiscovery(unittest.TestCase):

@@ -150,7 +150,6 @@ jobs:
       - name: Audit exact private payload, upstream provenance and complete history
         env:
           GH_TOKEN: ${{ github.token }}
-          OPENGEO_RELEASE_REVIEW: ${{ secrets.OPENGEO_RELEASE_REVIEW }}
         run: python scripts/release-review.py audit
 
   publish:
