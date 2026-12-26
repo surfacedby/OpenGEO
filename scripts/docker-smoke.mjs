@@ -15,6 +15,7 @@ try {
   docker(["create", "--name", name, image, "node", "/tmp/workflow.cjs"]);
   docker(["cp", directory, name + ":/run/secrets"]);
   docker(["cp", "scripts/docker-workflow.cjs", name + ":/tmp/workflow.cjs"]);
+  docker(["cp", "scripts/review-consent.cjs", name + ":/tmp/review-consent.cjs"]);
   const run = () => {
     docker(["start", name]);
     const code = docker(["wait", name]).trim();

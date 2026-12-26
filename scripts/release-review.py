@@ -126,6 +126,26 @@ def manual_review_metadata(payload, app, asar, native_files, app_files, provenan
     return result
 
 
+def verify_application_files(app_files):
+    """Reject a partial desktop runtime or artwork outside the reviewed package list."""
+    tracked = set(git('ls-files').splitlines())
+    patterns = json.loads(Path('package.json').read_text(encoding='utf-8'))['build']['files']
+    assets = {path for path in patterns if path.startswith('assets/')}
+    required = assets | {'LICENSE', 'THIRD_PARTY_NOTICES.md', 'assets/Inter-OFL.txt'}
+    required.update(path for path in tracked if path.startswith('desktop/') and path.endswith('.cjs'))
+    assert required <= tracked, 'Desktop resources must be explicit tracked files'
+    for path, row in app_files.items():
+        if path.startswith(('assets/', 'desktop/')) and row['kind'] != 'directory':
+            assert row['kind'] == 'file' and path in tracked, f'Unexpected application entry: {path}'
+            if path.startswith('assets/'):
+                assert path in assets, f'Unlisted artwork or asset: {path}'
+            required.add(path)
+    for path in sorted(required):
+        row = app_files.get(path)
+        assert row and row['kind'] == 'file', f'Missing packaged file: {path}'
+        assert digest(Path(path)) == row['sha256'], f'Packaged application source differs: {path}'
+
+
 def audit():
     target = os.environ['REVIEW_TARGET']
     assert target in TARGETS
@@ -161,12 +181,7 @@ def audit():
     subprocess.run(['node', '-e', "require('@electron/asar').extractAll(process.argv[1],process.argv[2])", str(asar), str(app)], check=True)
     app_files = inventory(app)
     assert json.loads((app / 'package.json').read_text())['version'] == record['version']
-    tracked = set(git('ls-files').splitlines())
-    for directory in ['desktop', 'assets']:
-        for path, row in app_files.items():
-            if not path.startswith(directory + '/') or row['kind'] != 'file':
-                continue
-            assert path in tracked and digest(Path(path)) == row['sha256'], 'Packaged application source differs'
+    verify_application_files(app_files)
     assert (app / 'dist-server/main.js').is_file() and (app / 'dist/index.html').is_file()
     extra = []
     if target == 'windows-x64':

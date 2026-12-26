@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -29,6 +30,7 @@ test("setup waits for the actual privacy preference to load and save before comp
     const address = app.server.address(); assert.ok(address && typeof address !== "string");
     browser = await chromium.launch({ executablePath: process.env.OPENGEO_TEST_BROWSER || undefined });
     const page = await browser.newPage();
+    await page.route("**/api/projects/*/site-icon**", route => route.abort());
     const origin = "http://127.0.0.1:" + address.port;
     await page.goto(origin);
     await page.getByText("Brand name and language", { exact: true }).click();
@@ -95,6 +97,51 @@ test("setup waits for the actual privacy preference to load and save before comp
     assert.equal((store.db.prepare("SELECT count(*) AS n FROM usage_outbox").get() as { n: number }).n, 0);
   } finally {
     release?.(); await browser?.close(); await app.close(); store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("release checks wait for a delayed usage choice and persist an opt-out before the first audit", async () => {
+  const declineReviewUsage = createRequire(import.meta.url)("../scripts/review-consent.cjs");
+  const directory = mkdtempSync(join(tmpdir(), "opengeo-review-consent-"));
+  const store = new Store(directory);
+  const vault = new Vault(directory, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
+  const { app } = await createApp(store, vault, undefined, resolve("dist"));
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  try {
+    const project = store.createProject(projectInput.parse({ domain: "example.com", brand: "Example" }));
+    store.set("onboarding", { completed: false });
+    store.set("setupDraft", { step: 3, provider: "chatgpt", localOnly: true, projectId: project.id });
+    const origin = await app.listen({ host: "127.0.0.1", port: 0 });
+    browser = await chromium.launch({ executablePath: process.env.OPENGEO_TEST_BROWSER || undefined });
+    const page = await browser.newPage();
+    await page.route("**/api/projects/*/site-icon**", route => route.abort());
+    let writes = 0;
+    await page.route("**/api/settings/usage-sharing", async route => {
+      if (route.request().method() === "GET") await gate;
+      if (route.request().method() === "PUT") writes++;
+      await route.continue();
+    });
+    await page.goto(origin);
+    const choice = page.getByRole("checkbox", { name: "Help improve OpenGEO by sharing usage", exact: true });
+    await expect(choice).toBeDisabled();
+    await expect(choice).not.toBeChecked();
+    const consent = declineReviewUsage(page);
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    assert.equal(writes, 0);
+    release();
+    await consent;
+    assert.equal(writes, 1);
+    assert.deepEqual(store.setting("usageConsent", null), { enabled: false });
+    await page.getByRole("button", { name: "Check website health", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+    assert.equal(store.jobs().length, 1);
+    assert.equal((store.db.prepare("SELECT count(*) AS n FROM usage_outbox").get() as { n: number }).n, 0);
+  } finally {
+    release();
+    await browser?.close(); await app.close(); store.close();
     rmSync(directory, { recursive: true, force: true });
   }
 });

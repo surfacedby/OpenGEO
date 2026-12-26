@@ -2,6 +2,7 @@ import { _electron as electron } from "playwright";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, readdirSync, lstatSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
+import declineReviewUsage from "./review-consent.cjs";
 import identity from "../brand/identity.json" with { type: "json" };
 const args = process.argv.slice(2);
 const option = name => { const at = args.indexOf(name); return at < 0 ? undefined : args[at + 1]; };
@@ -48,12 +49,7 @@ try {
     .getByRole("button", { name: legacy ? "Continue" : "Save website", exact: true })
     .click();
   if (!legacy) await page.getByRole("button", { name: "Review website health", exact: true }).click();
-  // The previous released beta permits navigation during this save. Observe its
-  // actual response before continuing; do not seed an unconfirmed privacy choice.
-  const savedPreference = page.waitForResponse(response => new URL(response.url()).pathname === '/api/settings/usage-sharing' && response.request().method() === 'PUT');
-  await page.getByRole("checkbox", { name: "Help improve OpenGEO by sharing usage", exact: true }).uncheck();
-  const saved = await savedPreference;
-  if (!saved.ok() || (await saved.json()).enabled !== false) throw new Error('Usage sharing withdrawal was not saved');
+  await declineReviewUsage(page);
   await page.getByRole("button", { name: "Check website health", exact: true }).click();
   }
   await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();

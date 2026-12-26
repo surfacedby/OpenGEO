@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const declineReviewUsage = require('./review-consent.cjs');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 let server;
@@ -21,6 +22,7 @@ let server;
     assert.equal(projects.length, 1); assert.equal(projects[0].id, previous.projectId);
     assert.equal((await api('/projects/' + previous.projectId + '/workspace')).jobs[0].status, 'completed');
     assert.equal((await api('/onboarding')).completed, true);
+    assert.equal((await api('/settings/usage-sharing')).enabled, false);
     fs.writeFileSync('/tmp/restart.json', JSON.stringify({ persisted: true }));
     return;
   }
@@ -36,8 +38,10 @@ let server;
     await page.getByRole('textbox', { name: 'Brand name', exact: true }).fill('Example Domain');
     await page.getByRole('button', { name: 'Save website', exact: true }).click();
     await page.getByRole('button', { name: 'Review website health', exact: true }).click();
+    await declineReviewUsage(page);
     await page.getByRole('button', { name: 'Check website health', exact: true }).click();
     await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+    assert.equal((await api('/settings/usage-sharing')).enabled, false);
     const projects = await api('/projects'); assert.equal(projects.length, 1);
     let jobs;
     for (let attempt = 0; attempt < 60; attempt++) {
@@ -58,7 +62,7 @@ let server;
       req.on('error', reject); req.end();
     });
     assert.equal(rebound, 403);
-    fs.writeFileSync('/tmp/outcome.json', JSON.stringify({ startup: true, browserSetup: true, localAudit: true, sqlite: true, backup: true, hostProtection: true, projectId: projects[0].id }));
+    fs.writeFileSync('/tmp/outcome.json', JSON.stringify({ startup: true, browserSetup: true, usageSharingDisabled: true, localAudit: true, sqlite: true, backup: true, hostProtection: true, projectId: projects[0].id }));
   } finally { await browser.close(); }
 })().catch(error => {
   fs.writeFileSync('/tmp/failure.json', JSON.stringify({ error: error.message }));

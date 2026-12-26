@@ -10,6 +10,27 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+class ApplicationFiles(unittest.TestCase):
+    def test_packaged_resources_must_be_present_unchanged_and_listed(self):
+        paths = {'LICENSE', 'THIRD_PARTY_NOTICES.md', 'assets/Inter-OFL.txt',
+                 'assets/identity.json', 'assets/app-icon.ico', 'assets/app-icon.png'}
+        paths.update(path.as_posix() for path in Path('desktop').glob('*.cjs'))
+        files = {path: dict(kind='file', sha256=review.digest(path)) for path in paths}
+        review.verify_application_files(files)
+        for path in paths:
+            with self.subTest(path=path):
+                incomplete = files.copy()
+                del incomplete[path]
+                with self.assertRaisesRegex(AssertionError, 'Missing packaged file'):
+                    review.verify_application_files(incomplete)
+                with self.assertRaisesRegex(AssertionError, 'Packaged application source differs'):
+                    review.verify_application_files({**files, path: dict(kind='file', sha256='0' * 64)})
+        with self.assertRaisesRegex(AssertionError, 'Unlisted artwork'):
+            review.verify_application_files({**files, 'assets/workspace-preview.webp':
+                                              dict(kind='file', sha256=review.digest('assets/workspace-preview.webp'))})
+        with self.assertRaisesRegex(AssertionError, 'Unexpected application entry'):
+            review.verify_application_files({**files, 'assets/app-icon.ico': dict(kind='symlink')})
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'scripts'))
 spec = importlib.util.spec_from_file_location('release_review', Path(__file__).resolve().parent.parent / 'scripts/release-review.py')
 review = importlib.util.module_from_spec(spec)

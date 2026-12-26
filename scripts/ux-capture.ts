@@ -10,6 +10,7 @@ const runtime = await start({ directory, port: 0, protector: { encrypt: (text) =
 const browser = await chromium.launch({ ...(process.env.OPENGEO_TEST_BROWSER ? { executablePath: process.env.OPENGEO_TEST_BROWSER } : { channel: 'chrome' }), headless: true });
 try {
   runtime.scheduler.stop(); await runtime.runner.stop();
+  runtime.usage.setEnabled(false);
   const page = await browser.newPage({ viewport: { width: 1320, height: 860 }, deviceScaleFactor: 2 });
   await page.goto("http://127.0.0.1:" + (runtime.app.server.address() as any).port);
   await page.getByRole("heading", { name: "Add your website", exact: true }).waitFor();

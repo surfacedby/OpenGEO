@@ -15,6 +15,7 @@ const runtime = await start({ directory, port: 0, protector: { encrypt: (text) =
 const browser = await chromium.launch({ ...(process.env.OPENGEO_TEST_BROWSER ? { executablePath: process.env.OPENGEO_TEST_BROWSER } : { channel: 'chrome' }), headless: true });
 try {
   await runtime.runner.stop(); runtime.scheduler.stop();
+  runtime.usage.setEnabled(false);
   const page = await browser.newPage({ viewport: { width: 1360, height: 960 } });
   const failures: string[] = []; page.on("pageerror", (error) => failures.push(error.message));
   await page.goto("http://127.0.0.1:" + (runtime.app.server.address() as any).port);
