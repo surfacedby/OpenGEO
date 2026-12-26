@@ -1,69 +1,73 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, FileText, Globe, Link, Search } from 'lucide-react';
+import { ArrowRight, Link, Search } from 'lucide-react';
 import type { Job } from '../server/contracts';
 import type { PublicObservation as Observation } from '../server/public-results';
 import type { Presentation, SourceRow } from '../server/presentation';
 import { sourceCoverage } from '../server/presentation';
 import { SourceRows, isOwnHost } from './DataPresentation';
 import { Dialog } from './ui/Dialog';
-import { EmptyState, MetricCard, Section, Tabs, Toolbar } from './ui/Primitives';
+import { EmptyState, Section, Tabs, Toolbar } from './ui/Primitives';
 import { Select } from './Select';
 import { WebsiteIdentity } from './WebsiteIdentity';
 import { checkWebsiteClassifications, classifiedWebsite, websiteCategoryLabels } from './website-category';
+import { PlatformCard, SourceInsights } from './SourceInsights';
+import { platformSources } from './source-platforms';
 import './sources.css';
+import './insight-tabs.css';
 
 type Evidence = (ids: string[], label: string) => void;
 
 /** Citation counts describe saved answers, never estimated traffic, rankings or source quality. */
-export function SourceWorkspace({ presentation, observations, projectId, ownDomain, competitors, evidence, startCheck, jobs, measurementId }: {
-  presentation: Presentation; observations: Observation[]; projectId: string; ownDomain: string; competitors: string[]; evidence: Evidence; startCheck: () => void; jobs: Job[]; measurementId?: string;
+export function SourceWorkspace({ presentation, observations, projectId, ownDomain, competitors, evidence, openVisibility, active, jobs, measurementId }: {
+  presentation: Presentation; observations: Observation[]; projectId: string; ownDomain: string; competitors: string[]; evidence: Evidence; openVisibility: () => void; active: boolean; jobs: Job[]; measurementId?: string;
 }) {
-  const [tab, setTab] = useState<'domains' | 'own' | 'pages'>('domains');
+  const [tab, setTab] = useState<'domains' | 'platforms' | 'own' | 'pages'>('domains');
   const [query, setQuery] = useState(''), [relationship, setRelationship] = useState('all');
   const [answerScope, setAnswerScope] = useState('all');
   const [category, setCategory] = useState('all');
   const classifications = useMemo(() => checkWebsiteClassifications(jobs, measurementId), [jobs, measurementId]);
   const categoryFor = (row: SourceRow) => classifiedWebsite(classifications, row.url)?.category;
-  const [selected, setSelected] = useState<SourceRow | null>(null);
+  const [selectedKey, setSelected] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<'pages' | 'prompts'>('pages');
-  const collected = observations.length;
+  const collected = new Set(observations.map(answer => answer.id)).size;
   const ownPages = presentation.pages.filter(row => isOwnHost(new URL(row.url).hostname, ownDomain));
   const ownAnswers = new Set(ownPages.flatMap(row => row.observationIds));
-  const scopedAnswers = observations.filter(answer => answerScope === 'all' || ownAnswers.has(answer.id) === (answerScope === 'with'));
+  const scopedAnswers = [...new Map(observations.map(answer => [answer.id, answer])).values()].filter(answer => answerScope === 'all' || ownAnswers.has(answer.id) === (answerScope === 'with'));
   const coverage = useMemo(() => answerScope === 'all' ? presentation : sourceCoverage(scopedAnswers), [answerScope, presentation, observations, ownDomain]);
   const relation = (row: SourceRow) => isOwnHost(new URL(row.url).hostname, ownDomain) ? 'own' : competitors.some(domain => isOwnHost(new URL(row.url).hostname, domain)) ? 'competitor' : 'other';
-  const available = tab === 'own' ? ownPages : coverage[tab];
+  const available = tab === 'own' ? ownPages : tab === 'pages' ? coverage.pages : coverage.domains;
   const shown = available.filter(row => (category === 'all' || (categoryFor(row) ?? 'unknown') === category) && (relationship === 'all' || tab === 'own' || relation(row) === relationship) && (row.label + ' ' + row.url).toLowerCase().includes(query.trim().toLowerCase()));
   const filtered = !!query || relationship !== 'all' || answerScope !== 'all' || category !== 'all';
+  const selected = shown.find(row => row.key === selectedKey);
+  const platformGroups = tab === 'platforms' || tab === 'domains' ? platformSources(scopedAnswers, shown) : [];
+  const open = (row: SourceRow) => { setSelected(row.key); setDetailTab(tab === 'domains' ? 'pages' : 'prompts'); };
   const selectedClassification = selected ? classifiedWebsite(classifications, selected.url) : undefined;
   const selectedAnswers = selected ? scopedAnswers.filter(answer => selected.observationIds.includes(answer.id)) : [];
   const selectedPages = selected ? coverage.pages.filter(row => tab === 'domains' ? new URL(row.url).hostname.replace(/^www\./, '') === new URL(selected.url).hostname.replace(/^www\./, '') : row.key === selected.key) : [];
   const prompts = [...new Set(selectedAnswers.map(answer => answer.prompt))];
   const openEvidence: Evidence = (ids, label) => { setSelected(null); evidence(ids, label); };
   return <>
-    {collected > 0 && <div className="metrics three">
-      <MetricCard title="Cited websites" value={String(presentation.domains.length)} detail={`Across ${collected} collected ${collected === 1 ? 'answer' : 'answers'}`} />
-      <MetricCard title="Your cited pages" value={String(ownPages.length)} detail="Unique pages on your website" />
-      <MetricCard title="Answers citing you" value={String(ownAnswers.size)} detail={`Out of ${collected} collected ${collected === 1 ? 'answer' : 'answers'}`} tone="citation" />
-    </div>}
-    <Section className="source-workspace">
-      <Tabs label="Citation views" panelId="source-results" value={tab} onChange={value => { setTab(value); setRelationship('all'); setAnswerScope('all'); setCategory('all'); }} items={[
-        { value: 'domains', label: 'Sources', icon: Globe, count: presentation.domains.length },
-        { value: 'own', label: 'Your pages', icon: FileText, count: ownPages.length },
-        { value: 'pages', label: 'All cited pages', icon: Link, count: presentation.pages.length },
-      ]} />
-      <div id="source-results" role="tabpanel">
+    <Tabs label="Citation views" panelId="source-results" value={tab} onChange={value => { setTab(value); setSelected(null); setQuery(''); setRelationship('all'); setAnswerScope('all'); setCategory('all'); }} items={[
+      { value: 'domains', label: 'Websites', count: presentation.domains.length },
+      { value: 'platforms', label: 'By AI platform' },
+      { value: 'own', label: 'Your pages', count: ownPages.length },
+      { value: 'pages', label: 'All cited pages', count: presentation.pages.length },
+    ]} />
+    <div id="source-results" className="source-results" role="tabpanel">
+      {tab === 'domains' && shown.length > 0 && <SourceInsights firstIsOwn={relation(shown[0]) === 'own'} groups={platformGroups} sites={shown} projectId={projectId} evidence={evidence} ownAnswers={ownAnswers} open={open} />}
+      {tab === 'platforms' && !platformGroups.length ? <EmptyState icon={Link} title="See what each AI platform cites" action={<button className="primary" onClick={openVisibility}>{active ? "View current check" : "Open visibility"}<ArrowRight size={15} /></button>}>{active ? 'Citations appear as answers arrive.' : collected ? 'No cited websites match this view.' : 'Run a check to compare websites across platforms.'}</EmptyState> : tab === 'platforms' ? <div className="platform-grid">{platformGroups.map((group, index) => <PlatformCard key={group.platform} group={group} index={index} projectId={projectId} evidence={evidence} />)}</div> :
+      <Section className="source-workspace" title={tab === 'domains' ? filtered ? 'Filtered sources by reach' : 'Sources by reach' : tab === 'own' ? 'Your cited pages' : 'All cited pages'} description={tab === 'own' && collected ? `${ownAnswers.size} of ${collected} answers cite your website.` : undefined}>
         <Toolbar actions={tab !== 'own' ? <Select label="Source relationship" compact searchable={false} value={relationship} onChange={setRelationship} options={[{ value: 'all', label: 'All sources' }, { value: 'own', label: 'Your website' }, { value: 'competitor', label: 'Tracked competitors' }, { value: 'other', label: 'Other sources' }]} /> : undefined}>
           <label className="search"><Search size={16} /><input aria-label="Search sources" placeholder="Find a website or page" value={query} onChange={event => setQuery(event.target.value)} /></label>
           {tab !== 'own' && <Select label="Citation context" compact searchable={false} value={answerScope} onChange={setAnswerScope} options={[{ value: 'all', label: 'All answers' }, { value: 'with', label: 'Citing your website' }, { value: 'without', label: 'Not citing your website' }]} />}
           {tab !== 'own' && <Select label="Source website type" compact searchable={false} value={category} onChange={setCategory} options={[{ value: 'all', label: 'All website types' }, ...Object.entries(websiteCategoryLabels).map(([value, label]) => ({ value, label })), { value: 'unknown', label: 'Not classified' }]} />}
         </Toolbar>
-        {shown.length ? <SourceRows rows={shown} collected={scopedAnswers.length} mode={tab === 'domains' ? 'domains' : 'pages'} evidence={openEvidence} projectId={projectId} ownDomain={ownDomain} open={row => { setSelected(row); setDetailTab(tab === 'domains' ? 'pages' : 'prompts'); }} /> : <EmptyState icon={Link} title={filtered ? 'No sources match this filter' : !collected ? 'See where AI finds its answers' : tab === 'own' ? 'Your pages were not linked in these answers' : 'These answers did not include source links'} action={!collected ? <button className="primary" onClick={startCheck}>Check AI visibility<ArrowRight size={15} /></button> : filtered ? <button className="secondary" onClick={() => { setQuery(''); setRelationship('all'); setAnswerScope('all'); setCategory('all'); }}>Clear filters</button> : undefined}>
+        {shown.length ? <SourceRows rows={shown} collected={scopedAnswers.length} mode={tab === 'domains' ? 'domains' : 'pages'} evidence={openEvidence} projectId={projectId} ownDomain={ownDomain} open={open} /> : <EmptyState icon={Link} title={filtered ? 'No sources match this filter' : !collected ? 'See where AI finds its answers' : tab === 'own' ? 'Your pages were not linked in these answers' : 'These answers did not include source links'} action={!collected ? <button className="primary" onClick={openVisibility}>{active ? "View current check" : "Open visibility"}<ArrowRight size={15} /></button> : filtered ? <button className="secondary" onClick={() => { setQuery(''); setRelationship('all'); setAnswerScope('all'); setCategory('all'); }}>Clear filters</button> : undefined}>
           {collected ? 'Citation links come from the saved answers. Missing links do not prove that a source was never used.' : 'Run a visibility check to discover the websites and pages cited for your customer questions.'}
         </EmptyState>}
         <p className="chart-note table-note">{scopedAnswers.length} of {collected} collected answers in this view. Answer coverage counts each answer once per source. One answer can cite several sources.</p>
-      </div>
-    </Section>
+      </Section>}
+    </div>
     {selected && <Dialog title={selected.label} variant="drawer" close={() => setSelected(null)}>
       <div className="source-reader">
         <WebsiteIdentity projectId={projectId} domain={new URL(selected.url).hostname} url={selected.url} linkLabel={'Open ' + (tab === 'domains' ? 'website' : 'page')} />

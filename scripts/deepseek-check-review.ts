@@ -65,9 +65,12 @@ try {
   for (const width of [1360, 760, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 780 : 900 });
     await navigate(page, "Overview");
-    const scope = page.getByLabel("Current measurement scope").first();
-    await scope.waitFor();
-    assert.equal(await scope.getByText("DeepSeek", { exact: true }).count(), 1, "the scope bar names DeepSeek once");
+    await page.getByRole("region", { name: "Your visibility at a glance" }).waitFor();
+    assert.equal(await page.locator(".page-heading-copy p").innerText(), "82 questions on DeepSeek.");
+    assert.equal(await page.locator(".overview-grid").getByRole("columnheader", { name: "DeepSeek", exact: true }).count(), 1);
+    const citations = page.locator(".check-trend").getByRole("button").filter({ hasText: "Website cited" });
+    assert.equal(await citations.locator("strong").evaluate(element => element.firstChild?.textContent), "15%");
+    assert.equal(await citations.getByText("12 of 82 answers", { exact: true }).count(), 1);
     await check(page, "overview-deepseek", width);
   }
 
@@ -75,6 +78,9 @@ try {
   for (const width of [1360, 760, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 780 : 900 });
     await navigate(page, "Visibility");
+    const scope = page.getByLabel("Current measurement scope").first();
+    await scope.waitFor();
+    assert.equal(await scope.getByText("DeepSeek", { exact: true }).count(), 1, "the scope bar names DeepSeek once");
     await page.getByRole("button", { name: "Check visibility", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Measure AI visibility" });
     await dialog.getByText("Suggested for 82 questions.", { exact: false }).waitFor();
@@ -93,7 +99,7 @@ try {
 
   // The schedule form offers DeepSeek for a recheck.
   await page.setViewportSize({ width: 1360, height: 900 });
-  await navigate(page, "Settings");
+  await navigate(page, "App settings");
   await page.getByRole("tab", { name: "Schedules", exact: true }).click();
   await page.getByRole("button", { name: "Add schedule", exact: true }).click();
   await page.getByRole("button", { name: "Scheduled workflow", exact: true }).click();

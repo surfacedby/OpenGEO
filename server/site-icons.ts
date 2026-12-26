@@ -1,6 +1,6 @@
 import { fetch as safeFetch } from "undici";
 import { publicAgent, publicUrl } from "./network.js";
-import { load } from "cheerio";
+import { attr, elements, parseHtml } from "./markup.js";
 
 export type SiteIcon = { bytes: Buffer; contentType: string };
 type FetchIcon = (
@@ -157,13 +157,13 @@ export class SiteIcons {
     if (icon) return icon;
     const home = await this.read(new URL('/', initial), signal, true);
     if (!home || home.status !== 200) return null;
-    const $ = load(home.bytes.toString('utf8'));
+    const document = parseHtml(home.bytes.toString('utf8'));
     const candidates = new Set<string>();
-    for (const element of $('link[rel]').toArray()) {
-      const rel = $(element).attr('rel')?.toLowerCase().split(/\s+/) ?? [];
+    for (const element of elements(document, 'link[rel]')) {
+      const rel = attr(element, 'rel')?.toLowerCase().split(/\s+/) ?? [];
       if (!rel.includes('icon') && !rel.includes('apple-touch-icon')) continue;
       try {
-        const candidate = publicUrl(new URL($(element).attr('href') ?? '', home.url).href);
+        const candidate = publicUrl(new URL(attr(element, 'href') ?? '', home.url).href);
         if (candidate.hostname.replace(/^www\./, '') !== initial.hostname.replace(/^www\./, '') || candidate.href === initial.href) continue;
         candidates.add(candidate.href);
       } catch { /* Invalid page links cannot authorize icon requests. */ }

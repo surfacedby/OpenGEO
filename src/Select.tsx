@@ -5,9 +5,9 @@ import { Check, ChevronDown, Search } from "lucide-react";
 export type SelectOption = { value: string; label: string; detail?: string; icon?: ReactNode };
 
 /** Keep menus inside a modal's top layer while escaping ordinary scrolling cards. */
-export function Select({ options, value, defaultValue, onChange, label, name, placeholder = "Choose an option", disabled = false, searchable = true, compact = false, "aria-invalid": invalid, "aria-describedby": description }: {
+export function Select({ options, value, defaultValue, onChange, label, name, placeholder = "Choose an option", disabled = false, searchable = true, compact = false, showDetail = false, "aria-invalid": invalid, "aria-describedby": description }: {
   options: SelectOption[]; value?: string; defaultValue?: string; onChange?: (value: string) => void;
-  label: string; name?: string; placeholder?: string; disabled?: boolean; searchable?: boolean; compact?: boolean;
+  label: string; name?: string; placeholder?: string; disabled?: boolean; searchable?: boolean; compact?: boolean; showDetail?: boolean;
   "aria-invalid"?: true; "aria-describedby"?: string;
 }) {
   const [local, setLocal] = useState(defaultValue ?? options[0]?.value ?? ""),
@@ -42,7 +42,7 @@ export function Select({ options, value, defaultValue, onChange, label, name, pl
       aria-invalid={invalid} aria-describedby={description} disabled={disabled} onClick={(event) => { event.stopPropagation(); setQuery(""); setOpen(!open); }} onKeyDown={(event) => {
         if (["ArrowDown", "ArrowUp"].includes(event.key)) { event.preventDefault(); setOpen(true); }
       }}>
-      {selected?.icon}<span>{selected?.label ?? placeholder}</span><ChevronDown size={15} />
+      {selected?.icon}<span>{selected?.label ?? placeholder}{showDetail && selected?.detail && <small>{selected.detail}</small>}</span><ChevronDown size={15} />
     </button>
     {open && createPortal(<div ref={popup} className="choice-popup" style={position} onKeyDown={(event) => {
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }

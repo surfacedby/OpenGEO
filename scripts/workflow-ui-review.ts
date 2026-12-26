@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { start } from "../server/main.js";
-import { projectInput } from "../server/contracts.js";
+import { jobInput, projectInput } from "../server/contracts.js";
 
 const directory = mkdtempSync(join(tmpdir(), "opengeo-workflow-ui-"));
 const runtime = await start({ directory, port: 0, protector: { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() } });
@@ -67,6 +67,7 @@ try {
   assert.equal(await dialog.getByRole("button", { name: "Close dialog", exact: true }).isDisabled(), true);
   await page.keyboard.press("Escape");
   assert.equal(await dialog.count(), 1);
+  assert.ok(release);
   release();
   await dialog.getByText("The workspace did not confirm this run. If it started, it appears as in progress on this page; otherwise retry with the same inputs.", { exact: true }).waitFor();
   assert.equal(await dialog.getByRole("button", { name: "Start visibility check", exact: true }).isEnabled(), true);
@@ -104,13 +105,15 @@ try {
   await page.getByRole("heading", { name: "Content", exact: true }).waitFor();
   await page.getByRole("button", { name: "Open navigation", exact: true }).click();
   assert.equal(await content.getAttribute("aria-current"), "page");
-  assert.equal(await page.getByRole("button", { name: "Actions", exact: true }).count(), 0);
+  const actions = page.getByRole("dialog", { name: "Navigate workspace" }).getByRole("button", { name: "Actions", exact: true });
+  assert.equal(await actions.count(), 1, "The Actions destination appears once in navigation");
+  assert.equal(await actions.getAttribute("aria-current"), null);
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   const originals: string[] = [];
   for (const index of [0, 1, 2]) {
     const id = randomUUID(), derivedFrom = index === 2 ? originals[0] : undefined;
-    const job = runtime.store.enqueue({ projectId: project.id, kind: derivedFrom ? 'revise' : 'content', provider: 'chatgpt', model: 'synthetic-ui-model', maxCostUsd: 0,
-      ...(derivedFrom ? { contentId: derivedFrom, revisionInstructions: 'Clarify the opening.' } : { topic: 'Documentation examples' }) }, randomUUID());
+    const job = runtime.store.enqueue(jobInput.parse({ projectId: project.id, kind: derivedFrom ? 'revise' : 'content', provider: 'chatgpt', model: 'synthetic-ui-model', maxCostUsd: 0,
+      ...(derivedFrom ? { contentId: derivedFrom, revisionInstructions: 'Clarify the opening.' } : { topic: 'Documentation examples' }) }), randomUUID());
     runtime.store.put('content', project.id, job.id, { id, topic: 'Documentation examples', markdown: '# Test draft\n\nSaved version ' + index, brief: 'A documentation example.', locale: 'en-US',
       createdAt: '2026-01-0' + (index + 1) + 'T12:00:00Z', ...(derivedFrom ? { derivedFrom } : {}) });
     runtime.store.updateJob(job.id, { status: 'completed', result: { id } });
@@ -167,7 +170,7 @@ try {
   assert.equal(runtime.store.jobs().length, queued + 1);
   assert.equal(runtime.store.jobs().find(job => job.topicId)?.topicId, topic.id);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "Topic page at 390px");
-  await navigate(page, "Settings");
+  await navigate(page, "App settings");
   await page.getByRole("tab", { name: "Schedules", exact: true }).click();
   await page.getByRole("button", { name: "Add schedule", exact: true }).click();
   await page.getByRole("button", { name: "Scheduled workflow", exact: true }).click();
@@ -180,9 +183,15 @@ try {
   assert.equal(runtime.scheduler.list().length, 0);
   await page.getByRole("button", { name: /^Monthly budget:/ }).click();
   assert.equal(await page.getByLabel("Monthly maximum (USD)", { exact: true }).evaluate(element => element === document.activeElement), true);
+  await page.getByLabel("Monthly maximum (USD)", { exact: true }).fill("0.19");
+  await page.getByRole("button", { name: "Save schedule", exact: true }).click();
+  await page.getByRole("button", { name: "Monthly budget: The monthly maximum must cover at least one run.", exact: true }).waitFor();
+  assert.equal(runtime.scheduler.list().length, 0);
   await page.getByLabel("Monthly maximum (USD)", { exact: true }).fill("1");
   await page.getByRole("button", { name: "Save schedule", exact: true }).click();
   await page.getByText("Schedule saved.", { exact: true }).waitFor();
+  await page.getByText("Last successful run", { exact: true }).waitFor();
+  await page.locator(".schedule-timing").getByText("None yet", { exact: true }).waitFor();
   assert.equal(runtime.scheduler.list().length, 1);
   assert.equal(runtime.scheduler.list()[0].job.provider, "console");
   assert.equal(runtime.scheduler.list()[0].monthlyBudgetUsd, 1);

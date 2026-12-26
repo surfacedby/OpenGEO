@@ -42,7 +42,7 @@
 .step.done { background: var(--primary); border-color: var(--primary); color: #fff; }
 
 /* Activity */
-.jobs { margin: 0; padding: 0; list-style: none; }
+.jobs { margin: 0; padding: 0; list-style: none; container: activity / inline-size; }
 .jobs li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 11px 20px; border-bottom: 1px solid var(--divider); }
 .jobs li:last-child { border-bottom: 0; }
 .job-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-md); background: var(--surface-3); color: var(--muted); flex: none; }
@@ -52,13 +52,27 @@
 .job-body { flex: 1; min-width: min(180px, 100%); display: grid; gap: 1px; }
 .job-body strong { font-size: 13px; font-weight: 600; color: var(--ink); }
 .job-body small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.job.failed .job-body small, .job.paused .job-body small { white-space: normal; overflow-wrap: anywhere; }
+.job.failed .job-body small, .job.paused .job-body small, .job.cancelled .job-body small { white-space: normal; overflow-wrap: anywhere; }
 .job-meta { display: grid; justify-items: end; gap: 1px; font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .jobs li > .secondary { min-height: 32px; padding: 5px 11px; }
 .jobs li > .icon-button { min-width: 30px; min-height: 30px; }
-.jobs li .resume-review { flex: 0 0 100%; border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius-md); padding: 16px; margin: 4px 0 4px 42px; gap: 14px; }
+.jobs li .resume-review { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 100%; min-width: 0; border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius-md); padding: 16px; margin: 4px 0 4px 42px; gap: 12px; overflow-wrap: anywhere; }
 .resume-review h3 { font-size: 14px; }
-.resume-review p, .resume-review label { font-size: 13px; }
+.resume-review p, .resume-review label { font-size: 13px; line-height: 1.55; max-width: 70ch; }
+.resume-review h3 + p { margin-top: -6px; }
+.resume-review .approval-price { display: flex; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; font-size: 14px; font-variant-numeric: tabular-nums; }
+.resume-review .approval-price strong { color: var(--primary-text); font-weight: 600; }
+.resume-review .approval-price small { font-size: 12px; }
+:is(.resume-review, .ask-review) .checkbox-field { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 9px; }
+:is(.resume-review, .ask-review) .checkbox-field input[type=checkbox] { margin-top: 2px; }
+@container activity (max-width: 520px) {
+  .jobs li .resume-review { margin-left: 0; padding: 14px; }
+  .jobs li .job-body { min-width: min(150px, 65%); }
+  .jobs li > .secondary { min-height: 36px; }
+}
+@container activity (max-width: 340px) {
+  .resume-review .button-row > * { width: 100%; white-space: normal; }
+}
 
 /* Site summary on the overview */
 .audit-summary-body { display: grid; grid-template-columns: minmax(170px, .75fr) minmax(220px, 1fr) minmax(190px, .85fr); gap: 28px; padding: 20px; align-items: center; }
@@ -148,7 +162,6 @@
   .next-step-card > div, .insight-banner > div { flex-basis: calc(100% - 64px); }
   .next-step-card > button, .insight-banner > button { width: 100%; }
   .workflow-row, .jobs li { padding-left: 14px; padding-right: 14px; }
-  .jobs li .resume-review { margin-left: 0; }
   .audit-summary-body { grid-template-columns: 1fr; gap: 20px; padding: 16px; }
   .page-visual-body { grid-template-columns: 42px auto; justify-items: start; column-gap: 12px; padding: 14px; }
   .page-visual-icon { grid-row: span 2; margin: 0; }

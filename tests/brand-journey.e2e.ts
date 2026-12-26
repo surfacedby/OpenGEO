@@ -11,6 +11,7 @@ import { Vault } from '../server/vault.js';
 import { createApp } from '../server/app.js';
 import { jobInput, projectInput } from '../server/contracts.js';
 import { managedStep } from '../server/console-managed.js';
+import { exportProject } from '../server/export.js';
 
 test('brand journey separates prompts and results, saves edits and confirms deletion', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'opengeo-journey-'));
@@ -31,6 +32,8 @@ test('brand journey separates prompts and results, saves edits and confirms dele
     await expect(page.getByRole('tab', { name: /Tracked prompts/ })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('button', { name: 'Topics', exact: true })).toHaveCount(0);
     await expect(page.getByRole('tab', { name: /^Topics/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save prompts', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Import Google searches', exact: true })).toBeVisible();
     await page.getByRole('tab', { name: 'Suggested by AI', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Connect AI to discover prompts' })).toBeVisible();
     await page.getByRole('tab', { name: /Tracked prompts/ }).click();
@@ -45,28 +48,35 @@ test('brand journey separates prompts and results, saves edits and confirms dele
     if (process.env.OPENGEO_REVIEW_SCREENSHOTS) await page.locator('.shell').screenshot({ path: join(process.env.OPENGEO_REVIEW_SCREENSHOTS, 'prompts.png') });
     await page.getByRole('button', { name: 'Brand', exact: true }).click();
     await page.getByRole('textbox', { name: 'Brand name', exact: true }).fill('Example Brand');
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'App settings', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Discard unsaved changes?' })).toBeVisible();
     await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
     await expect(page.getByRole('textbox', { name: 'Brand name', exact: true })).toHaveValue('Example Brand');
+    store.updateProject(project.id, { ...store.project(project.id), competitors: ['other.example.com'] });
+    await page.getByRole('button', { name: 'Refresh workspace', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Reload saved details' })).toBeVisible();
     await page.getByRole('checkbox', { name: 'Require context for every name and alias' }).check();
     await page.getByRole('button', { name: 'Save brand details' }).click();
     await expect(page.getByText('Brand details saved.')).toBeVisible();
     assert.equal(store.project(project.id).brand, 'Example Brand');
+    assert.deepEqual(store.project(project.id).competitors, ['other.example.com']);
     assert.equal(store.project(project.id).strictBrandMatching, true);
     assert.deepEqual(store.project(project.id).prompts, ['What does Example Domain offer?']);
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'App settings', exact: true }).click();
     await expect(page.getByText('Applies to every brand on this device')).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Brand name', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Scans', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'AI visibility', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Website health', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Visibility', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Visibility', exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Connect for AI checks', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Pages', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Pages', exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Check website health', exact: true })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'No horizontal page overflow');
     await page.setViewportSize({ width: 1440, height: 1000 });
     if (process.env.OPENGEO_REVIEW_SCREENSHOTS) {
-      for (const name of ['Overview', 'Scans', 'Visibility', 'Responses', 'Sources', 'Opportunities', 'Content', 'Competitors', 'Reports', 'Brand', 'Settings']) {
-        await page.getByRole('button', { name, exact: true }).click();
+      for (const name of ['Overview', 'Pages', 'Visibility', 'Answers', 'Sources', 'Actions', 'Content', 'Competitors', 'Reports', 'Brand', 'App settings']) {
+        await page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
         await expect(page.getByRole('heading', { name, exact: true, level: 1 })).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
         await page.locator('.shell').screenshot({ path: join(process.env.OPENGEO_REVIEW_SCREENSHOTS, name.toLowerCase() + '.png') });
@@ -98,6 +108,147 @@ test('brand journey separates prompts and results, saves edits and confirms dele
   } finally { await browser.close(); await app.close(); store.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('adding a second website preserves the first one and restores unfinished questions without a provider', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'opengeo-another-website-'));
+  const store = new Store(directory);
+  const source = new Store(join(directory, 'source'));
+  const project = source.createProject(projectInput.parse({ domain: 'example.com', brand: 'Existing', prompts: ['What is an example?'] }));
+  const body = exportProject(source, project.id);
+  source.close();
+  const vault = new Vault(directory, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
+  const { app } = await createApp(store, vault, undefined, resolve('dist'));
+  const browser = await chromium.launch({ executablePath: process.env.OPENGEO_TEST_BROWSER || undefined });
+  try {
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const address = app.server.address(); assert.ok(address && typeof address !== 'string');
+    const origin = 'http://127.0.0.1:' + address.port;
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url());
+      return url.origin === origin && !url.pathname.endsWith('/site-icon') ? route.continue() : route.abort();
+    });
+    await page.goto(origin);
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const website = page.getByRole('textbox', { name: 'Website', exact: true });
+    const overview = page.getByRole('heading', { name: 'Overview', exact: true });
+    await button('Restore saved work').click();
+    await page.getByLabel('Import backup or project').setInputFiles({
+      name: 'project.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(body)),
+    });
+    await expect(page.getByRole('heading', { name: 'Review the import' })).toBeVisible();
+    assert.equal(store.projects().length, 0);
+    await button('Import reviewed work').click();
+    await expect(overview).toBeVisible();
+    const [first] = store.projects();
+    assert.deepEqual(first.prompts, project.prompts);
+    assert.equal(first.domain, project.domain);
+    assert.equal(store.setting('usageConsent', null), null);
+    assert.equal(store.jobs().length, 0);
+    await button('Add website').click();
+    await website.fill('https://www.example.com/pricing');
+    await button('Open existing website').click();
+    await expect(overview).toBeVisible();
+    assert.deepEqual(store.projects(), [first]);
+    await button('Add website').click();
+    await button('Cancel website setup').click();
+    await expect(overview).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 700 });
+    await button('Add website on mobile').click();
+    await expect(website).toBeFocused();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await button('App settings').click();
+    const settingsDrawer = page.getByRole('dialog', { name: 'App settings' });
+    const consoleCard = settingsDrawer.locator('.provider-card.console');
+    await consoleCard.getByRole('button', { name: 'Connect', exact: true }).click();
+    await consoleCard.getByRole('button', { name: 'I have a key' }).click();
+    const key = consoleCard.getByLabel('API key', { exact: true });
+    await key.fill('synthetic-unsaved');
+    await button('Back to key options').click();
+    await button('Keep editing').click();
+    await expect(key).toHaveValue('synthetic-unsaved');
+    await button('Back to key options').click();
+    await button('Discard changes').click();
+    await consoleCard.getByRole('button', { name: 'I have a key' }).click();
+    await expect(key).toHaveValue('');
+    await key.fill('synthetic-draft');
+    await page.keyboard.press('Escape');
+    await button('Keep editing').click();
+    await expect(key).toHaveValue('synthetic-draft');
+    await page.keyboard.press('Escape');
+    await button('Discard changes').click();
+    await expect(settingsDrawer).toHaveCount(0);
+    assert.equal(vault.status().console, false);
+    if (process.env.OPENGEO_REVIEW_SCREENSHOTS) await page.screenshot({ path: join(process.env.OPENGEO_REVIEW_SCREENSHOTS, 'add-site.png') });
+    await website.fill('example.org');
+    await button('Save website').click();
+    await expect(button('Connect ChatGPT')).toBeVisible();
+    await expect(button('Review check')).toHaveCount(0);
+    await button('Add a question').click();
+    const question = page.getByRole('textbox', { name: 'Question 1', exact: true });
+    const text = 'Where can I find example domains?';
+    await question.fill(text);
+    await expect.poll(() => store.setting<{ questionRows?: { text: string }[] } | null>('setupDraft', null)?.questionRows?.[0]?.text).toBe(text);
+    await page.reload();
+    await expect(question).toHaveText(text);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    if (process.env.OPENGEO_REVIEW_SCREENSHOTS) await page.screenshot({ path: join(process.env.OPENGEO_REVIEW_SCREENSHOTS, 'questions.png'), fullPage: true });
+    await button('Finish later').click();
+    await expect(overview).toBeVisible();
+    assert.equal(store.setting('setupDraft', null), null);
+    assert.equal(store.projects().length, 2);
+    assert.deepEqual(store.project(first.id), first);
+    assert.deepEqual(store.projects().find(project => project.domain === 'example.org')?.prompts, [text]);
+    assert.equal(store.jobs().length, 0);
+    const current = store.projects().find(project => project.domain === 'example.org')!;
+    const audit = store.enqueue(jobInput.parse({ kind: 'audit', projectId: current.id }), 'saved-audit');
+    store.updateJob(audit.id, { status: 'completed' });
+    function discovered(question: string) {
+      const run = store.enqueue(jobInput.parse({
+        kind: 'discover', projectId: current.id, provider: 'chatgpt', auditJobId: audit.id,
+      }), randomUUID());
+      store.updateJob(run.id, { status: 'completed', result: { questions: [{ text: question, sources: [] }] } });
+    }
+    const older = 'Can I use example domains in my documentation?';
+    const newer = 'Who maintains example domains?';
+    discovered(older);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await button('Prompts').click();
+    await page.getByRole('tab', { name: 'Suggested by AI' }).click();
+    await page.getByRole('checkbox', { name: older }).check();
+    discovered(newer);
+    await button('Refresh workspace').click();
+    await expect(button('Suggestion history')).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: older })).toBeChecked();
+    await button('Suggestion history').click();
+    await page.getByRole('option').first().click();
+    await expect(page.getByRole('checkbox', { name: newer })).not.toBeChecked();
+    await button('Suggestion history').click();
+    await page.getByRole('option').nth(1).click();
+    await expect(page.getByRole('checkbox', { name: older })).toBeChecked();
+    await button('Track selected prompts').click();
+    await expect.poll(() => store.project(current.id).prompts).toEqual([text, older]);
+    await button('App settings').click();
+    await page.getByRole('tab', { name: 'Schedules' }).click();
+    await button('Add schedule').click();
+    await expect(button('Scheduled website')).toHaveText('example.org');
+    await button('Schedule frequency').click();
+    await page.getByRole('option', { name: 'Daily' }).click();
+    await page.getByRole('tab', { name: 'About' }).click();
+    await button('Keep editing').click();
+    await expect(button('Schedule frequency')).toHaveText('Daily');
+    await button('Website').click();
+    await page.getByRole('option', { name: /Existing/ }).click();
+    await button('Keep editing').click();
+    await expect(button('Scheduled website')).toHaveText('example.org');
+    await button('Website').click();
+    await page.getByRole('option', { name: /Existing/ }).click();
+    await button('Discard changes').click();
+    await expect(overview).toBeVisible();
+    await expect(button('Website')).toContainText('example.com');
+    assert.deepEqual(store.setting('schedules', []), []);
+  } finally { await browser.close(); await app.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
 test('an interrupted Ask offers review before resuming a saved provider request', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'opengeo-ask-review-'));
   const store = new Store(dir);
@@ -105,6 +256,8 @@ test('an interrupted Ask offers review before resuming a saved provider request'
   store.set('usageConsent', { enabled: false });
   store.set('onboarding', { completed: true });
   const project = store.createProject(projectInput.parse({ domain: 'example.com', brand: 'Example' }));
+  vault.set('console', { key: 'synthetic-console-credential' });
+  const { app } = await createApp(store, vault, undefined, resolve('dist'));
   const askId = randomUUID(), question = 'Which tools export team reports?';
   const { jobs: [jobId] } = store.enqueueAsk(askId, project.id, 'fixture-input', [jobInput.parse({
     projectId: project.id, kind: 'ask', askId, question, provider: 'console', platform: 'gemini', maxCostUsd: .2,
@@ -112,7 +265,6 @@ test('an interrupted Ask offers review before resuming a saved provider request'
   const step = managedStep(store.job(jobId), 'submit');
   store.setStep(jobId, step, 'started');
   store.updateJob(jobId, { status: 'paused', error: 'connection_interrupted', progress: 'The connection was interrupted.' });
-  const { app } = await createApp(store, vault, undefined, resolve('dist'));
   const browser = await chromium.launch({ executablePath: process.env.OPENGEO_TEST_BROWSER || undefined });
   try {
     await app.listen({ host: '127.0.0.1', port: 0 });

@@ -17,11 +17,50 @@ function fixture() {
   return { store, project, close() { store.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
 
+test('scheduled history keeps the last success across months and records only real skips and combined runs', () => {
+  const f = fixture();
+  try {
+    const scheduler = new Scheduler(f.store);
+    const input = { job: { projectId: f.project.id, kind: 'recheck', provider: 'chatgpt' }, frequency: 'daily', hour: 9, timezone: 'America/New_York', monthlyBudgetUsd: 0 };
+    const first = scheduler.add(input, 'schedule-history');
+    const second = scheduler.add({ ...input, enabled: false });
+    const start = '2026-02-28T14:00:00.000Z';
+    f.store.set('schedules', [first, second].map(s => ({ ...s, nextAt: start })));
+    scheduler.tick(new Date('2026-02-28T14:00:25Z'));
+    assert.equal(scheduler.listWithHistory()[0].lastMissed, undefined);
+    const completed = f.store.updateJob(f.store.jobs()[0].id, { status: 'completed' });
+    const caughtUpAt = '2026-03-08T13:10:00.000Z';
+    scheduler.tick(new Date(caughtUpAt));
+    scheduler.tick(new Date(caughtUpAt));
+    assert.equal(f.store.jobs().length, 2);
+    const [latest, disabled] = new Scheduler(f.store).listWithHistory();
+    assert.equal(latest.latestStatus, 'queued');
+    assert.equal(latest.lastSuccessfulAt, completed.updatedAt);
+    assert.deepEqual(latest.lastMissed, { dueAt: '2026-03-01T14:00:00.000Z', caughtUpAt });
+    assert.equal(latest.nextAt, '2026-03-09T13:00:00.000Z');
+    assert.equal(disabled.latestStatus, undefined);
+    assert.equal(disabled.lastSuccessfulAt, undefined);
+    assert.equal(disabled.lastMissed, undefined);
+    f.store.updateJob(f.store.jobs()[0].id, { status: 'failed' });
+    f.store.updateProject(f.project.id, { ...f.project, prompts: [] });
+    assert.equal(scheduler.add(input, 'schedule-history').id, first.id, 'a lost reply still restores the original receipt');
+    scheduler.tick(new Date(latest.nextAt));
+    const [skipped] = scheduler.listWithHistory();
+    assert.equal(f.store.jobs().length, 2);
+    assert.equal(skipped.latestStatus, 'failed');
+    assert.equal(skipped.lastSuccessfulAt, completed.updatedAt);
+    assert.match(skipped.lastError ?? '', /Save at least one question/);
+    assert.deepEqual(skipped.lastMissed, { dueAt: latest.nextAt, reason: skipped.lastError });
+    f.store.set('scheduleRuns', { [first.id + ':2026-03']: ['unknown-job'] });
+    assert.equal(scheduler.listWithHistory()[0].historyUnavailable, true);
+  } finally { f.close(); }
+});
+
 test('a manual check skips only its overlapping schedule at startup', () => {
   const f = fixture();
   const scheduler = new Scheduler(f.store);
   try {
-    const other = f.store.createProject(projectInput.parse({ domain: 'other.example', brand: 'Other' }));
+    const other = f.store.createProject(projectInput.parse({ domain: 'other.example', brand: 'Other', prompts: ['Which alternative is useful?'] }));
     const schedule = (projectId: string) => scheduler.add({ job: { projectId, kind: 'measure', provider: 'chatgpt' },
       frequency: 'daily', hour: 9, timezone: 'UTC', monthlyBudgetUsd: 0 });
     const independent = schedule(other.id), overlapping = schedule(f.project.id);

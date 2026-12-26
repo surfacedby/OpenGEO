@@ -1,0 +1,6 @@
+.site-icon[data-initial]::before {
+  content: attr(data-initial);
+  color: var(--cover-ink, var(--primary-text));
+  font-weight: 650;
+  line-height: 1;
+}

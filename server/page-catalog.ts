@@ -98,8 +98,11 @@ export class PageCatalog {
     if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 50 ||
       !Number.isInteger(input.offset) || input.offset < 0 || !Number.isInteger(input.groupOffset) || input.groupOffset < 0) throw new Error('Invalid page window');
     return this.db.transaction(() => {
+      // Keep large headings and structured data out of both temporary tables. Only the
+      // visible windows need the original summary, read under this same snapshot.
       const base = `WITH page_counts AS MATERIALIZED (
-        SELECT p.*, (SELECT COUNT(*) FROM artifacts f JOIN jobs j ON j.id=f.job_id
+        SELECT p.rowid AS page_row,p.id,p.source_order,p.available,p.excluded,p.page_type,p.folder,
+          instr(p.search_text,?)>0 AS search_match, (SELECT COUNT(*) FROM artifacts f JOIN jobs j ON j.id=f.job_id
         WHERE f.project_id=? AND f.kind='finding' AND json_extract(j.body,'$.kind')='audit'
           AND CAST(json_extract(f.body,'$.targetUrl') AS TEXT)=p.url
           AND json_extract(f.body,'$.kind')!='visibility' AND json_extract(f.body,'$.status')!='done'
@@ -113,23 +116,24 @@ export class PageCatalog {
       const groupColumn = { type: 'page_type', folder: 'folder', none: "'Pages'" }[input.grouping];
       if (!tab || !groupColumn) throw new Error('Invalid page filter');
       // One materialized snapshot supplies every count and window, rather than repeating the evidence join for each total.
+      const rowJson = `json_object('page',json((SELECT summary FROM page_catalog WHERE rowid=page_row)),'openChecks',open_checks)`;
       const result = this.db.prepare(base + `, filtered AS MATERIALIZED (
-        SELECT * FROM pages WHERE ${tab} AND instr(search_text,?)>0
+        SELECT * FROM pages WHERE ${tab} AND search_match
       ), narrowed AS (SELECT * FROM filtered ${input.group === undefined ? '' : `WHERE ${groupColumn}=?`})
       SELECT
         (SELECT json_object('allPages',COUNT(*),'attention',COALESCE(SUM(attention),0),
           'unavailable',COALESCE(SUM(1-available),0),'excluded',COALESCE(SUM(excluded IS NOT NULL),0)) FROM pages) AS counts,
         (SELECT json_group_array(json_object('name',name,'count',count,'rows',json((
-          SELECT json_group_array(json_object('page',json(summary),'openChecks',open_checks)) FROM (
-            SELECT summary,open_checks FROM filtered WHERE ${groupColumn}=g.name ORDER BY source_order DESC,id LIMIT 10
+          SELECT json_group_array(${rowJson}) FROM (
+            SELECT page_row,open_checks FROM filtered WHERE ${groupColumn}=g.name ORDER BY source_order DESC,id LIMIT 10
           ))))) FROM (
           SELECT ${groupColumn} AS name,COUNT(*) AS count FROM filtered GROUP BY ${groupColumn}
           ORDER BY MAX(source_order) DESC,name LIMIT 20 OFFSET ?) g) AS groups,
         (SELECT COUNT(*) FROM (SELECT ${groupColumn} FROM filtered GROUP BY ${groupColumn})) AS groupCount,
         (SELECT COUNT(*) FROM narrowed) AS total,
-        (SELECT json_group_array(json_object('page',json(summary),'openChecks',open_checks)) FROM (
-          SELECT summary,open_checks FROM narrowed ORDER BY source_order DESC,id LIMIT ? OFFSET ?)) AS rows
-      `).get(projectId, jobId, projectId, jobId, input.query.trim().toLowerCase(),
+        (SELECT json_group_array(${rowJson}) FROM (
+          SELECT page_row,open_checks FROM narrowed ORDER BY source_order DESC,id LIMIT ? OFFSET ?)) AS rows
+      `).get(input.query.trim().toLowerCase(), projectId, jobId, projectId, jobId,
         ...(input.group === undefined ? [] : [input.group]), input.groupOffset, input.limit, input.offset) as {
           counts: string; groups: string; groupCount: number; total: number; rows: string;
         };

@@ -11,7 +11,7 @@ import { jobInput, projectInput, type Observation } from '../server/contracts.js
 import { comparisonKey } from '../server/analysis.js';
 import { completedAnalysisBasis } from '../server/portable-results.js';
 import { deepseekAnswerEstimate, deepseekCheckBudget, deepseekModels } from '../server/deepseek.js';
-import { answerReply, fixture, headers, toolReply, type Script } from './deepseek-fixture.js';
+import { answerReply, fixture, headers, key, toolReply, type Script } from './deepseek-fixture.js';
 
 // DeepSeek in visibility checks (SOW opengeo-deepseek-engine, phase 8). Synthetic example.com data and the
 // fake DeepSeek from deepseek-fixture.ts; nothing leaves the process.
@@ -127,6 +127,7 @@ test('agents can start a DeepSeek check through the MCP, and only a check', asyn
     .filter((entry): entry is [string, string] => entry[1] !== undefined));
   try {
     await runtime.runner.stop(); runtime.scheduler.stop(); runtime.usage.setEnabled(false);
+    runtime.runner.providers.vault.set('deepseek', { provider: 'deepseek', key });
     const project = runtime.store.createProject(projectInput.parse({ domain: 'example.com', brand: 'Example', prompts }));
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [resolve('node_modules/tsx/dist/cli.mjs'), 'server/mcp.ts'], env, stderr: 'pipe' }));
     const tool = (await client.listTools()).tools.find(t => t.name === 'start_workflow')!;

@@ -1,9 +1,13 @@
 .connection-intro { margin-bottom: 18px; }
 .connection-intro h2 { font-size: 17px; letter-spacing: -0.01em; }
 .connection-intro p { font-size: 13px; color: var(--muted); margin-top: 2px; }
-.provider-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; align-items: start; }
+.provider-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
+.provider-grid:has(.provider-config) { align-items: start; }
 .provider-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; }
-.provider-card.chatgpt { border-color: var(--primary-200); box-shadow: var(--shadow), 0 0 0 3px var(--primary-50); }
+.provider-card:focus-within { border-color: var(--primary-200); }
+.drawer-body .provider-grid { grid-template-columns: minmax(0, 1fr); }
+.drawer-body .connection-pair-summary { flex-wrap: wrap; }
+.drawer-body .setup-connections { margin-bottom: 20px; }
 .provider-card-heading { display: flex; align-items: center; gap: var(--space-3); padding: var(--panel-space) var(--panel-space) 0; }
 .provider-card-heading > div:nth-child(2) { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .provider-card-heading h2 { font-size: 15px; letter-spacing: -0.01em; }
@@ -45,6 +49,10 @@
 .schedule-row > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .schedule-row > svg { margin-top: 2px; box-sizing: content-box; padding: 7px; border-radius: var(--radius-md); color: var(--primary-text); background: var(--primary-50); }
 .schedule-row strong { font-size: 13px; color: var(--ink); }
+.schedule-row > div { overflow-wrap: anywhere; }
+.schedule-timing { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 10px 16px; margin: 10px 0; }
+.schedule-timing dt { color: var(--muted); font-size: 12px; }
+.schedule-timing dd { color: var(--ink); font-size: 13px; font-weight: 500; margin: 2px 0 0; font-variant-numeric: tabular-nums; }
 .schedule-intro { padding: 12px 20px; border-bottom: 1px solid var(--divider); background: var(--surface-2); }
 .file-upload { position: relative; cursor: pointer; display: inline-flex; grid-template-columns: none; font-weight: 600; }
 .file-upload:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
@@ -63,4 +71,5 @@
   .provider-config { padding: 16px; }
   .connection-pair-summary { flex-wrap: wrap; }
   .schedule-row { padding: 12px 14px; }
+  .schedule-timing { gap: 8px; }
 }

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Store } from '../server/storage.js';
 import { Runner } from '../server/workflows.js';
 import { parsePage } from '../server/audit.js';
+import { draftPages } from '../server/research-pages.js';
 import { jobInput, projectInput, ProviderError } from '../server/contracts.js';
 import { exportProject } from '../server/export.js';
 import { importProject } from '../server/import.js';
@@ -122,8 +123,19 @@ test('AI revisions remain scoped, preserve the source draft, and checkpoint the 
     f.store.updateJob(audit.id, { status: 'completed' });
     const sourceJob = f.store.enqueue(jobInput.parse({ projectId: project.id, kind: 'content' }), 'revision-source-test');
     const sourceId = '00000000-0000-4000-8000-000000000001';
-    f.store.put('content', project.id, sourceJob.id, { id: sourceId, topic: 'Documentation', markdown: 'Original article', sourceEvidence: [{ id: page.id, url: page.url, title: page.title }] });
+    const managed = { id: '00000000-0000-4000-8000-000000000002', url: 'https://example.com/features',
+      title: 'Features', text: 'Features at publication.', fetchedAt: page.fetchedAt, jobId: sourceJob.id, provenance: 'managed_public_page' };
+    f.store.put('source', project.id, sourceJob.id, managed);
+    f.store.put('content', project.id, sourceJob.id, { id: sourceId, topic: 'Documentation', markdown: 'Original article',
+      sourceEvidence: [page, managed].map(({ id, url, title }) => ({ id, url, title })) });
     f.store.updateJob(sourceJob.id, { status: 'completed' });
+    const later = f.store.enqueue(jobInput.parse({ projectId: project.id, kind: 'audit' }), 'revision-later-audit');
+    const newer = parsePage(page.url, 200, '<p>Different content from the next audit.</p>');
+    f.store.put('page', project.id, later.id, newer);
+    f.store.put('source', project.id, later.id, { ...managed, id: '00000000-0000-4000-8000-000000000003', text: 'Other content' });
+    f.store.updateJob(later.id, { status: 'completed' });
+    assert.deepEqual(draftPages(f.store, project.id, later.id, [managed.id]), [newer, managed]);
+    assert.deepEqual(draftPages(f.store, other.id, undefined, [managed.id, page.id]), []);
     const input = jobInput.parse({ projectId: project.id, kind: 'revise', provider: 'chatgpt', contentId: sourceId, revisionInstructions: 'Make the explanation clearer.' });
     assert.throws(() => f.store.enqueue({ ...input, projectId: other.id }, 'wrong-revision-test'), /not found/);
     let calls = 0;
@@ -131,6 +143,7 @@ test('AI revisions remain scoped, preserve the source draft, and checkpoint the 
     const provider = {
       models: async () => [model],
       complete: async (_provider: string, _model: string, _instructions: string, input: string) => {
+        if (calls === 0) assert.deepEqual(JSON.parse(input).sources, [page, managed].map(({ id, url, title, text }) => ({ id, url, title, text })));
         if (calls === 2) draftInput = JSON.parse(input);
         const outputs = [JSON.stringify({ facts: [{ claim: 'Documentation examples.', evidenceIds: [page.id] }], unknowns: [] }), 'Brief', 'Clear article', JSON.stringify({ issues: [], requiresHumanReview: true }), 'Clear reviewed article', JSON.stringify({ issues: [], requiresHumanReview: true })];
         return { text: outputs[calls++], model: model.id, costUsd: 0, citations: [] };
@@ -144,6 +157,7 @@ test('AI revisions remain scoped, preserve the source draft, and checkpoint the 
     assert.equal(docs.length, 2);
     assert.equal(docs.find((d) => d.id === sourceId).markdown, 'Original article');
     assert.equal(docs[0].derivedFrom, sourceId);
+    assert.deepEqual(docs[0].sourceEvidence, [page, managed].map(({ id, url, title }) => ({ id, url, title })));
     assert.equal(docs[0].reviewCurrent, true);
     assert.equal(draftInput.previousDraft, 'Original article');
     assert.equal(draftInput.revisionInstructions, input.revisionInstructions);

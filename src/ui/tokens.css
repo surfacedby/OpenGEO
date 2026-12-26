@@ -1,28 +1,28 @@
 /* Shared foundation for the workspace, onboarding, settings and workflow dialogs. */
 :root {
   --font: Inter, ui-sans-serif, system-ui, sans-serif;
-  --canvas: #f6f7f9;
+  --canvas: #f7f8fb;
   --surface: #fff;
-  --surface-2: #f8fafc;
-  --surface-3: #f1f5f9;
-  --sidebar: #fbfbfc;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --divider: #edf1f5;
-  --ink: #0f172a;
-  --text: #334155;
-  --muted: #64748b;
-  --faint: #94a3b8;
-  --primary: #0d6cf2;
-  --primary-hover: #0b5ed7;
-  --primary-text: #0849a8;
-  --primary-50: #eff6ff;
-  --primary-100: #dbeafe;
-  --primary-200: #99c3ff;
-  --teal: #0f766e;
-  --teal-50: #f0fdfa;
-  --success: #067647;
-  --success-50: #ecfdf3;
+  --surface-2: #f8f8fc;
+  --surface-3: #f0f1f6;
+  --sidebar: #fcfcfe;
+  --border: #e6e6ee;
+  --border-strong: #ced0df;
+  --divider: #ebecf2;
+  --ink: #181928;
+  --text: #35354a;
+  --muted: #606276;
+  --faint: #717287;
+  --primary: #603bdf;
+  --primary-hover: #4d27c8;
+  --primary-text: #5431cc;
+  --primary-50: #f5f3ff;
+  --primary-100: #edeaff;
+  --primary-200: #c8bcff;
+  --teal: #08778a;
+  --teal-50: #e5f7f9;
+  --success: #087850;
+  --success-50: #e4f7ef;
   --success-200: #abefc6;
   --warning: #b54708;
   --warning-50: #fffaeb;
@@ -36,8 +36,8 @@
   --citation: var(--teal);
   --undetected: #d99522;
   --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius: 12px;
+  --radius-md: 9px;
+  --radius: 16px;
   --radius-pill: 999px;
   --space-1: 4px;
   --space-2: 8px;
@@ -46,23 +46,20 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
-  --panel-space: 24px;
-  --page-space: 32px;
-  --section-gap: 24px;
+  --panel-space: 22px;
+  --page-space: clamp(24px,2.6vw,44px);
+  --section-gap: 21px;
   --control-height: 38px;
   --text-caption: 12px;
-  --text-body: 13px;
+  --text-body: 14px;
   --text-heading: 17px;
-  --text-title: 26px;
-  --text-metric: 32px;
+  --text-title: 29px;
+  --text-metric: 33px;
   --shadow-xs: 0 1px 2px rgb(15 23 42 / .04);
-  --shadow: 0 1px 2px rgb(15 23 42 / .03), 0 12px 28px -20px rgb(15 23 42 / .18);
+  --shadow: 0 2px 4px #191a4004, 0 1px 1px #191a4003;
   --shadow-lg: 0 24px 64px -16px rgb(15 23 42 / .22), 0 6px 16px -8px rgb(15 23 42 / .12);
-  --focus: 0 0 0 3px rgb(13 108 242 / .18);
-  --hero-background: linear-gradient(115deg, #0a3fb8, #0d5fe6 60%, #1784f5);
-  --hero-text: #fff;
-  --hero-muted: #e0edff;
+  --focus: 0 0 0 3px #6845ed33;
   --soft: var(--surface-2);
 }
-@media (max-width: 1100px) { :root { --page-space: 24px; --panel-space: 20px; } }
-@media (max-width: 700px) { :root { --page-space: 16px; --panel-space: 16px; --section-gap: 16px; --text-title: 24px; --control-height: 42px; } }
+@media (max-width: 1100px) { :root { --page-space:22px; --panel-space:18px; } }
+@media (max-width: 700px) { :root { --page-space:15px; --panel-space:16px; --section-gap:16px; --text-title:25px; --control-height:42px; } }

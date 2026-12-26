@@ -1,1 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title"><title id="title">OpenGEO</title><path fill="#0d6cf2" fill-rule="evenodd" d="M9 34C9 19 21 7 36 7C47 7 55 16 55 27L62 33L55 39C52 51 42 57 28 57H6L17 45H6ZM40 21A3 3 0 1 0 46 21A3 3 0 1 0 40 21ZM18 33L25 41L20 47C29 47 36 42 39 33Z"/></svg>
+<svg role="img" aria-labelledby="title" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><title id="title">OpenGEO</title><g transform="scale(2)"><g transform="scale(.5)"><defs>
+<linearGradient id="a" x2=".84" y2=".7"><stop stop-color="#9e70ff"/><stop offset=".59" stop-color="#673af2"/><stop offset="1" stop-color="#4f20d0"/></linearGradient>
+<linearGradient id="b" x1=".86" y1=".82" x2=".18" y2=".22"><stop stop-color="#b678ff"/><stop offset="1" stop-color="#8438ed"/></linearGradient>
+<radialGradient id="c"><stop stop-color="#1b0b63"/><stop offset="1" stop-color="#4315b8"/></radialGradient>
+</defs><path fill="url(#c)" fill-rule="evenodd" d="M5 83A64 64 0 0 1 122 55L118 93 58 118Q15 110 5 83M31 65a33 33 0 1 0 66 0 33 33 0 1 0-66 0"/>
+<path fill="url(#a)" d="M5 83C-12 24 63-33 113 26C61 29 11 45 5 83Z"/>
+<path fill="url(#b)" d="M15 105C57 106 89 89 101 63L127 53C119 115 58 151 15 105Z"/></g></g></svg>

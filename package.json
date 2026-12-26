@@ -1,6 +1,6 @@
 {
   "name": "opengeo",
-  "version": "0.1.0-beta.13",
+  "version": "0.1.0-beta.14",
   "private": true,
   "type": "module",
   "description": "Open-source generative engine optimization (GEO) workspace: track AI visibility, mentions and citations, audit your site and create evidence-based content.",
@@ -11,7 +11,7 @@
   },
   "homepage": "https://github.com/surfacedby/OpenGEO",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "prepare": "node scripts/install-hooks.mjs",
@@ -37,12 +37,17 @@
     "@fontsource/inter": "^5.2.0",
     "@modelcontextprotocol/sdk": "^1.32.0",
     "better-sqlite3": "^12.4.1",
-    "cheerio": "^1.1.2",
+    "css-select": "^7.0.0",
     "cron-parser": "^5.4.0",
+    "domhandler": "^6.0.1",
+    "domutils": "^4.1.2",
     "electron-updater": "6.8.11",
     "fastify": "^5.12.6",
+    "htmlparser2": "^12.0.0",
     "jose": "^6.1.0",
     "lucide-react": "^0.468.0",
+    "parse5": "^8.1.1",
+    "parse5-htmlparser2-tree-adapter": "^8.0.2",
     "playwright": "^1.63.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -66,7 +71,7 @@
     "tsup": "^8.5.0",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0",
-    "vite": "^7.3.7"
+    "vite": "^7.3.8"
   },
   "build": {
     "appId": "org.opengeo.desktop",
@@ -86,10 +91,15 @@
     ],
     "files": [
       "desktop/**",
-      "assets/**",
+      "assets/identity.json",
+      "assets/app-icon.ico",
+      "assets/app-icon.png",
+      "assets/Inter-OFL.txt",
       "dist/**",
       "dist-server/**",
       "package.json",
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.md",
       "!node_modules/better-sqlite3/bin/**",
       "!node_modules/**/docs/**",
       "!node_modules/**/test/**",
@@ -130,6 +140,7 @@
     }
   },
   "overrides": {
+    "semver@~7.7.3": "7.8.6",
     "esbuild": "^0.28.1",
     "minimatch@>=7 <11.0.8": "11.0.10",
     "tar@^7": "8.1.0"

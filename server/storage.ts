@@ -1,22 +1,33 @@
 import Database from "better-sqlite3";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { ProviderError, contentTask } from "./contracts.js";
 import { topicNames } from "./topic-migration.js";
 import { PageCatalog } from './page-catalog.js';
 import { askScope } from './ask-scope.js';
+import { topicScope } from './topics.js';
 import { analysisBasisCheck, completedAnalysisBasis, completedMeasurement, analysisInProgress } from './portable-results.js';
 import type {
   Project,
   ProjectInput,
   Job,
   JobInput,
+  Provider,
   Observation,
   PageEvidence,
+  ManagedSourceEvidence,
   PageSummary,
   Finding,
 } from "./contracts.js";
+
+/** A retry refers to the original approval. A worker can resolve a model,
+ * attach a measurement or accept a later budget, so the mutable job cannot
+ * stand in for the request. Topic identity lives on the job across renames. */
+function requestFingerprint({ topicId: _topicId, ...input }: JobInput) {
+  const ordered = Object.fromEntries(Object.entries(input).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+  return createHash('sha256').update(JSON.stringify(ordered)).digest('hex');
+}
 
 /** A saved terminal receipt closes the Ask even when it arrived after an interruption. */
 function closeSettledConsoleAsk(job: Job): Job {
@@ -36,6 +47,7 @@ export class Store {
   private readonly instanceId = randomUUID();
   onJobCompleted?: (kind: Job["kind"], provider: Job["provider"]) => void;
   onImprovementCompleted?: () => void;
+  connectionId?: (provider: Provider) => string | undefined;
   constructor(readonly directory: string) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     this.db = new Database(resolve(directory, "opengeo.sqlite"));
@@ -45,7 +57,9 @@ export class Store {
     this.db.exec(`
  CREATE TABLE IF NOT EXISTS migrations(version INTEGER PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, body TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS archived_projects(project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE);
  CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),status TEXT NOT NULL,body TEXT NOT NULL,idempotency TEXT UNIQUE);
+ CREATE INDEX IF NOT EXISTS queued_jobs ON jobs(status) WHERE status='queued';
  CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),job_id TEXT NOT NULL REFERENCES jobs(id),kind TEXT NOT NULL,body TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS artifacts_project ON artifacts(project_id,kind);
  CREATE INDEX IF NOT EXISTS artifacts_project_job ON artifacts(project_id,kind,job_id);
@@ -108,9 +122,11 @@ export class Store {
   canContinueLocalRead(job: Job) {
     return (job.kind === 'audit' && job.background) || this.step(job.id, 'research-refresh')?.state === 'reading';
   }
-  projects(): Project[] {
+  projects(scope: "all" | "active" = "all"): Project[] {
     return this.db
-      .prepare("SELECT body FROM projects ORDER BY rowid DESC")
+      .prepare(scope === "active"
+        ? "SELECT body FROM projects WHERE id NOT IN (SELECT project_id FROM archived_projects) ORDER BY rowid DESC"
+        : "SELECT body FROM projects ORDER BY rowid DESC")
       .all()
       .map((r: any) => ({ topics: [], ...JSON.parse(r.body) }));
   }
@@ -121,7 +137,20 @@ export class Store {
       .get(id) as any;
     return r ? { topics: [], ...JSON.parse(r.body) } : undefined;
   }
+  /** Archive state belongs to the device. Backups still include the original project and all its work. */
+  archivedProjects(): Pick<Project, "id" | "domain" | "brand">[] {
+    return this.db.prepare(`SELECT p.id, json_extract(p.body, '$.domain') AS domain, json_extract(p.body, '$.brand') AS brand
+      FROM archived_projects a JOIN projects p ON p.id=a.project_id ORDER BY a.rowid DESC`).all() as Pick<Project, "id" | "domain" | "brand">[];
+  }
+  private requireActive(id: string) {
+    if (this.db.prepare("SELECT 1 FROM archived_projects WHERE project_id=?").get(id))
+      throw new ProviderError("archived", "This website is archived. Choose Add website and restore it to continue.");
+  }
   project(id: string): Project {
+    this.requireActive(id);
+    return this.savedProject(id);
+  }
+  savedProject(id: string): Project {
     const project = this.findProject(id);
     if (!project) throw new Error("Project not found");
     return project;
@@ -144,6 +173,31 @@ export class Store {
       .run(JSON.stringify(p), id);
     return p;
   }
+  private unfinished(jobs: Job[]) {
+    return jobs.some(job => ["queued", "running", "paused"].includes(job.status) ||
+      job.error === "cancel_remote" || this.unconfirmedConsoleScan(job.id));
+  }
+  /** Never hide a spending decision or silently reactivate a schedule on restore. */
+  archiveProject(id: string) {
+    return this.db.transaction(() => {
+      this.savedProject(id);
+      if (this.setting<{ projectId?: string } | null>("setupDraft", null)?.projectId === id)
+        throw new ProviderError("setup", "Finish setting up this website before archiving it.");
+      if (this.setting<{ job: { projectId: string } }[]>("schedules", []).some(row => row.job.projectId === id))
+        throw new ProviderError("scheduled", "Remove this website’s schedules in App settings before archiving it.");
+      if (this.unfinished(this.jobs(id)))
+        throw new ProviderError("in_progress", "Finish or stop this website’s outstanding checks in Activity before archiving it.");
+      this.db.prepare("INSERT OR IGNORE INTO archived_projects VALUES(?)").run(id);
+      return { archived: true };
+    })();
+  }
+  restoreProject(id: string) {
+    return this.db.transaction(() => {
+      const project = this.savedProject(id);
+      this.db.prepare("DELETE FROM archived_projects WHERE project_id=?").run(id);
+      return project;
+    })();
+  }
   /** Active work keeps provider receipts until the user has stopped and reconciled it. */
   deleteProject(id: string, confirmation: string) {
     return this.db.transaction(() => {
@@ -151,8 +205,7 @@ export class Store {
       if (confirmation !== project.domain)
         throw new ProviderError("confirmation", "Type the website address exactly to delete this brand.");
       const jobs = this.jobs(id);
-      if (jobs.some(job => ["queued", "running", "paused"].includes(job.status) || job.error === "cancel_remote"
-          || this.unconfirmedConsoleScan(job.id)))
+      if (this.unfinished(jobs))
         throw new ProviderError("in_progress", "Stop or resolve this brand's unfinished scans before deleting it.");
       const ids = new Set(jobs.map(job => job.id));
       const schedules = this.setting<{ id: string; job: { projectId: string } }[]>("schedules", []);
@@ -197,6 +250,14 @@ export class Store {
       .all(...(projectId ? [projectId] : []))
       .map((r: any) => JSON.parse(r.body));
   }
+  /** Idle ticks must not read historical documents. Ties preserve original order,
+   * while a crawl yielding until later rejoins behind already waiting work. */
+  readyJobs(now = Date.now()): Job[] {
+    const queued = this.db.prepare("SELECT body FROM jobs WHERE status='queued' ORDER BY rowid").all() as { body: string }[];
+    return queued.map((row): Job => JSON.parse(row.body))
+      .filter(job => !job.availableAt || Date.parse(job.availableAt) <= now)
+      .sort((a, b) => Date.parse(a.availableAt ?? a.createdAt) - Date.parse(b.availableAt ?? b.createdAt));
+  }
   job(id: string): Job {
     const r = this.db
       .prepare("SELECT body FROM jobs WHERE id=?")
@@ -204,7 +265,18 @@ export class Store {
     if (!r) throw new Error("Job not found");
     return JSON.parse(r.body);
   }
-  enqueue(input: JobInput, key: string): Job {
+  /** A confirmation belongs to the website details and question list the user reviewed. */
+  projectRevision(project: Project): string {
+    return createHash("sha256").update(JSON.stringify(project)).digest("hex");
+  }
+
+  /** New approvals require an account now, never whichever account connects later. */
+  approvedConnection(provider: Provider) {
+    const connection = this.connectionId?.(provider);
+    if (!connection) throw new ProviderError('auth', 'Connect your provider in Settings, then review and submit again. No work was scheduled or started.');
+    return connection;
+  }
+  enqueue(input: JobInput, key: string, expectedProjectRevision?: string, requireConnection = false): Job {
     // DeepSeek answers only as itself. The platform is part of a check's comparison key and its label, so it is set
     // here for every caller (the check dialog sends its default "chat_gpt"), before the idempotency comparison.
     if (input.provider === "deepseek") input = { ...input, platform: "deepseek" };
@@ -213,18 +285,23 @@ export class Store {
         .prepare("SELECT body FROM jobs WHERE idempotency=?")
         .get(key) as any;
       if (r) {
-        const old = JSON.parse(r.body);
-        for (const k of Object.keys(input))
-          if (JSON.stringify(old[k]) !== JSON.stringify((input as any)[k]))
-            throw new Error(
-              "Idempotency key already used with different input",
-            );
+        const old: Job = JSON.parse(r.body);
+        const saved = this.step(old.id, 'request-fingerprint');
+        // Pre-fingerprint jobs have only their saved job fields to compare.
+        const same = saved ? saved.body === JSON.stringify(requestFingerprint(input))
+          : Object.entries(input).every(([key, value]) => old[key as keyof JobInput] === value);
+        if (!same || old.topicId !== input.topicId)
+          throw new ProviderError('idempotency', 'This request was already used with different settings. Open the saved run or start a new one.');
         return old;
       }
-      this.project(input.projectId);
+      const fingerprint = requestFingerprint(input);
+      const project = this.project(input.projectId);
+      if (expectedProjectRevision && expectedProjectRevision !== this.projectRevision(project))
+        throw new ProviderError("scope_changed", "The website or its prompts changed. Close this window and review the updated details before starting.");
+      const approved = input.kind === 'measure' || input.kind === 'recheck' ? topicScope(project, input.topicId) : undefined;
       if (input.kind === 'audit' && input.background && this.jobs(input.projectId).some(job =>
         job.kind === 'audit' && job.background && ['queued', 'running', 'paused'].includes(job.status)))
-        throw new ProviderError('in_progress', 'Website discovery is already saved for this brand. Follow or resume it in Scans.');
+        throw new ProviderError('in_progress', 'Website discovery is already saved for this brand. Follow or resume it in Pages.');
       if (['measure', 'recheck'].includes(input.kind) && this.jobs(input.projectId).some(job =>
         ['measure', 'recheck'].includes(job.kind) && job.provider === input.provider &&
         job.topicId === input.topicId && (job.error === 'cancel_remote' || (job.provider === 'console' && this.unconfirmedConsoleScan(job.id)) ||
@@ -240,11 +317,22 @@ export class Store {
         throw new ProviderError('evidence', 'Recommendations use a check from a connection that prepares them. DeepSeek checks collect answers only.');
       if (input.kind === 'competitors' && this.jobs(input.projectId).some(job => job.kind === 'competitors' && job.measurementJobId === input.measurementJobId && ['queued', 'running', 'paused'].includes(job.status)))
         throw new ProviderError('in_progress', 'A competitor review is already saved for this check. Resume it or follow its progress.');
-      if (input.kind === 'revise' && !this.artifacts<any>(input.projectId, 'content').some((doc) => doc.id === input.contentId))
-        throw new Error('Content not found');
+      if (input.kind === 'revise') this.contentRow(input.projectId, input.contentId!);
       const finding = input.findingId ? this.findings(input.projectId).find(row => row.id === input.findingId) : undefined;
       if (input.findingId && (!finding || !['analysis', 'console'].includes(finding.kind)))
         throw new ProviderError('evidence', 'Choose a saved opportunity from this website.');
+      if (finding?.kind === 'console') {
+        if (input.provider !== 'console')
+          throw new ProviderError('capability', 'Choose SurfacedBy to verify this recommendation against the latest website review.');
+        const evidence = finding.consoleEvidence;
+        const mode = evidence?.action === 'content_update' && finding.targetUrl ? 'page_update'
+          : evidence?.action === 'content_create' && !finding.targetUrl ? 'article' : undefined;
+        if (evidence?.kind !== 'opportunity' || !evidence.prompt || !mode || !finding.remoteId || !finding.remoteScanId)
+          throw new ProviderError('evidence', 'This finding has no confirmed writing task. Review the latest recommendations before creating content.');
+        if (input.contentMode && input.contentMode !== mode || input.topic && input.topic !== evidence.prompt)
+          throw new ProviderError('evidence', 'Choose the original question and writing task for this recommendation.');
+        input = { ...input, topic: evidence.prompt, contentMode: mode };
+      }
       if (finding?.opportunity?.type === 'site_change')
         throw new ProviderError('capability', 'This improvement requires website changes rather than a content draft.');
       if (finding?.opportunity?.type === 'new_content' && input.contentMode === 'page_update')
@@ -268,9 +356,17 @@ export class Store {
       this.db
         .prepare("INSERT INTO jobs VALUES(?,?,?,?,?)")
         .run(j.id, input.projectId, j.status, JSON.stringify(j), key);
+      this.setStep(j.id, 'request-fingerprint', 'done', fingerprint);
+      // Freeze each manual or scheduled occurrence at acceptance. A queued check
+      // must never read a later edit to the website, locale or question set.
+      if (approved) this.setStep(j.id, 'project', 'done', approved);
+      if (j.provider && (requireConnection || this.connectionId)) {
+        const connection = requireConnection ? this.approvedConnection(j.provider) : this.connectionId?.(j.provider);
+        this.setStep(j.id, 'connection', 'done', connection ?? null);
+      }
       if (input.kind === 'content') this.setStep(j.id, 'content-task', 'done', contentTask.parse({
         mode: input.contentMode ?? (finding && finding.opportunity?.type !== 'new_content' ? 'page_update' : 'article'),
-        ...(finding ? { findingId: finding.id, targetUrl: finding.targetUrl,
+        ...(finding ? { findingId: finding.id, targetUrl: finding.targetUrl || undefined,
           recommendation: { title: finding.title, description: finding.description, steps: finding.steps } } : {}),
       }));
       return j;
@@ -293,6 +389,7 @@ export class Store {
   }
   dismissJob(id: string) {
     const job = this.job(id);
+    this.requireActive(job.projectId);
     if (job.status !== "failed") throw new ProviderError("state", "Only a run that did not finish can be dismissed.");
     return job.dismissedAt ? job : this.updateJob(id, { dismissedAt: new Date().toISOString() });
   }
@@ -378,7 +475,7 @@ export class Store {
     return row ? JSON.parse(row.body) : undefined;
   }
   evidenceRecords(projectId: string, ids: string[]) {
-    const result = { pages: [] as PageEvidence[], sources: [] as { id: string }[], observations: [] as Observation[] };
+    const result = { pages: [] as PageEvidence[], sources: [] as ManagedSourceEvidence[], observations: [] as Observation[] };
     if (!ids.length) return result;
     const rows = this.db.prepare("SELECT kind,body FROM artifacts WHERE project_id=? AND id IN (SELECT value FROM json_each(?)) AND kind IN ('page','source','observation') ORDER BY rowid DESC")
       .all(projectId, JSON.stringify([...new Set(ids)])) as { kind: string; body: string }[];
@@ -425,7 +522,7 @@ export class Store {
       if (previous) return previous;
       const project = this.project(projectId);
       const result = { askId, jobs: inputs.map((input, index) => {
-        const job = this.enqueue(input, `ask:${askId}:${index}`);
+        const job = this.enqueue(input, `ask:${askId}:${index}`, undefined, !!this.connectionId);
         this.setStep(job.id, 'project', 'done', askScope(project, input.question!));
         return job.id;
       }) };
@@ -436,6 +533,7 @@ export class Store {
   /** Keep a content-free retry tombstone so deleting an ask cannot silently authorize buying it again. */
   deleteAsk(projectId: string, askId: string) {
     return this.db.transaction(() => {
+      this.requireActive(projectId);
       const jobs = this.jobs(projectId).filter(job => job.kind === "ask" && job.askId === askId);
       if (!jobs.length) throw new Error("Ask not found");
       if (jobs.some(job => ["queued", "running"].includes(job.status) ||
@@ -459,6 +557,7 @@ export class Store {
       ORDER BY f.rowid DESC`).all(id) as { body: string }[]).map(row => JSON.parse(row.body));
   }
   patchFinding(projectId: string, id: string, status: Finding["status"]) {
+    this.requireActive(projectId);
     const r = this.db
       .prepare(
         "SELECT body FROM artifacts WHERE id=? AND project_id=? AND kind='finding'",
@@ -476,21 +575,32 @@ export class Store {
     return f;
   }
   private contentRow(projectId: string, id: string) {
+    this.requireActive(projectId);
     const r = this.db
       .prepare(
         "SELECT body,job_id FROM artifacts WHERE id=? AND project_id=? AND kind='content'",
       )
       .get(id, projectId) as any;
     if (!r) throw new Error("Content not found");
+    if (JSON.parse(r.body).editPlan)
+      throw new ProviderError('capability', 'Page suggestions are a record of the reviewed page. Open the plan to review each change.');
     return r;
   }
-  openContentRecovery(projectId: string, id: string) {
+  /** Reading a draft must not interrupt another window's autosave session. */
+  previewContentRecovery(projectId: string, id: string) {
+    this.contentRow(projectId, id);
+    const row = this.db.prepare("SELECT session,sequence,body FROM content_recovery WHERE content_id=? AND project_id=?")
+      .get(id, projectId) as { session: string; sequence: number; body: string | null } | undefined;
+    return { revision: row ? row.session + ":" + row.sequence : null, recovery: row?.body ? JSON.parse(row.body) : null };
+  }
+  openContentRecovery(projectId: string, id: string, expected?: string | null) {
     return this.db.transaction(() => {
-      this.contentRow(projectId, id);
-      const previous = this.db.prepare("SELECT body FROM content_recovery WHERE content_id=? AND project_id=?").get(id, projectId) as { body: string | null } | undefined;
+      const previous = this.previewContentRecovery(projectId, id);
+      if (expected !== undefined && previous.revision !== expected)
+        throw new ProviderError("editor_changed", "This draft changed in another window. Reopen it to review the latest edits.");
       const session = randomUUID();
-      this.db.prepare("INSERT INTO content_recovery VALUES(?,?,?,0,?) ON CONFLICT(content_id) DO UPDATE SET session=excluded.session,sequence=0").run(id, projectId, session, previous?.body ?? null);
-      return { session, recovery: previous?.body ? JSON.parse(previous.body) : null };
+      this.db.prepare("INSERT INTO content_recovery VALUES(?,?,?,0,?) ON CONFLICT(content_id) DO UPDATE SET session=excluded.session,sequence=0").run(id, projectId, session, null);
+      return { session, recovery: previous.recovery };
     })();
   }
   protectContentEdit(projectId: string, id: string, input: { session: string; sequence: number; baseMarkdown: string; markdown: string }) {
@@ -505,9 +615,11 @@ export class Store {
       return { protected: true };
     })();
   }
-  discardContentRecovery(projectId: string, id: string) {
+  discardContentRecovery(projectId: string, id: string, session: string) {
     this.contentRow(projectId, id);
-    this.db.prepare("UPDATE content_recovery SET session=?,body=NULL WHERE content_id=? AND project_id=?").run(randomUUID(), id, projectId);
+    const result = this.db.prepare("UPDATE content_recovery SET session=?,body=NULL WHERE content_id=? AND project_id=? AND session=?")
+      .run(randomUUID(), id, projectId, session);
+    if (!result.changes) throw new ProviderError("editor_changed", "A different window now owns this draft. Its edits were kept.");
     return { discarded: true };
   }
   editContent(projectId: string, id: string, markdown: string, baseMarkdown?: string, recoverySession?: string) {
@@ -531,8 +643,10 @@ export class Store {
         .prepare("UPDATE artifacts SET body=? WHERE id=?")
         .run(JSON.stringify(doc), id);
       const recovery = this.db.prepare("SELECT session,body FROM content_recovery WHERE content_id=? AND project_id=?").get(id, projectId) as { session: string; body: string | null } | undefined;
+      if (recoverySession && recovery?.session !== recoverySession)
+        throw new ProviderError("editor_changed", "Another window now owns this draft. Export your edits before reopening it.");
       // A save in another editor must preserve protected text for explicit recovery.
-      if (recovery && (recovery.session === recoverySession || (recovery.body && JSON.parse(recovery.body).markdown === markdown))) this.discardContentRecovery(projectId, id);
+      if (recovery && (recovery.session === recoverySession || (recovery.body && JSON.parse(recovery.body).markdown === markdown))) this.discardContentRecovery(projectId, id, recovery.session);
       else this.db.prepare("UPDATE content_recovery SET session=? WHERE content_id=? AND project_id=?").run(randomUUID(), id, projectId);
     })();
     return doc;

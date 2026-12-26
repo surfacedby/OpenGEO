@@ -402,6 +402,7 @@ export class Providers {
     key?: string,
     signal?: AbortSignal,
     method?: "POST" | "PATCH",
+    onRetryAt?: (time: number) => void,
   ) {
     return providerJson("https://api.surfacedby.com/api/v1/console" + path, {
       method: method ?? (body ? "POST" : "GET"),
@@ -411,7 +412,7 @@ export class Providers {
       },
       signal,
       body: body ? JSON.stringify(body) : undefined,
-    });
+    }, undefined, onRetryAt);
   }
 }
 

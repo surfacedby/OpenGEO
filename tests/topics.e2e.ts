@@ -91,9 +91,9 @@ test('topics, actual searches, persistent progress and safe outside dismissal', 
     await expect(page.getByLabel('Current activity')).toContainText('Waiting to collect your answers');
     await expect(page.getByRole('button', { name: 'Check your AI visibility', exact: true })).toHaveCount(0);
     await navigate(page, 'Prompts');
-    await expect(page.locator('.prompt-result')).toContainText(['1 answer0 mentions / 1 citation']);
+    await expect(page.locator('.prompt-result')).toContainText(['1 answer0 with your brand or site / 1 citation']);
     await page.getByRole('button', { name: 'View answers for prompt: ' + observation.prompt, exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Responses', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Answers', exact: true })).toBeVisible();
     await expect(page.getByText('Answers for: ' + observation.prompt, { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: observation.prompt, exact: true })).toHaveCount(1);
     await navigate(page, 'Prompts');
@@ -102,7 +102,7 @@ test('topics, actual searches, persistent progress and safe outside dismissal', 
     const output = join(process.env.LOCALAPPDATA ?? tmpdir(), 'OpenGEO', 'topic-ux-review'); mkdirSync(output, { recursive: true });
     await page.getByRole('tab', { name: /^Tracked prompts/ }).click();
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.locator('.prompt-result')).toContainText(['1 answer0 mentions / 1 citation']);
+    await expect(page.locator('.prompt-result')).toContainText(['1 answer0 with your brand or site / 1 citation']);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await page.locator('.prompt-panel').screenshot({ path: join(output, 'synthetic-prompt-results-mobile.png') });
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -185,7 +185,7 @@ test('topics, actual searches, persistent progress and safe outside dismissal', 
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await dialog.getByRole('button', { name: 'Discard changes', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    await navigate(page, 'Scans');
+    await navigate(page, 'Pages');
     await page.getByRole('button', { name: 'Start discovery', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Stop discovery', exact: true })).toBeVisible();
     const discovery = store.jobs(project.id).find(item => item.kind === 'audit' && item.background)!;
@@ -305,7 +305,7 @@ test('topics, actual searches, persistent progress and safe outside dismissal', 
     await navigate(page, 'Visibility');
     await expect(page.getByRole('complementary', { name: 'Current activity', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Recheck', exact: true })).toBeDisabled();
-    await navigate(page, 'Opportunities');
+    await navigate(page, 'Actions');
     await expect(page.getByRole('heading', { name: 'Continue your saved analysis', exact: true })).toBeVisible();
     await expect(page.getByText('All answers saved. Recommendations paused. Your answers are saved.', { exact: true })).toBeVisible();
     await page.screenshot({ path: join(output, 'synthetic-follow-up-paused.png') });
@@ -314,7 +314,7 @@ test('topics, actual searches, persistent progress and safe outside dismissal', 
       findings: 0, measurementJobId: pending.id, pagesReviewed: pages.length, uncertainties: ['This review did not establish a supported content change.'],
     } } });
     await page.reload();
-    await navigate(page, 'Opportunities');
+    await navigate(page, 'Actions');
     await expect(page.getByRole('heading', { name: 'No new recommendations from this check', exact: true })).toBeVisible();
     await page.getByText('Review notes', { exact: true }).click();
     await expect(page.getByText('This review did not establish a supported content change.', { exact: true })).toBeVisible();
@@ -327,7 +327,7 @@ test('topics, actual searches, persistent progress and safe outside dismissal', 
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Choose competitors to follow', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Your first answers are ready', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Ready for your first check?', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Review your first check', exact: true })).toHaveCount(0);
     const choice = page.getByRole('checkbox', { name: /Alternative test workspace/ });
     await choice.check();
     await expect(choice).toBeChecked();
@@ -361,7 +361,7 @@ test('topics, actual searches, persistent progress and safe outside dismissal', 
     await page.getByRole('button', { name: 'Citation context', exact: true }).click();
     await page.getByRole('option', { name: 'Not citing your website', exact: true }).click();
     await expect(page.locator('.source-detail-link')).toHaveText(['iana.org']);
-    await expect(page.locator('.source-coverage-table')).toContainText('1 / 1 answers');
+    await expect(page.locator('.source-coverage-table tbody td:nth-child(2) > small')).toHaveText('1 / 1 answer');
     await expect(page.locator('.table-note')).toContainText('1 of 2 collected answers in this view');
     await page.locator('.source-detail-link').click();
     const scopedSource = page.getByRole('dialog', { name: 'iana.org', exact: true });
@@ -377,7 +377,7 @@ test('topics, actual searches, persistent progress and safe outside dismissal', 
     await expect(page.locator('.table-note')).toContainText('2 of 2 collected answers in this view');
     for (let index = 0; index < 11; index++) store.put('observation', project.id, pending.id, { ...outsideAnswer, id: randomUUID(), prompt: 'Additional documentation question ' + index });
     await page.reload();
-    await navigate(page, 'Responses');
+    await navigate(page, 'Answers');
     await expect(page.locator('.compact-answer')).toHaveCount(10);
     await expect(page.getByRole('navigation', { name: 'Collected pagination', exact: true })).toContainText('1-10 of 13 answers');
     await page.getByRole('button', { name: 'Next Collected answers', exact: true }).click();
@@ -477,8 +477,8 @@ test('topics, actual searches, persistent progress and safe outside dismissal', 
     await expect(page.locator('.competitor-own-benchmark')).toContainText('1 of 2 answers');
     await page.getByRole('button', { name: 'Comparison platform', exact: true }).click();
     await page.getByRole('option', { name: 'Gemini', exact: true }).click();
-    await expect(page.locator('.competitor-own-benchmark')).toContainText('0 of 1 answers');
-    await expect(page.locator('.competitor-ranking-row')).toContainText('1 / 1 answers');
+    await expect(page.locator('.competitor-own-benchmark .rival-percent small')).toHaveText('0 of 1 answer');
+    await expect(page.locator('.competitor-ranking-row .competitor-rate > span')).toHaveText('1 / 1 answer');
     await page.getByRole('button', { name: 'View answers for Example reference', exact: true }).click();
     const platformProfile = page.getByRole('dialog', { name: 'Example reference', exact: true });
     await platformProfile.getByRole('tab', { name: /Prompts/ }).click();
@@ -584,8 +584,10 @@ test('unconfirmed names and dated recommendation evidence are clear on mobile', 
       targetUrl: source.url, pageCheckedAt: source.fetchedAt, evidenceIds: [source.id, ambiguous.id], steps: ['List the required materials.'] });
     store.updateJob(advice.id, { status: 'completed', result: { findings: 1, measurementJobId: reading.id, pagesReviewed: 1, uncertainties: [] } });
     await page.goto(`http://127.0.0.1:${address.port}`);
-    await navigate(page, 'Responses');
-    await page.getByRole('button', { name: /Name unconfirmed/ }).click();
+    await navigate(page, 'Answers');
+    await page.getByRole('button', { name: 'Filter answers by outcome' }).click();
+    await page.getByRole('option', { name: /Name unconfirmed/ }).click();
+    await expect(page.getByRole('button', { name: 'Filter answers by outcome' })).toContainText('Name unconfirmed (1)');
     await expect(page.locator('.compact-answer')).toHaveCount(1);
     await page.getByRole('button', { name: 'Read full answer and sources' }).click();
     await expect(page.getByRole('dialog', { name: 'Answer and sources' })).toContainText('excluded from your mention rate');
@@ -593,7 +595,7 @@ test('unconfirmed names and dated recommendation evidence are clear on mobile', 
     await expect(page.getByRole('link', {name: /Course guide.*Cited through ccn.web.tr/})).toHaveAttribute('href', publisher);
     assert.deepEqual(migrationPackage.parse(exportProject(store, art.id)).observations[0].citations, [{url: publisher, title: 'Course guide', viewerUrl: viewer}]);
     await page.keyboard.press('Escape');
-    await navigate(page, 'Opportunities');
+    await navigate(page, 'Actions');
     await page.locator('summary').filter({ hasText: 'Explain course materials' }).click();
     await expect(page.locator('time[datetime="' + source.fetchedAt + '"]')).toBeVisible();
     if (process.env.OPENGEO_REVIEW_SCREENSHOTS) await page.screenshot({ path: join(process.env.OPENGEO_REVIEW_SCREENSHOTS, 'opportunity-read-date.png') });

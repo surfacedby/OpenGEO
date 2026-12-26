@@ -13,8 +13,11 @@ import { consoleCapabilities } from "./console-capabilities.js";
 import { questionDiscoveryVersion } from "./discovery.js";
 import { Runner } from "./workflows.js";
 import { Scheduler } from "./scheduler.js";
+import { appendPrompts, validPromptOrigins } from "./prompt-origins.js";
 import {
   projectInput,
+  promptSource,
+  type ProjectInput,
   jobInput,
   credentialInput,
   setupDraft,
@@ -24,7 +27,7 @@ import {
   type Finding,
 } from "./contracts.js";
 import { publicUrl } from "./network.js";
-import { topicScope, topicSummaries, topicView, normalizeTopics, withTopicChecks } from "./topics.js";
+import { topicSummaries, topicView, normalizeTopics, withTopicChecks } from "./topics.js";
 import { workspacePresentation, currentFindings } from "./presentation.js";
 import { auditFindings, auditFindingPresentation } from './audit.js';
 import { SiteIcons } from "./site-icons.js";
@@ -48,6 +51,22 @@ import {
   previewRestore,
   restoreBackup,
 } from "./import.js";
+
+const promptSnapshot = projectInput.pick({ prompts: true, promptOrigins: true, topics: true });
+function checkPromptSnapshot(current: ProjectInput, expected?: z.infer<typeof promptSnapshot>) {
+  if (!expected) return;
+  const { prompts, promptOrigins, topics } = current;
+  if (JSON.stringify(promptSnapshot.parse({ prompts, promptOrigins, topics })) !== JSON.stringify(expected))
+    throw new ProviderError("setup", "Your prompts or topics changed. Copy your edits and reload to see the latest list.");
+}
+
+/** Older editors omit origins. Preserve only the entries they left in place. */
+function retainedOrigins(current: ProjectInput, prompts = current.prompts) {
+  if (!current.promptOrigins) return {};
+  const tracked = new Set(prompts);
+  return { promptOrigins: current.promptOrigins.filter(origin => tracked.has(origin.text)) };
+}
+
 export async function createApp(
   store: Store,
   vault: Vault,
@@ -166,28 +185,66 @@ export async function createApp(
     if (!input.success) return res.code(400).send({ error: "Choose whether to share usage." });
     return usage.setEnabled(input.data.enabled);
   });
-  app.get("/api/projects", () => store.projects());
+  app.get("/api/projects", () => store.projects("active"));
+  app.get("/api/projects/archived", () => store.archivedProjects());
+  app.post("/api/projects/:id/archive", (req) => {
+    const { id } = req.params as { id: string };
+    if (runner.hasActiveProject(id)) throw new ProviderError("in_progress", "Wait for this website’s check or cancellation to finish.");
+    return store.archiveProject(id);
+  });
+  app.post("/api/projects/:id/restore", (req) => store.restoreProject((req.params as { id: string }).id));
   app.get("/api/onboarding", () => {
     const saved = store.setting<any>("onboarding", null);
     if (saved) return { ...saved, draft: store.setting("setupDraft", null) };
     const state = { completed: store.projects().length > 0 };
     store.set("onboarding", state);
-    return { ...state, draft: null };
+    return { ...state, draft: store.setting("setupDraft", null) };
   });
   app.put("/api/onboarding/draft", (req) => {
-    const draft = setupDraft.nullable().parse(req.body);
-    if (draft?.projectId) store.project(draft.projectId);
-    validateSetupJobs(draft);
-    store.set("setupDraft", draft);
-    return { saved: true };
+    const input = setupDraft.extend({ expectedPrompts: promptSnapshot.optional() })
+      .transform(({ expectedPrompts, ...draft }) => ({ expectedPrompts, draft })).nullable().parse(req.body);
+    const draft = input?.draft ?? null;
+    return store.db.transaction(() => {
+      const pending = store.setting<z.infer<typeof setupDraft> | null>("setupDraft", null);
+      if (pending?.projectId && draft?.projectId !== pending.projectId)
+        throw new ProviderError("setup", "Another website is being set up. Reload to continue.");
+      if (draft?.projectId) {
+        if (!pending && store.setting<{ completed: boolean } | null>("onboarding", null)?.completed)
+          throw new ProviderError("setup", "Setup has finished. Reload to see your website.");
+        // A delayed autosave must not replace reviewed questions or erase a run started in another window.
+        if (!input?.expectedPrompts || (pending?.checkJobId && draft.checkJobId !== pending.checkJobId))
+          throw new ProviderError("setup", "This setup has changed. Reload to see the current website.");
+        checkPromptSnapshot(store.project(draft.projectId), input.expectedPrompts);
+      }
+      validateSetupJobs(draft);
+      store.set("setupDraft", draft);
+      return { saved: true };
+    })();
   });
   app.post("/api/onboarding/website", (req) => {
-    const input = z.object({ project: projectInput, draft: setupDraft }).strict().parse(req.body);
+    const input = z.object({ project: projectInput, draft: setupDraft, expectedPrompts: promptSnapshot.optional() }).strict().parse(req.body);
     const project = parseProject(input.project);
     return store.db.transaction(() => {
       const pending = store.setting<z.infer<typeof setupDraft> | null>("setupDraft", null);
-      const existingId = input.draft.projectId ?? pending?.projectId;
-      const saved = existingId ? store.updateProject(existingId, project) : store.createProject(project);
+      // A retried create may recover its own draft. It must never reset prompts
+      // or overwrite a website another tab has already saved.
+      if (pending?.projectId && !input.draft.projectId) {
+        const current = store.project(pending.projectId);
+        if (current.domain === project.domain) return { project: current, draft: pending };
+        throw new ProviderError("setup", "Another website is being set up. Reload to continue.");
+      }
+      if (input.draft.projectId && (pending?.projectId !== input.draft.projectId || pending.checkJobId || !input.expectedPrompts))
+        throw new ProviderError("setup", "This setup has changed. Reload to see the current website.");
+      if (!input.draft.projectId && store.archivedProjects().some(site => site.domain.replace(/\.$/, "") === project.domain))
+        throw new ProviderError("archived", "This website is archived. Restore it from Archived websites.");
+      if (!input.draft.projectId && store.projects("active").some(site => site.domain.replace(/\.$/, "") === project.domain))
+        throw new ProviderError("setup", "This website is already saved. Open it from the website list.");
+      if (input.draft.projectId) {
+        const current = store.project(input.draft.projectId);
+        checkPromptSnapshot(current, input.expectedPrompts);
+        if (!project.promptOrigins) Object.assign(project, retainedOrigins(current, project.prompts));
+      }
+      const saved = input.draft.projectId ? store.updateProject(input.draft.projectId, project) : store.createProject(project);
       const draft = { ...input.draft, projectId: saved.id };
       validateSetupJobs(draft);
       store.set("setupDraft", draft);
@@ -195,17 +252,26 @@ export async function createApp(
     })();
   });
   app.post("/api/onboarding/start", (req) => {
-    const { backgroundCrawl, ...draft } = setupDraft.extend({ backgroundCrawl: z.boolean().default(false) }).parse(req.body);
+    const { backgroundCrawl, finishLater, measurementOnly, expectedPrompts, ...draft } = setupDraft.extend({
+      expectedPrompts: promptSnapshot.optional(),
+      backgroundCrawl: z.boolean().default(false),
+      finishLater: z.boolean().default(false),
+      measurementOnly: z.boolean().default(false),
+    }).parse(req.body);
     if (!draft.projectId) throw new ProviderError("setup", "Add a website before finishing setup.");
     const project = store.project(draft.projectId);
-    if (!draft.localOnly && !vault.status()[draft.provider])
+    checkPromptSnapshot(project, expectedPrompts);
+    const pending = store.setting<z.infer<typeof setupDraft> | null>("setupDraft", null);
+    if (pending?.projectId && pending.projectId !== draft.projectId)
+      throw new ProviderError("setup", "Another website is being set up. Reload to continue.");
+    if (!finishLater && !draft.localOnly && !vault.status()[draft.provider])
       throw new ProviderError("setup", "Reconnect your selected provider, or choose local audits only.");
-    if (!draft.localOnly && ["dataforseo", "openrouter"].includes(draft.provider) && !(vault.status().dataforseo && vault.status().openrouter))
+    if (!finishLater && !measurementOnly && !draft.localOnly && ["dataforseo", "openrouter"].includes(draft.provider) && !(vault.status().dataforseo && vault.status().openrouter))
       throw new ProviderError("setup", "Connect both DataForSEO and OpenRouter for measurements, analysis and content.");
     // Finishing setup is one durable transaction, so an interrupted response cannot queue duplicate audits.
     return store.db.transaction(() => {
-      const backgroundAudit = backgroundCrawl ? setupAudit(project, 10000, true) : null;
-      const job = draft.localOnly ? backgroundAudit ?? setupAudit(project) : null;
+      const backgroundAudit = !finishLater && backgroundCrawl ? setupAudit(project, 10000, true) : null;
+      const job = !finishLater && draft.localOnly ? backgroundAudit ?? setupAudit(project) : null;
       const consent = store.setting<{ enabled: boolean } | null>("usageConsent", null);
       if (!consent && !store.setting<any>("onboarding", null)?.completed) usage.setEnabled(usage.status().enabled);
       store.set("onboarding", { completed: true });
@@ -222,7 +288,7 @@ export async function createApp(
       const audit = setupAudit(project, 6);
       const key = createHash("sha256").update(JSON.stringify([questionDiscoveryVersion, project.domain, project.brand, project.aliases, project.locale, project.knowledge.slice(0, 4000), input.provider, input.maxCostUsd])).digest("hex");
       const active = store.jobs(project.id).find(job => job.kind === "discover" && ["queued", "running", "paused"].includes(job.status) && JSON.parse(store.step(job.id, "suggestionsContext")?.body ?? "null") === key);
-      const job = active ?? store.enqueue(jobInput.parse({ ...input, kind: "discover", auditJobId: audit.id }), "setup-questions:" + project.id + ":" + key + (requestId ? ":" + requestId : ""));
+      const job = active ?? store.enqueue(jobInput.parse({ ...input, kind: "discover", auditJobId: audit.id }), "setup-questions:" + project.id + ":" + key + (requestId ? ":" + requestId : ""), undefined, true);
       if (!store.step(job.id, "suggestionsContext")) store.setStep(job.id, "suggestionsContext", "done", key);
       if (!store.step(job.id, "project")) store.setStep(job.id, "project", "done", project);
       const draft = store.setting<any>("setupDraft", null);
@@ -231,23 +297,25 @@ export async function createApp(
     })();
   });
   app.post("/api/onboarding/check", (req) => {
-    const { projectId } = z.object({ projectId: z.string().uuid() }).strict().parse(req.body);
-    const project = store.project(projectId);
-    if (!vault.status().chatgpt) throw new ProviderError("auth", "Reconnect ChatGPT before checking your questions.");
-    if (!project.prompts.length) throw new ProviderError("setup", "Select at least one question to check.");
+    const { projectId, expectedPrompts } = z.object({ projectId: z.string().uuid(), expectedPrompts: promptSnapshot }).strict().parse(req.body);
     return store.db.transaction(() => {
+      const project = store.project(projectId);
+      const draft = store.setting<z.infer<typeof setupDraft> | null>("setupDraft", null);
+      if (draft?.projectId !== projectId) throw new ProviderError("setup", "This setup has changed. Reload to see the current website.");
+      checkPromptSnapshot(project, expectedPrompts);
+      if (!vault.status().chatgpt) throw new ProviderError("auth", "Reconnect ChatGPT before checking your questions.");
+      if (!project.prompts.length) throw new ProviderError("setup", "Select at least one question to check.");
       const key = createHash("sha256").update(JSON.stringify([project.domain, project.brand, project.aliases, project.prompts, project.locale])).digest("hex");
-      const job = store.enqueue(jobInput.parse({ projectId, kind: "measure", provider: "chatgpt", discoverCompetitors: true, prepareRecommendations: true }), "setup-check:" + projectId + ":" + key);
+      const job = store.enqueue(jobInput.parse({ projectId, kind: "measure", provider: "chatgpt", discoverCompetitors: true, prepareRecommendations: true }), "setup-check:" + projectId + ":" + key, undefined, true);
       if (!store.step(job.id, "project")) store.setStep(job.id, "project", "done", project);
-      const draft = store.setting<any>("setupDraft", null);
-      if (draft?.projectId === projectId) store.set("setupDraft", { ...draft, checkJobId: job.id });
+      store.set("setupDraft", { ...draft, checkJobId: job.id });
       return job;
     })();
   });
   /** Setup reuses an active or finished audit of this domain, so retried requests never queue a second one; an audit that did not finish is replaced rather than awaited. */
   function setupAudit(project: import("./contracts.js").Project, maxPages = 100, background = false) {
     const usable = store.jobs(project.id).find(job => job.kind === "audit" && ["queued", "running", "paused", "completed"].includes(job.status) &&
-      (!background || job.maxPages >= maxPages) && JSON.parse(store.step(job.id, "project")?.body ?? "null")?.domain === project.domain);
+      job.maxPages >= maxPages && JSON.parse(store.step(job.id, "project")?.body ?? "null")?.domain === project.domain);
     if (usable) return usable;
     const job = store.enqueue(jobInput.parse({ projectId: project.id, kind: "audit", maxCostUsd: 0, maxPages, ...(background ? { background: true } : {}) }), "setup-audit:" + project.id + ":" + randomUUID());
     store.setStep(job.id, "project", "done", project);
@@ -287,8 +355,8 @@ export async function createApp(
   app.post("/api/backup/preview", (req) => previewRestore(store, req.body));
   app.post("/api/backup/restore", (req) => restoreWork(() => restoreBackup(store, req.body)));
   const parseProject = (raw: unknown) => {
-    const input = projectInput.parse(raw);
-    try { input.domain = publicUrl(input.domain).hostname.replace(/^www\./, ""); }
+    const input = projectInput.refine(validPromptOrigins, { message: "Each source must match a different tracked prompt.", path: ["promptOrigins"] }).parse(raw);
+    try { input.domain = publicUrl(input.domain).hostname.replace(/^www\./, "").replace(/\.$/, ""); }
     catch { throw new z.ZodError([{ code: "custom", path: ["domain"], message: "Enter a public website address without embedded credentials." }]); }
     for (const [index, competitor] of input.competitors.entries()) {
       try { publicUrl(competitor); }
@@ -300,15 +368,19 @@ export async function createApp(
   app.post("/api/projects", (req) =>
     store.createProject(parseProject(req.body)),
   );
-  app.put("/api/projects/:id", (req) =>
-    store.updateProject((req.params as any).id, parseProject(req.body)),
-  );
+  app.put("/api/projects/:id", (req) => {
+    const id = (req.params as { id: string }).id;
+    const project = parseProject(req.body);
+    return store.updateProject(id, { ...retainedOrigins(store.project(id), project.prompts), ...project });
+  });
   app.patch("/api/projects/:id", (req) => {
     const id = (req.params as any).id;
-    const parsed = projectInput.omit({ domain: true }).partial().parse(req.body);
+    const { expectedPrompts, ...parsed } = projectInput.omit({ domain: true }).partial().extend({ expectedPrompts: promptSnapshot.optional() }).parse(req.body);
     const patch = Object.fromEntries(Object.entries(parsed).filter(([key]) => Object.hasOwn(req.body as object, key)));
     const { id: _id, createdAt: _createdAt, ...current } = store.project(id);
-    return store.updateProject(id, parseProject({ ...current, ...patch }));
+    checkPromptSnapshot(current, expectedPrompts);
+    const retained = Object.hasOwn(patch, "prompts") ? retainedOrigins(current, parsed.prompts) : {};
+    return store.updateProject(id, parseProject({ ...current, ...retained, ...patch }));
   });
   app.delete("/api/projects/:id", (req) => {
     const input = z.object({ confirmation: z.string() }).strict().parse(req.body);
@@ -321,17 +393,16 @@ export async function createApp(
     return searchConsoleQueries(store.project((req.params as { id: string }).id).domain, property);
   });
   app.post('/api/projects/:id/prompts', (req) => {
-    const input = z.object({ prompts: z.array(z.string().trim().min(3).max(500)).min(1).max(200) }).strict().parse(req.body);
+    const input = z.object({
+      prompts: z.array(z.string().trim().min(3).max(500)).min(1).max(200),
+      source: promptSource.exclude(["ask"]).default("manual"),
+    }).strict().parse(req.body);
     return store.db.transaction(() => {
       const id = (req.params as { id: string }).id;
-      const { id: _id, createdAt: _createdAt, ...current } = store.project(id);
-      const known = new Set(current.prompts.map(text => text.trim().toLocaleLowerCase()));
-      const added = input.prompts.filter(text => {
-        const key = text.toLocaleLowerCase();
-        if (known.has(key)) return false;
-        known.add(key); return true;
-      });
-      return store.updateProject(id, parseProject({ ...current, prompts: [...current.prompts, ...added] }));
+      const saved = store.project(id);
+      const { id: _id, createdAt: _createdAt, ...current } = saved;
+      const updated = appendPrompts(current, input.prompts, input.source);
+      return updated === current ? saved : store.updateProject(id, parseProject(updated));
     })();
   });
   app.get("/api/projects/:id/workspace", (req, res) => {
@@ -376,6 +447,7 @@ export async function createApp(
     const auditCounts = pageMode === 'lazy' ? store.pageCatalog.findingCounts(id, audit?.id) : { total: 0, done: 0 };
     return {
       project,
+      projectRevision: store.projectRevision(project),
       jobs: jobs.filter((job) => job.kind !== "ask").map(publicJob),
       askActivity: askActivity(jobs),
       auditCoverage: coverage.success ? coverage.data : null,
@@ -484,19 +556,19 @@ export async function createApp(
       pages,
       sources,
       observations: observations.map(publicObservation),
-      missing: row.evidenceIds.filter((key) => !found.has(key)).length,
+      missing: row.evidenceIds.filter((key) => !found.has(key)).length + (row.consoleEvidence?.unresolvedAnswers ?? 0),
     };
   });
+  const jobRequest = jobInput.safeExtend({ expectedProjectRevision: z.string().regex(/^[a-f0-9]{64}$/).optional() });
   app.post("/api/jobs", (req) => {
-    const input = jobInput.parse(req.body);
+    const { expectedProjectRevision, ...input } = jobRequest.parse(req.body);
     if (input.kind === "ask") throw new ProviderError("capability", "Start an ask from its own endpoint, which shares its spending limit across engines.");
-    if (input.topicId) topicScope(store.project(input.projectId), input.topicId);
     const key = z
       .string()
       .min(8)
       .max(200)
       .parse(req.headers["idempotency-key"]);
-    return publicJob(store.enqueue(input, key));
+    return publicJob(store.enqueue(input, key, expectedProjectRevision, true));
   });
   app.patch("/api/projects/:id/content/:content", (req) => {
     const input = z
@@ -506,9 +578,14 @@ export async function createApp(
     const params = req.params as any;
     return publicArtifact(store.editContent(params.id, params.content, input.markdown, input.baseMarkdown, input.recoverySession));
   });
+  app.get("/api/projects/:id/content/:content/recovery", (req) => {
+    const { id, content } = req.params as { id: string; content: string };
+    return store.previewContentRecovery(id, content);
+  });
   app.post("/api/projects/:id/content/:content/recovery", (req) => {
     const { id, content } = req.params as { id: string; content: string };
-    return store.openContentRecovery(id, content);
+    const { revision } = z.object({ revision: z.string().max(64).nullable() }).strict().parse(req.body);
+    return store.openContentRecovery(id, content, revision);
   });
   app.put("/api/projects/:id/content/:content/recovery", (req) => {
     const { id, content } = req.params as { id: string; content: string };
@@ -517,7 +594,8 @@ export async function createApp(
   });
   app.delete("/api/projects/:id/content/:content/recovery", (req) => {
     const { id, content } = req.params as { id: string; content: string };
-    return store.discardContentRecovery(id, content);
+    const { session } = z.object({ session: z.string().uuid() }).strict().parse(req.body);
+    return store.discardContentRecovery(id, content, session);
   });
   registerAsks(app, { store, vault, providers: p, runner, parseProject });
   app.get("/api/jobs/:id", (req) => publicJob(store.job((req.params as any).id)));
@@ -529,8 +607,9 @@ export async function createApp(
   app.post("/api/jobs/:id/recover-console-submission", async (req) =>
     publicJob(await runner.recoverConsoleSubmission((req.params as any).id)));
   app.post("/api/jobs/:id/resume", (req) => {
-    const input = z.object({ reviewed: z.boolean().default(false), maxCostUsd: z.number().finite().min(0).max(10000).optional() }).strict().parse(req.body ?? {});
-    return publicJob(runner.resume((req.params as any).id, input.reviewed, input.maxCostUsd));
+    const input = z.object({ reviewed: z.boolean().default(false), confirmedConnection: z.string().min(1).max(200).optional(),
+      maxCostUsd: z.number().finite().min(0).max(10000).optional() }).strict().parse(req.body ?? {});
+    return publicJob(runner.resume((req.params as any).id, input.reviewed, input.maxCostUsd, input.confirmedConnection));
   });
   app.get("/api/providers", () => ({
     connected: vault.status(),
@@ -542,17 +621,17 @@ export async function createApp(
   }));
   app.put("/api/providers", async (req) => {
     const input = credentialInput.parse(req.body);
-    if (store.jobs().some((job) => job.provider === input.provider && job.status === "running"))
+    if (runner.hasActiveProvider(input.provider))
       throw new ProviderError("busy", "Stop the active workflow before changing this connection.");
     await p.validateConnection(input);
-    if (store.jobs().some((job) => job.provider === input.provider && job.status === "running"))
+    if (runner.hasActiveProvider(input.provider))
       throw new ProviderError("busy", "Stop the active workflow before changing this connection.");
     vault.set(input.provider, input);
     return { connected: true };
   });
   app.delete("/api/providers/:provider", async (req) => {
     const provider = z.enum(providers).parse((req.params as any).provider);
-    if (store.jobs().some((job) => job.provider === provider && job.status === "running"))
+    if (runner.hasActiveProvider(provider))
       throw new ProviderError("busy", "Stop the active workflow before disconnecting this provider.");
     if (provider === "chatgpt") return connections.signOut();
     vault.remove(provider);
@@ -606,11 +685,7 @@ export async function createApp(
     return { connected: true };
   });
   app.post("/api/connections/chatgpt/select", (req) => {
-    if (
-      store
-        .jobs()
-        .some((j) => j.provider === "chatgpt" && j.status === "running")
-    )
+    if (runner.hasActiveProvider("chatgpt"))
       throw new ProviderError(
         "busy",
         "Wait for the active ChatGPT workflow to finish before changing accounts.",
@@ -631,7 +706,7 @@ export async function createApp(
     connections.acknowledgePlan();
     return { acknowledged: true };
   });
-  app.get("/api/schedules", () => scheduler.list().map(publicSchedule));
+  app.get("/api/schedules", () => scheduler.listWithHistory().map(publicSchedule));
   app.post("/api/schedules", (req) => {
     const key = z.string().min(8).max(200).parse(req.headers["idempotency-key"]);
     return publicSchedule(scheduler.add(req.body, key));

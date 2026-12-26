@@ -3,7 +3,7 @@ import { z } from "zod";
 import { presence, comparisonKey, summarize } from "./analysis.js";
 import { ProviderError, answerKind, type Job, type Project, type Observation } from "./contracts.js";
 import { isPublicEvidenceUrl } from "./network.js";
-import { managedJob, consoleManaged, managedStep, validateManagedResult } from "./console-managed.js";
+import { managedJob, consoleManaged, expiredResultMessage, managedStep, validateManagedResult } from "./console-managed.js";
 import type { Runner } from "./workflows.js";
 import { platformKey } from './platforms.js';
 import { otherSearchLinks, safeCitations } from './providers.js';
@@ -86,9 +86,20 @@ export async function consoleMeasurement(runner: Runner, job: Job, project: Proj
 export async function collectCancelledMeasurement(runner: Runner, job: Job, project: Project) {
   const remote = runner.store.step(job.id, managedStep(job, "job")), input = runner.store.step(job.id, managedStep(job, "input"));
   if (remote?.state !== "done" || !input?.body || runner.store.job(job.id).error === "cancel_remote") return;
+  if (runner.store.step(job.id, "console-measurement-result")?.state === "done") return;
   const confirmed = managedJob.parse(JSON.parse(remote.body!)), id = confirmed.id;
-  const output = resultSchema.parse((await runner.providers.console("/measurement/jobs/" + id + "/results", undefined,
-    undefined, AbortSignal.timeout(20000))).data);
+  let response;
+  try {
+    response = await runner.providers.console("/measurement/jobs/" + id + "/results", undefined,
+      undefined, AbortSignal.timeout(20000));
+  } catch (error) {
+    // Retention deletes answer data independently of the billing record. Only
+    // an explicit expiry with a settled receipt can end collection permanently.
+    if (!confirmed.receipt || !(error instanceof ProviderError) || error.httpStatus !== 410 || error.remoteCode !== "retention_expired") throw error;
+    runner.store.updateJob(job.id, { error: "retention_expired", progress: expiredResultMessage });
+    return;
+  }
+  const output = resultSchema.parse(response.data);
   validateManagedResult(confirmed, output.job);
   save(runner, job, project, JSON.parse(input.body), output);
 }

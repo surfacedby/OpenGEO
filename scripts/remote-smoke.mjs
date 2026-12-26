@@ -90,7 +90,7 @@ try {
   await page.getByRole("button", { name: "Sign in", exact: true }).click(); await page.getByRole("alert").waitFor();
   await page.getByLabel("Workspace access key").fill(key);
   await page.getByRole("button", { name: "Sign in", exact: true }).click(); await page.waitForURL(origin + "/");
-  await page.getByRole("heading", { name: "Power your AI visibility workspace", exact: true }).waitFor({ timeout: 15000 });
+  await page.getByRole("heading", { name: "Add your website", exact: true }).waitFor({ timeout: 15000 });
   assert.equal(await page.evaluate(async () => (await fetch("/api/projects")).status), 200);
   const savedCookies = await context.cookies(), session = savedCookies.find(row => row.name.startsWith("__Host-opengeo_remote_") && !row.name.endsWith("_login"));
   assert(session && session.secure && session.httpOnly && session.sameSite === "Strict");

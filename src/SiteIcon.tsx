@@ -1,4 +1,5 @@
 import { useState } from "react";
+import "./site-icon.css";
 
 /** The local backend enforces website scope and the saved icon lookup preference. */
 export function SiteIcon({
@@ -19,19 +20,10 @@ function SiteImage({ projectId, domain, size }: { projectId: string; domain: str
   return (
     <span
       className="site-icon"
-      style={{ width: size, height: size }}
+      style={{ width: size, height: size, fontSize: Math.round(size * .49) }}
       aria-hidden="true"
+      data-initial={loaded ? undefined : domain.replace(/^www\./, '').slice(0, 1).toUpperCase()}
     >
-      {!loaded && (
-        <svg viewBox="0 0 32 32" width={size} height={size}>
-          <rect width="32" height="32" rx="8" fill="#edf3fd" />
-          <g fill="none" stroke="#7890b2" strokeWidth="1.5">
-            <circle cx="16" cy="16" r="9" />
-            <ellipse cx="16" cy="16" rx="4" ry="9" />
-            <path d="M7 16h18" />
-          </g>
-        </svg>
-      )}
       {!failed && (
         <img
           src={`/api/projects/${encodeURIComponent(projectId)}/site-icon?domain=${encodeURIComponent(domain)}`}

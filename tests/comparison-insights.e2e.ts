@@ -1,0 +1,193 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, expect } from '@playwright/test';
+import { createApp } from '../server/app.js';
+import { Store } from '../server/storage.js';
+import { Vault } from '../server/vault.js';
+import { jobInput, projectInput, type Observation } from '../server/contracts.js';
+import { comparisonKey, summarize } from '../server/analysis.js';
+import { parsePage } from '../server/audit.js';
+import { navigate } from '../scripts/ui-navigation.js';
+
+test('competitor cells, source flow, platform evidence and page groups follow saved data', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'opengeo-comparisons-'));
+  const store = new Store(directory);
+  const vault = new Vault(directory, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
+  const { app } = await createApp(store, vault);
+  const browser = await chromium.launch({ executablePath: process.env.OPENGEO_TEST_BROWSER || undefined });
+  try {
+    store.set('onboarding', { completed: true });
+    store.set('usageConsent', { enabled: false });
+    store.set('cachedWebsiteIcons', false);
+    const prompts = ['Which workspace for teams?', 'Where to go for a day?'];
+    const topics = prompts.map((prompt, i) => ({ id: randomUUID(), name: i ? 'Day passes' : 'Team rooms',
+      prompts: [prompt], targetUrls: [], competitors: [], status: 'active', createdAt: new Date().toISOString() }));
+    const project = store.createProject(projectInput.parse({ domain: 'example.com', brand: 'Workshop', prompts, competitors: ['example.org'], topics }));
+    const job = store.enqueue(jobInput.parse({ projectId: project.id, kind: 'measure', provider: 'console' }), randomUUID());
+    const answers: Observation[] = prompts.map((prompt, index) => ({
+      id: randomUUID(), projectId: project.id, jobId: job.id, prompt, provider: 'console', model: 'fixture',
+      platform: index ? 'gemini' : 'chat_gpt', answer: index ? 'I recommend Harbor Desk for a day pass.' : 'A team office.',
+      namedInAnswer: false, explicitRecommendation: false, otherChoices: index ? ['Harbor Desk'] : undefined,
+      citations: [{ url: 'https://example.org/team' }, ...(index ? [{ url: 'https://example.com/day' }] : [])],
+      mentioned: !!index, cited: !!index, locale: 'en-US', observedAt: new Date().toISOString(), surface: 'api', costUsd: 0,
+    }));
+    for (const answer of answers) store.put('observation', project.id, job.id, answer);
+    store.setStep(job.id, 'project', 'done', project);
+    store.updateJob(job.id, { status: 'completed', requestedAnswers: 2, result: { metrics: summarize(answers, 2), comparisonKey: comparisonKey(project,job,answers) } });
+    const audit = store.enqueue(jobInput.parse({ projectId: project.id, kind: 'audit' }), randomUUID());
+    for (const path of ['blog/guide', 'products/rooms'])
+      store.put('page', project.id, audit.id, parsePage('https://example.com/' + path, 200, '<title>' + path + '</title>'));
+    store.updateJob(audit.id, { status: 'completed', result: { pages: 2 } });
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 950 } });
+    await page.route('**/*', route => new URL(route.request().url()).origin === address ? route.continue() : route.abort());
+    await page.goto(address);
+    await navigate(page, 'Overview');
+    const cards = page.locator('.measure-select');
+    await expect(cards.getByRole('button', {name:/Named in answers/})).toContainText('0 of 2 answers');
+    await expect(cards.getByRole('button', {name:/Recommended/})).toContainText('0 of 2 answers');
+    await cards.getByRole('button', {name:/Website cited/}).click();
+    await expect(cards.getByRole('button', {name:/Website cited/})).toContainText('1 of 2 answers');
+    await navigate(page, 'Visibility');
+    const chart = page.locator('.visibility-chart');
+    await expect(chart.locator('.chart-readout')).toContainText('Brand presence 50.0%');
+    for (const label of ['Named in answers', 'Recommended']) {
+      await page.getByRole('button', { name: 'Chart measure' }).click();
+      await page.getByRole('option', { name: new RegExp('^' + label) }).click();
+      await expect(chart.locator('.chart-readout')).toContainText(label + ' 0.0%');
+      await expect(chart.locator('.chart-readout')).toContainText('Citations 50.0%');
+      await expect(chart.locator('.chart-data th').nth(1)).toHaveText(label);
+    }
+    await navigate(page, 'Prompts');
+    await expect(page.locator('.prompt-group-head')).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'Connect for AI checks', exact: true })).toHaveCount(1);
+    await expect(page.locator('.prompt-result')).toContainText(['0 mentions / 0 citations', '0 mentions / 1 citation']);
+    await navigate(page, 'Reports');
+    const [csv] = await Promise.all([page.waitForEvent('download'),page.getByRole('button', {name:'Download CSV'}).click()]);
+    let contents = '';
+    for await (const bytes of await csv.createReadStream()) contents += bytes;
+    assert.equal(contents.trim().split('\r\n').length, 2);
+    assert.match(contents.trim(), /,2,2,0,50\.00,0\.00,0\.00,50\.00$/);
+    await csv.delete();
+    await navigate(page, 'Competitors');
+    await expect(page.getByRole('heading', { name: 'Who gets recommended?' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Compare with Harbor Desk' })).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('.rival-grid [data-result="otherOnly"]').click();
+    await expect(page.getByRole('dialog')).toContainText('I recommend Harbor Desk for a day pass.');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Website citations', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Who gets cited?' })).toBeVisible();
+    await expect(page.locator('.competitor-own-benchmark input[type=file]')).toHaveCount(0);
+    await expect(page.locator('.rival-grid [aria-label="No saved answer"]')).toHaveCount(2);
+    await page.locator('.rival-grid [data-result="otherOnly"]').click();
+    await expect(page.getByRole('dialog')).toContainText('A team office.');
+    await expect(page.getByRole('dialog')).not.toContainText('I recommend Harbor Desk for a day pass.');
+    await page.keyboard.press('Escape');
+    await navigate(page, 'Sources');
+    const scope = page.getByLabel('Current measurement scope');
+    await expect(scope.getByText('2 platforms', { exact: true })).toBeVisible();
+    await expect(scope.getByText('ChatGPT', { exact: true })).toHaveCount(0);
+    await scope.getByText('About this check').click();
+    await expect(scope.getByText('Answers from ChatGPT and Gemini.', { exact: true })).toBeVisible();
+    await scope.getByText('About this check').click();
+    await expect(page.locator('.source-flow > svg path')).toHaveCount(3);
+    await expect(page.locator('.source-leader')).toContainText('1 answer links');
+    await page.getByRole('tab', { name: 'By AI platform' }).click();
+    await expect(page.locator('.platform-card')).toHaveCount(2);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await page.locator('.platform-card').filter({ hasText: 'Gemini' }).getByRole('button', { name: /example.org/ }).click();
+    await expect(page.getByText('I recommend Harbor Desk for a day pass.', { exact: true }).first()).toBeVisible();
+    await navigate(page, 'Pages');
+    await page.getByRole('button', { name: 'Filter by Products' }).click();
+    await expect(page.locator('.page-title-button')).toHaveText(['products/rooms']);
+    await page.getByRole('button', { name: 'Show all page types' }).click();
+    await expect(page.locator('.page-title-button')).toHaveCount(2);
+    await expect(page.locator('.page-collections input[type=file]')).toHaveCount(0);
+
+    // A second check covers the same prompt on both platforms, so its reader can compare answers.
+    const comparison = store.enqueue(jobInput.parse({ projectId: project.id, kind: 'measure', provider: 'console' }), randomUUID());
+    const paired = answers.map(answer => ({ ...answer, id: randomUUID(), jobId: comparison.id, prompt: prompts[0] }));
+    paired[0].cached = true;
+    paired.push({ ...answers[1], id: randomUUID(), jobId: comparison.id, answer: 'A day pass.', citations: [], cited: false, mentioned: false, otherChoices: undefined });
+    for (const answer of paired) store.put('observation', project.id, comparison.id, answer);
+    store.setStep(comparison.id, 'project', 'done', project);
+    store.updateJob(comparison.id, { status: 'completed', requestedAnswers: paired.length, result: {
+      metrics: summarize(paired, paired.length), comparisonKey: comparisonKey(project, comparison, paired),
+    } });
+    const inventory = store.enqueue(jobInput.parse({ projectId: project.id, kind: 'audit' }), randomUUID());
+    const paths = ['products/rooms', ...Array.from({ length: 21 }, (_, i) => 'blog/day-pass-' + i)];
+    for (const path of paths)
+      store.put('page', project.id, inventory.id, parsePage('https://example.com/' + path, 200, '<title>' + path + '</title>'));
+    store.updateJob(inventory.id, { status: 'completed', result: { pages: paths.length } });
+    await page.reload();
+    await navigate(page, 'Answers');
+    const cluster = page.locator('.answer-cluster').filter({ hasText: prompts[0] });
+    for (const unit of ['1 source', '2 sources']) {
+      const sources = cluster.getByRole('img', { name: unit, exact: true });
+      await expect(sources.locator('.source-unit')).toBeVisible();
+      await expect(sources).toHaveText(unit);
+    }
+    await expect(cluster.getByText('Reused answer, original date unknown')).toBeVisible();
+    const opener = cluster.getByRole('button', { name: 'Read full answer and sources' }).first();
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    const reader = page.getByRole('dialog', { name: 'Answer and sources' });
+    await expect(reader.getByRole('button', { name: 'Close dialog' })).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(reader.getByRole('button', { name: 'Compare 2 answers' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    const compare = reader.getByRole('tab', { name: /Compare/ });
+    await expect(compare).toBeFocused();
+    await expect(compare).toHaveAttribute('aria-selected', 'true');
+    await expect(reader.locator('.compare-answer')).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(opener).toBeFocused();
+
+    // Two visible links can belong to one answer. Other answers from that platform stay out.
+    await navigate(page, 'Sources');
+    const flow = page.locator('.source-flow');
+    const gemini = flow.getByRole('button', { name: /Read 1 answer from Gemini/ });
+    await expect(gemini).toContainText('2 citations');
+    await page.getByRole('textbox', { name: 'Search sources' }).fill('example.com');
+    await expect(gemini).toContainText('1 citation');
+    await page.getByRole('button', { name: 'See your cited pages and prompts' }).click();
+    const ownSource = page.getByRole('dialog', { name: 'example.com' });
+    await expect(ownSource).toContainText('/day');
+    await ownSource.getByRole('tab', { name: /Prompts/ }).click();
+    await expect(ownSource).toContainText(prompts[0]);
+    await expect(ownSource).not.toContainText(prompts[1]);
+    await page.keyboard.press('Escape');
+    await expect(ownSource).toHaveCount(0);
+    await expect(flow.getByRole('button', { name: /ChatGPT did not cite/ })).toBeDisabled();
+    await gemini.click();
+    await expect(page.locator('.answer-cluster .answer-open')).toHaveCount(1);
+    await expect(page.locator('.answer-preview')).toContainText('I recommend Harbor Desk for a day pass.');
+
+    await navigate(page, 'Pages');
+    await page.getByRole('button', { name: 'Filter by Articles' }).click();
+    const heading = page.locator('.page-group-heading');
+    const titles = page.locator('.page-title-button');
+    await expect(heading).toHaveCount(1);
+    await expect(heading).toBeInViewport();
+    const visited = new Set(await titles.allTextContents());
+    for (const expected of [10, 1]) {
+      await page.getByRole('button', { name: 'Next Articles pages' }).click();
+      await expect(titles).toHaveCount(expected);
+      await expect(heading).toBeFocused();
+      await expect(page.locator('.topbar')).toBeInViewport({ ratio: 1 });
+      await expect(titles.first()).toBeInViewport({ ratio: 1 });
+      for (const title of await titles.allTextContents()) visited.add(title);
+    }
+    assert.deepEqual([...visited].sort(), paths.slice(1).sort());
+  } finally {
+    await browser.close();
+    await app.close();
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

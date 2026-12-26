@@ -1,12 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { Store } from "./storage.js";
-import { projectInput, providers, jobKinds, contentTask, opportunityDetails } from "./contracts.js";
+import { projectInput, providers, jobKinds, contentTask, opportunityDetails, consoleFindingEvidence } from "./contracts.js";
+import { editPlan, matchesEditTarget } from "./page-edits.js";
 import { publicUrl, isPublicEvidenceUrl, viewerDestination } from "./network.js";
 import { portableJobResult } from "./portable-results.js";
 import { summarize } from "./analysis.js";
 import { normalizeTopics } from "./topics.js";
 import { topicNames } from "./topic-migration.js";
+import { validPromptOrigins } from "./prompt-origins.js";
 import { portableReview } from "./portable-reviews.js";
 const date = z.string().datetime({ offset: true });
 const id = z.string().min(1).max(200);
@@ -54,12 +56,20 @@ const observation = z
     webSearchConfirmed: z.boolean().optional(),
     searchQueries: z.array(z.string().min(1)).optional(),
     mentioned: z.boolean(),
+    namedInAnswer: z.boolean().optional(),
+    explicitRecommendation: z.boolean().optional(),
+    otherChoices: z.array(z.string().trim().min(1).max(100)).optional(),
     mentionMethod: z.enum(['visible_prose', 'contextual_prose']).optional(),
     ambiguousName: z.literal(true).optional(),
     cited: z.boolean(),
     costUsd: z.number().nullable(),
   })
-  .strict();
+  .strict()
+  .refine(row => row.explicitRecommendation !== true || row.namedInAnswer === true,
+    'A recommended brand must be named in the answer.')
+  .refine(row => !row.otherChoices || (row.explicitRecommendation !== undefined &&
+    new Set(row.otherChoices.map(name => name.normalize('NFKC').toLowerCase())).size === row.otherChoices.length),
+    'Each choice must occur once in a classified answer.');
 const sourceEvidence = z.object({ id, jobId: id, url: safeUrl, title: z.string(), text: z.string(),
   fetchedAt: date, provenance: z.literal("managed_public_page") }).strict();
 const finding = z
@@ -78,10 +88,12 @@ const finding = z
     status: z.enum(["open", "doing", "done"]),
     kind: z.string(),
     planOrder: z.number().int().nonnegative().optional(),
+    planGroup: z.number().int().nonnegative().optional(),
     opportunity: opportunityDetails.optional(),
     remoteId: id.optional(),
     evidenceAsOf: z.string().nullable().optional(),
     remoteScanId: id.optional(),
+    consoleEvidence: consoleFindingEvidence.optional(),
   })
   .strict();
 const content = z
@@ -90,6 +102,7 @@ const content = z
     jobId: id.optional(),
     topic: z.string(),
     task: contentTask.optional(),
+    editPlan: editPlan.optional(),
     locale: projectInput.shape.locale.optional(),
     markdown: z.string(),
     brief: z.string(),
@@ -152,7 +165,7 @@ export const migrationPackage = z
     format: z.literal("opengeo-project"),
     version: z.literal(1),
     exportedAt: date,
-    project: z.preprocess(value => topicNames(value, true), projectInput.extend({ id, createdAt: date })),
+    project: z.preprocess(value => topicNames(value, true), projectInput.extend({ id, createdAt: date }).refine(validPromptOrigins, { message: "Each source must match a different tracked prompt.", path: ["promptOrigins"] })),
     jobs: z.array(z.preprocess(value => topicNames(value), job)),
     pages: z.array(page),
     sourceEvidence: z.array(sourceEvidence).default([]),
@@ -173,7 +186,9 @@ export function previewImport(store: Store, input: unknown) {
   for (const row of data.findings) if (row.targetUrl) publicUrl(row.targetUrl);
   for (const row of data.content) {
     if (row.task?.targetUrl) publicUrl(row.task.targetUrl);
-    if (row.task?.findingId && !data.findings.some(finding => finding.id === row.task!.findingId && finding.targetUrl === row.task!.targetUrl))
+    if (row.editPlan && (!matchesEditTarget(row.task, row.editPlan) || row.markdown))
+      throw new Error('Page suggestions must belong to the reviewed page and stay separate from article drafts.');
+    if (row.task?.findingId && !data.findings.some(finding => finding.id === row.task!.findingId && finding.targetUrl === (row.task!.targetUrl ?? '')))
       throw new Error('Draft references an unknown opportunity or a different target page');
   }
   const jobs = new Set(data.jobs.map((j) => j.id));
@@ -231,7 +246,7 @@ export function importProject(store: Store, input: unknown) {
   return store.db.transaction(() => {
     const prior = store.setting<string | null>("import:" + digest, null);
     const existing = prior && store.findProject(prior);
-    if (existing) return { project: existing, replayed: true };
+    if (existing) return { project: store.project(existing.id), replayed: true };
     const { id: oldId, createdAt, ...configuration } = data.project;
     const project = store.createProject(configuration);
     const ids = new Map<string, string>();

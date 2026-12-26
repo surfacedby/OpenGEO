@@ -6,21 +6,30 @@ mkdirSync("assets", { recursive: true });
 writeFileSync("assets/Inter-OFL.txt", readFileSync("node_modules/@fontsource/inter/LICENSE"));
 const identity = JSON.parse(readFileSync("brand/identity.json", "utf8"));
 const escape = (value) => value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
-const symbol = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title"><title id="title">' + escape(identity.name) + '</title><path fill="' + identity.primary + '" fill-rule="evenodd" d="' + identity.symbolPath + '"/></svg>';
-writeFileSync("public/logo.svg", symbol);
+const symbol = `<svg role="img" aria-labelledby="title" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><title id="title">${escape(identity.name)}</title><defs>
+<linearGradient id="a" x2=".84" y2=".7"><stop stop-color="#9e70ff"/><stop offset=".59" stop-color="#673af2"/><stop offset="1" stop-color="#4f20d0"/></linearGradient>
+<linearGradient id="b" x1=".86" y1=".82" x2=".18" y2=".22"><stop stop-color="#b678ff"/><stop offset="1" stop-color="#8438ed"/></linearGradient>
+<radialGradient id="c"><stop stop-color="#1b0b63"/><stop offset="1" stop-color="#4315b8"/></radialGradient>
+</defs><path fill="url(#c)" fill-rule="evenodd" d="${identity.symbolPaths[0]}"/>
+<path fill="url(#a)" d="${identity.symbolPaths[1]}"/>
+<path fill="url(#b)" d="${identity.symbolPaths[2]}"/></svg>`;
+writeFileSync("public/logo.svg", symbol + "\n");
+const body = symbol.slice(symbol.indexOf('<defs>'), -6);
+const mark = (color) => '<g transform="scale(.5)">' + (color === identity.primary ? body :
+  body.replace(/<defs>[\s\S]*?<\/defs>/, '').replace(/url\(#[abc]\)/g, color)) + '</g>';
 writeFileSync("assets/identity.json", JSON.stringify(identity, null, 2) + "\n");
 for (const [name, color] of [
   ["symbol", identity.primary],
   ["symbol-ink", identity.ink],
   ["symbol-white", "#ffffff"],
 ])
-  writeFileSync("assets/" + name + ".svg", symbol.replace(identity.primary, color));
+  writeFileSync("assets/" + name + ".svg", symbol.replace(body, '<g transform="scale(2)">' + mark(color) + '</g>'));
 // The bundled open font supplies outlined letters; release SVGs contain no font dependency.
 const font = opentype.loadSync(
-  resolve("node_modules/@fontsource/inter/files/inter-latin-500-normal.woff"),
+  resolve("node_modules/@fontsource/inter/files/inter-latin-700-normal.woff"),
 );
-const outlined = font.getPath(identity.name, 80, 47, 44, { letterSpacing: -0.018 }), word = outlined.toPathData(3), width = Math.ceil(outlined.getBoundingBox().x2 + 8);
-const base = /<path[^>]+\/>/.exec(symbol)[0];
+const outlined = font.getPath(identity.name, 80, 47, 44, { letterSpacing: -0.046 }), word = outlined.toPathData(3), width = Math.ceil(outlined.getBoundingBox().x2 + 8);
+const base = mark(identity.primary);
 for (const [name, color, ink] of [
   ["wordmark", identity.primary, identity.ink],
   ["wordmark-ink", identity.ink, identity.ink],
@@ -29,7 +38,7 @@ for (const [name, color, ink] of [
   writeFileSync(
     "assets/" + name + ".svg",
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + width + ' 64" role="img" aria-labelledby="title"><title id="title">' + escape(identity.name) + '</title>' +
-      base.replace(identity.primary, color) +
+      mark(color) +
       '<path fill="' +
       ink +
       '" d="' +

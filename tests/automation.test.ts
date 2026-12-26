@@ -22,6 +22,7 @@ test("CLI and MCP review the same saved work and cannot resume uncertain request
   const cli = (...args: string[]) => run(process.execPath, [resolve("node_modules/tsx/dist/cli.mjs"), "server/cli.ts", ...args], { env });
   try {
     await runtime.runner.stop(); runtime.scheduler.stop(); runtime.usage.setEnabled(false);
+    runtime.runner.providers.vault.set("openrouter", { key: "synthetic-automation-fixture" });
     const project = runtime.store.createProject(projectInput.parse({ domain: "example.com", brand: "Example" }));
     const job = runtime.store.enqueue(jobInput.parse({ projectId: project.id, kind: "content", provider: "openrouter", maxCostUsd: 1 }), "automation");
     runtime.store.setStep(job.id, "draft", "started");

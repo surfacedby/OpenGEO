@@ -8,10 +8,12 @@ import "./workspace.css";
 import "./journey.css";
 import "./ui/layout.css";
 import { App } from "./App";
+import { DesktopQuitNotice } from "./DesktopQuitNotice";
 import { ErrorBoundary } from "./ErrorBoundary";
 import identity from "../brand/identity.json";
 createRoot(document.getElementById("root")!).render(
   <ErrorBoundary fullScreen title={identity.name + " could not open this view"}>
     <App />
+    <DesktopQuitNotice />
   </ErrorBoundary>,
 );

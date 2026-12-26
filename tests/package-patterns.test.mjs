@@ -16,8 +16,11 @@ test('desktop packager patterns retain application files and exclude private sou
     assert.equal(filter(file, statSync(file)), expected, relative);
   };
   try {
-    for (const file of ['desktop/main.cjs', 'assets/app-icon.ico', 'dist/assets/app.js', 'dist-server/main.js', 'package.json']) check(file, application, true);
-    for (const file of ['.env', 'private/settings.json', 'server/main.ts', 'tests/core.test.ts']) check(file, application, false);
+    for (const file of ['desktop/main.cjs', 'assets/identity.json', 'assets/app-icon.ico', 'assets/app-icon.png', 'assets/Inter-OFL.txt',
+      'dist/assets/app.js', 'dist/logo.svg', 'dist-server/main.js',
+      'package.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) check(file, application, true);
+    for (const file of ['.env', 'private/settings.json', 'server/main.ts', 'tests/core.test.ts', 'assets/dashboard-preview.png',
+      'assets/connections-preview.png', 'assets/workspace-preview.webp', 'assets/wordmark-preview.png']) check(file, application, false);
     check('node_modules/better-sqlite3/build/Release/better_sqlite3.node', dependencies, true);
     for (const file of ['node_modules/better-sqlite3/bin/cached.node', 'node_modules/zod/src/index.ts', 'node_modules/example/tests/fixture.json']) check(file, dependencies, false);
   } finally { rmSync(root, { recursive: true, force: true }); }

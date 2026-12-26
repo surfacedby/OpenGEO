@@ -18,25 +18,27 @@ try {
   const page = await browser.newPage({ viewport: { width: 1360, height: 960 } });
   const failures: string[] = []; page.on("pageerror", (error) => failures.push(error.message));
   await page.goto("http://127.0.0.1:" + (runtime.app.server.address() as any).port);
-  await page.getByRole("heading", { name: "Power your AI visibility workspace", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Add your website", exact: true }).waitFor();
   assert.equal(await page.getByRole("navigation", { name: "Main navigation" }).count(), 0);
-  assert.equal(await page.getByRole("button", { name: "Continue", exact: true }).isDisabled(), true);
-  await page.getByRole("button", { name: "Continue without AI", exact: true }).click();
-  await page.getByRole("heading", { name: "Which website are you improving?", exact: true }).waitFor();
-  assert.deepEqual(await page.getByRole("list", { name: "Setup progress" }).locator("strong").allTextContents(), ["Connection", "Website", "Review"]);
+  assert.equal(await page.getByRole("button", { name: "Save website", exact: true }).isDisabled(), true);
+  await page.getByText("Brand name and language", { exact: true }).click();
   await page.getByRole("textbox", { name: "Website", exact: true }).fill("127.0.0.1");
   await page.getByRole("textbox", { name: "Brand name", exact: true }).fill("Example");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Save website", exact: true }).click();
   await page.getByText("Review the highlighted fields.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("textbox", { name: "Website", exact: true }).getAttribute("aria-invalid"), "true");
   assert.equal(runtime.store.projects().length, 0);
   await page.getByRole("button", { name: /^Website: Enter a public/ }).click();
   assert.equal(await page.getByRole("textbox", { name: "Website", exact: true }).evaluate(element => element === document.activeElement), true);
   await page.getByRole("textbox", { name: "Website", exact: true }).fill("example.com");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByRole("heading", { name: "Ready for your first check?", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Save website", exact: true }).click();
+  await page.getByRole("heading", { name: "What do buyers ask?", exact: true }).waitFor();
+  assert.deepEqual(await page.getByRole("list", { name: "Setup progress" }).locator("strong").allTextContents(), ["Website", "Questions", "Review"]);
+  assert.equal(runtime.store.jobs().length, 0);
+  await page.getByRole("button", { name: "Review website health", exact: true }).click();
+  await page.getByRole("heading", { name: "Check your website", exact: true }).waitFor();
   await page.reload();
-  await page.getByRole("heading", { name: "Ready for your first check?", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Check your website", exact: true }).waitFor();
   assert.equal(runtime.store.projects().length, 1, "Reloading setup keeps the same website");
   await page.getByRole("button", { name: "Check website health", exact: true }).click();
   await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();
@@ -56,8 +58,10 @@ try {
   const foreground = luminance(activeNavigationColors.foreground), background = luminance(activeNavigationColors.background);
   const activeNavigationContrast = (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
   assert.ok(activeNavigationContrast >= 4.5, "Active navigation text meets the normal-text contrast threshold");
-  await navigate(page, 'Scans');
-  assert.equal(await page.getByRole("button", { name: "Checking your website...", exact: true }).isDisabled(), true);
+  await navigate(page, 'Pages');
+  await page.getByRole("heading", { name: "Pages", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Stop discovery", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Check website health", exact: true }).count(), 0, "An active audit cannot be started twice");
   await navigate(page, 'Overview');
   await page.getByRole("heading", { name: "Your site audit is queued", exact: true }).waitFor();
   // The app reads `/workspace?pages=lazy`; a glob ending in `/workspace` would never match the query string.
@@ -131,7 +135,16 @@ try {
   await page.getByRole("heading", { name: "Your connections" }).waitFor();
   assert.equal(await page.getByRole("tab", { name: "Connections", exact: true }).getAttribute("aria-selected"), "true");
   assert.deepEqual(await page.locator(".provider-card h2").allTextContents(), ["ChatGPT", "SurfacedBy", "DataForSEO", "OpenRouter", "DeepSeek"]);
+  const scheduleList = "**/api/schedules";
+  await page.route(scheduleList, route => route.abort("failed"));
   await page.getByRole("tab", { name: "Schedules", exact: true }).click();
+  const failedList = page.getByRole("alert").filter({ hasText: "Couldn’t refresh your saved schedules and websites." });
+  await failedList.waitFor();
+  assert.equal(await page.getByText("Schedule your first check", { exact: true }).count(), 0, "A failed list is not an empty schedule");
+  assert.equal(await page.getByRole("button", { name: "Add schedule", exact: true }).isDisabled(), true);
+  await page.unroute(scheduleList);
+  await failedList.getByRole("button", { name: "Try again" }).click();
+  await page.getByText("Schedule your first check", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Add schedule", exact: true }).click();
   assert.equal(await page.getByRole("button", { name: "Schedule connection", exact: true }).count(), 0);
   assert.equal(await page.locator('input[name="project"]').inputValue(), runtime.store.projects()[0].id);
@@ -173,7 +186,8 @@ try {
   assert.equal(await page.getByRole("button", { name: "Save schedule", exact: true }).isEnabled(), true);
   await page.getByRole("button", { name: "Content", exact: true }).click();
   await page.getByRole("heading", { name: "Content", exact: true }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "Actions", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("main").getByRole("button", { name: "Actions", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Actions", exact: true }).count(), 1);
   // Explicit synthetic user records exercise the real editor and SQLite save path.
   const projectId = runtime.store.projects()[0].id, jobId = runtime.store.jobs()[0].id;
   const draft = { id: randomUUID(), topic: "Synthetic documentation draft", markdown: "# Draft\n\nOriginal text.", brief: "A short brief.", createdAt: new Date().toISOString(), locale: "en-US", reviewCurrent: true, sourceEvidence: [], review: { issues: [{ claim: "Synthetic disputed claim", reason: "Needs supporting evidence", evidenceIds: [] }] } };
@@ -215,7 +229,7 @@ try {
   const observation: Observation = { id: randomUUID(), projectId, jobId: measurement.id, locale: 'en-US', costUsd: 0, surface: 'api', prompt: "Synthetic question", answer: "Synthetic answer text.", platform: "chat_gpt", provider: "chatgpt", model: "test-model", observedAt: new Date().toISOString(), citations: [], retrieval: "model_only", mentioned: false, cited: false };
   runtime.store.put("observation", projectId, measurement.id, observation);
   await page.getByRole("button", { name: "Refresh workspace", exact: true }).click();
-  await page.getByRole("button", { name: "Responses", exact: true }).click();
+  await navigate(page, "Answers");
   await page.locator(".answer-meta").getByText("ChatGPT", { exact: true }).waitFor();
   await page.getByRole("textbox", { name: "Search answers", exact: true }).fill("unmatched phrase");
   await page.getByRole("heading", { name: "No matching answers", exact: true }).waitFor();
@@ -229,7 +243,7 @@ try {
   await navigate(page, 'Overview');
   await page.getByRole('button', { name: 'Review paused analysis', exact: true }).click();
   await page.getByRole('heading', { name: 'Continue your saved analysis', exact: true }).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Analyze evidence', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Find opportunities', exact: true }).count(), 0);
   assert.equal(runtime.store.jobs(projectId).filter(job => job.kind === 'diagnose').length, 1);
   runtime.store.updateJob(diagnosis.id, { status: 'completed', result: { measurementJobId: measurement.id } });
   const finding = { id: randomUUID(), projectId, jobId: diagnosis.id, title: 'Explain the example domain purpose', description: 'A synthetic recommendation grounded in the example domain page.', priority: 'medium', targetUrl: 'https://example.com/', evidenceIds: [], steps: ['Review the existing explanation before editing.'], confidence: 'inferred', status: 'open', kind: 'analysis' };
@@ -237,7 +251,7 @@ try {
   runtime.store.put('finding', projectId, measurement.id, { ...finding, id: randomUUID(), jobId: measurement.id, title: 'Legacy missing mention signal', kind: 'visibility' });
   runtime.store.put('finding', projectId, jobId, { ...finding, id: randomUUID(), jobId, title: 'Synthetic technical page check', kind: 'heading' });
   await page.getByRole('button', { name: 'Refresh workspace', exact: true }).click();
-  await navigate(page, 'Opportunities');
+  await navigate(page, 'Actions');
   await page.locator('.improvement-group > summary').getByText(finding.title, { exact: true }).waitFor();
   assert.equal(await page.getByText('Legacy missing mention signal', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Synthetic technical page check', { exact: true }).count(), 0);
@@ -246,9 +260,9 @@ try {
   await page.getByRole('button', { name: 'Draft page copy', exact: true }).click();
   await page.getByRole('heading', { name: 'Connect a provider to continue', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
-  await page.getByRole('heading', { name: 'Opportunities', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Actions', exact: true }).waitFor();
   assert.equal(runtime.store.artifacts(projectId, 'content').length, 2);
-  await navigate(page, 'Scans');
+  await navigate(page, 'Pages');
   // Page checks are listed per page; a page's open checks appear once its review button is opened.
   await page.getByRole('button', { name: '1 to review', exact: true }).click();
   await page.getByText('Synthetic technical page check', { exact: true }).waitFor();
@@ -262,10 +276,10 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await page.getByRole("button", { name: "Mobile website", exact: true }).click();
   await page.getByRole("option", { name: /example.com/ }).click();
-  await navigate(page, "Settings");
+  await navigate(page, "App settings");
   await page.getByRole("heading", { name: "Your connections" }).waitFor();
   assert.equal(await page.evaluate(() => document.querySelector('main')!.scrollWidth > document.querySelector('main')!.clientWidth), false);
-  console.log("UI verified: connection-first setup, local-only path, restart recovery, one free audit, contextual actions, keyboard selectors, provider order, schedules, draft review, unsaved-edit recovery and mobile layout.");
+  console.log("UI verified: website-first setup, local-only path, restart recovery, one free audit, contextual actions, keyboard selectors, provider order, schedules, draft review, unsaved-edit recovery and mobile layout.");
 } catch (error) {
   const failedPage = browser.contexts()[0]?.pages()[0];
   if (failedPage) {

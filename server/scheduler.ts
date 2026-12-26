@@ -21,7 +21,20 @@ export type Schedule = z.infer<typeof scheduleInput> & {
   id: string;
   nextAt: string;
   lastError?: string;
+  lastMissed?: { dueAt: string; reason: string } | { dueAt: string; caughtUpAt: string };
+  connectionId?: string | null;
 };
+export type ScheduleWithHistory = Schedule & {
+  lastSuccessfulAt?: string;
+  latestStatus?: Job['status'];
+  historyUnavailable?: true;
+};
+
+function checkQuestions(store: Store, job: Schedule['job']) {
+  const scope = topicScope(store.project(job.projectId), job.topicId);
+  if ((job.kind === 'measure' || job.kind === 'recheck') && !scope.prompts.length)
+    throw new ProviderError('setup', 'Save at least one question in Prompts before scheduling a visibility check.');
+}
 export function nextRun(s: z.infer<typeof scheduleInput>, now = new Date()) {
   new Intl.DateTimeFormat("en", { timeZone: s.timezone });
   const expr =
@@ -54,10 +67,51 @@ export function scheduledBudgetCeiling(store: Store, job: Job) {
   return ceilings.length ? Math.min(...ceilings) : undefined;
 }
 export class Scheduler {
+  private static readonly disconnected = "No provider was connected when this schedule was upgraded. Connect your provider in Settings, then remove and recreate this schedule.";
   private timer: ReturnType<typeof setInterval> | undefined;
-  constructor(readonly store: Store) {}
+  constructor(readonly store: Store) {
+    // Bind existing schedules before Settings can replace the active key.
+    // Waiting for the first due time would attach them to the new account.
+    const schedules = this.list();
+    let changed = false;
+    for (const schedule of schedules) {
+      if (schedule.connectionId !== undefined || !schedule.job.provider || !store.connectionId) continue;
+      // An explicit null keeps a later startup from silently adopting a different account.
+      schedule.connectionId = store.connectionId(schedule.job.provider) ?? null;
+      if (schedule.connectionId === null) schedule.lastError = Scheduler.disconnected;
+      changed = true;
+    }
+    if (changed) store.set("schedules", schedules);
+  }
   list() {
     return this.store.setting<Schedule[]>("schedules", []);
+  }
+  /** Only this schedule's own jobs count. Walk back to its latest completed run,
+   * reading just the status and timestamp rather than loading saved answers. */
+  listWithHistory(): ScheduleWithHistory[] {
+    const schedules: ScheduleWithHistory[] = this.list();
+    if (!schedules.length) return schedules;
+    const runs = this.store.setting<Record<string, string[]>>('scheduleRuns', {});
+    const byId = new Map(schedules.map(schedule => [schedule.id, schedule]));
+    const read = this.store.db.prepare(`SELECT status,
+      CASE WHEN status = 'completed' THEN json_extract(body, '$.updatedAt') END AS completedAt
+      FROM jobs WHERE id = ? AND project_id = ?`);
+    // Keys end in the schedule-local YYYY-MM; each month's IDs are appended in dispatch order.
+    for (const key of Object.keys(runs).sort().reverse()) {
+      const schedule = byId.get(key.split(':')[0]);
+      if (!schedule || schedule.lastSuccessfulAt || schedule.historyUnavailable) continue;
+      const ids = runs[key];
+      for (let index = ids.length - 1; index >= 0; index--) {
+        const row = read.get(ids[index], schedule.job.projectId) as { status: Job['status']; completedAt: string | null } | undefined;
+        if (!row || (row.status === 'completed' && (!row.completedAt || !Number.isFinite(Date.parse(row.completedAt))))) {
+          schedule.historyUnavailable = true;
+          break;
+        }
+        schedule.latestStatus ??= row.status;
+        if (row.completedAt) { schedule.lastSuccessfulAt = row.completedAt; break; }
+      }
+    }
+    return schedules;
   }
   add(raw: unknown, requestKey: string = randomUUID()) {
     const input = scheduleInput.parse(raw);
@@ -72,8 +126,11 @@ export class Scheduler {
         if (!existing) throw new ProviderError("setup", "This schedule was removed. Start a new schedule if you want to run it again.");
         return existing;
       }
-      topicScope(this.store.project(input.job.projectId), input.job.topicId);
-      const s = { ...input, id: randomUUID(), nextAt: nextRun(input) };
+      checkQuestions(this.store, input.job);
+      if (input.job.provider && input.job.provider !== "chatgpt" && !withinUsdBudget(input.monthlyBudgetUsd, [input.job.maxCostUsd]))
+        throw new z.ZodError([{ code: 'custom', path: ['monthlyBudgetUsd'], message: 'The monthly maximum must cover at least one run.' }]);
+      const connectionId = input.job.provider && this.store.connectionId && this.store.approvedConnection(input.job.provider);
+      const s = { ...input, id: randomUUID(), nextAt: nextRun(input), ...(connectionId && { connectionId }) };
       this.store.set("schedules", [...this.list(), s]);
       this.store.set("scheduleRequest:" + key, { input, id: s.id });
       return s;
@@ -124,7 +181,12 @@ export class Scheduler {
       const committed = jobs.map(job => committedCost(this.store, job));
       const due = s.nextAt;
       s.nextAt = nextRun(s, now);
-      if (
+      const current = s.job.provider && this.store.connectionId?.(s.job.provider);
+      if (s.connectionId === null) {
+        s.lastError = Scheduler.disconnected;
+      } else if (s.connectionId && current !== s.connectionId) {
+        s.lastError = "The connection changed. Switch back or create a schedule for the new connection.";
+      } else if (
         s.job.provider &&
         s.job.provider !== "chatgpt" &&
         !withinUsdBudget(s.monthlyBudgetUsd, [...committed, s.job.maxCostUsd])
@@ -135,22 +197,29 @@ export class Scheduler {
       } else {
         let job: Job;
         try {
-          if (s.job.topicId) topicScope(this.store.project(s.job.projectId), s.job.topicId);
+          checkQuestions(this.store, s.job);
           job = this.store.enqueue(s.job, "schedule:" + s.id + ":" + due);
         } catch (error) {
           // A website's current state can refuse its occurrence while other schedules are due.
           if (!(error instanceof ProviderError)) throw error;
           s.lastError = error.message;
+          s.lastMissed = { dueAt: due, reason: s.lastError };
           changed = true;
           continue;
         }
         runs[s.id + ":" + month] = ids.concat(job.id);
+        if (current) s.connectionId = current;
         this.store.set("scheduleRuns", runs);
         const approvals = this.store.setting<Record<string, number>>("scheduleBudgetApprovals", {});
         approvals[s.id + ":" + month] ??= s.monthlyBudgetUsd;
         this.store.set("scheduleBudgetApprovals", approvals);
         delete s.lastError;
+        // A delayed tick alone is not a missed run. Only coalesce when another
+        // scheduled occurrence has actually come due in the selected time zone.
+        if (Date.parse(nextRun(s, new Date(due))) <= now.getTime())
+          s.lastMissed = { dueAt: due, caughtUpAt: now.toISOString() };
       }
+      if (s.lastError) s.lastMissed = { dueAt: due, reason: s.lastError };
       changed = true;
     }
     if (changed) this.store.set("schedules", schedules);

@@ -2,8 +2,8 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { ChartColumn, Check, ChevronDown, ChevronLeft, ChevronRight, FileText, Globe, Lightbulb, Link, MessagesSquare, Minus, ScanSearch, Search, Target, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react';
 import { pointChange, shortDate } from '../format';
 
-export function PageHeader({ title, description, icon: Icon, children }: { title: string; description: string; icon: LucideIcon; children?: ReactNode }) {
-  return <div className="page-heading"><div className="page-heading-copy"><span className="page-icon"><Icon size={22} aria-hidden="true" /></span><div><h1>{title}</h1><p>{description}</p></div></div>{children}</div>;
+export function PageHeader({ title, description, children }: { title: string; description: string; children?: ReactNode }) {
+  return <div className="page-heading"><div className="page-heading-copy"><div><h1>{title}</h1><p>{description}</p></div></div>{children}</div>;
 }
 
 export function Disclosure({ label, children, onOpenChange, defaultOpen = false }: { label: string; children: ReactNode; onOpenChange?: (open: boolean) => void; defaultOpen?: boolean }) {
@@ -36,9 +36,6 @@ export function Pagination({ page, total, pageSize, label, unit, onChange }: { p
   </nav>;
 }
 
-export function ActionCard({ title, description, icon: Icon, children }: { title: string; description: string; icon: LucideIcon; children: ReactNode }) {
-  return <Section className="action-card"><Icon size={24} aria-hidden="true" /><h2>{title}</h2><p>{description}</p><div className="button-row">{children}</div></Section>;
-}
 
 export function Tabs<T extends string>({ label, value, items, onChange, panelId }: { label: string; value: T; items: { value: T; label: string; count?: number; icon?: LucideIcon }[]; onChange: (value: T) => void; panelId: string }) {
   const id = useId();
@@ -61,7 +58,7 @@ export function Tabs<T extends string>({ label, value, items, onChange, panelId 
   })}</div>;
 }
 
-const metricIcons: Record<string, LucideIcon> = { 'Brand mentions': MessagesSquare, 'Website citations': Link, 'Answers collected': Check, Opportunities: Lightbulb, 'Answers remaining': MessagesSquare, 'Cited websites': Globe, 'Your cited pages': FileText, 'Answers citing you': Link, 'Target pages cited': Target };
+const metricIcons: Record<string, LucideIcon> = { 'Brand presence': MessagesSquare, 'Website citations': Link, 'Answers collected': Check, Opportunities: Lightbulb, 'Answers remaining': MessagesSquare, 'Cited websites': Globe, 'Your cited pages': FileText, 'Answers citing you': Link, 'Target pages cited': Target };
 
 /** Deltas come from the server's same-scope comparison, not adjacent check values. */
 export function MetricCard({ title, value, detail, points, since, tone = 'mention' }: { title: string; value: string; detail: string; points?: number | null; since?: string; tone?: 'mention' | 'citation' }) {

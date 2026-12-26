@@ -33,7 +33,15 @@ try {
   const page = await browser.newPage({ viewport: { width: 390, height: 780 } });
   const failures: string[] = []; page.on("pageerror", error => failures.push(error.message));
   await page.goto("http://127.0.0.1:" + (runtime.app.server.address() as any).port);
-  await navigate(page, "Settings");
+  await page.route("**/api/access", route => route.abort());
+  await navigate(page, "App settings");
+  const retryAccess = page.getByRole("button", { name: "Retry access check" });
+  await retryAccess.waitFor();
+  await page.unroute("**/api/access");
+  const access = page.waitForResponse(response => response.url().endsWith("/api/access") && response.ok());
+  await retryAccess.click();
+  assert.deepEqual(await (await access).json(), { remote: false });
+  await retryAccess.waitFor({ state: "hidden" });
   const card = page.locator(".provider-card.console");
   await card.getByRole("button", { name: "Connect", exact: true }).click();
   await card.getByRole("button", { name: "I have a key", exact: true }).click();
@@ -47,6 +55,7 @@ try {
   await card.getByLabel("API key", { exact: true }).fill("synthetic-console-key");
   await card.getByRole("button", { name: "Verify & connect", exact: true }).click();
   await page.getByRole("button", { name: "Verifying connection...", exact: true }).waitFor();
+  assert.equal(await card.getByLabel("API key", { exact: true }).isDisabled(), true);
   assert.equal(await page.locator(".provider-card.chatgpt").getByRole("button", { name: "Continue with ChatGPT", exact: true }).isDisabled(), true);
   assert.equal(requests, 1);
   release();
@@ -68,6 +77,11 @@ try {
   await page.getByRole("button", { name: "Schedule connection", exact: true }).click();
   assert.equal(await page.getByRole("option", { name: "ChatGPT", exact: true }).count(), 0);
   await page.getByRole("option", { name: "SurfacedBy", exact: true }).click();
+  await page.getByRole("button", { name: "Schedule answer platform", exact: true }).click();
+  await page.getByRole("option", { name: "Example Engine", exact: true }).click();
+  assert.equal(requests, 4, "The schedule uses one capabilities snapshot for workflows and platforms");
+  await page.getByText("Save at least one question in Prompts for example.com before scheduling a visibility check.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Save schedule", exact: true }).isDisabled(), true);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   contentAvailable = true;
   await page.getByRole("tab", { name: "Connections", exact: true }).click();
@@ -84,6 +98,12 @@ try {
   await platforms.getByText("Connect to see available engines", { exact: true }).waitFor();
   assert.deepEqual(await platforms.locator("span").allTextContents(), ["Connect to see available engines"]);
   assert.equal(await card.getByText("Platform availability could not be checked.", { exact: true }).count(), 0);
+  await page.getByRole("tab", { name: "Data & privacy", exact: true }).click();
+  await page.getByLabel("Import backup or project").setInputFiles({
+    name: "incomplete.json", mimeType: "application/json", buffer: Buffer.from("{"),
+  });
+  await page.getByRole("alert").filter({ hasText: "This file is not valid JSON." }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Import reviewed work", exact: true }).count(), 0);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   assert.deepEqual(failures, []);
   console.log("Actual browser verified: connection mutation guard, capability failure, explicit retry, capability-aware schedules, refreshed supported platforms, disconnect cleanup and mobile layout. No paid requests.");

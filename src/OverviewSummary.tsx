@@ -1,26 +1,100 @@
-import { ArrowRight, Link, LoaderCircle, MessagesSquare, PauseCircle } from 'lucide-react';
-import { CoverageRing } from './ui/Primitives';
+import { answerMatches } from './answer-groups';
+import { displayPlatformKey } from '../server/platforms.js';
+import { useState } from 'react';
+import { analysisInProgress } from '../server/portable-results';
+import { ArrowRight, ChevronRight, Lightbulb, MessagesSquare, Quote } from 'lucide-react';
 import type { Presentation } from '../server/presentation';
-import type { Job } from '../server/contracts';
-import { completedMeasurement } from '../server/portable-results';
+import type { Finding, Job, Project } from '../server/contracts';
+import type { PublicObservation as Answer } from '../server/public-results';
+import { availableMeasures, groupAnswers, matching, measures, type Measure } from './visibility-model';
+import { CheckTrend } from './CheckTrend';
+import { platformLabel, ProviderIcon } from './provider-ui';
+import { SiteIcon } from './SiteIcon';
+import './overview.css';
 
-/** The overview reads the same mutually exclusive outcome counts as the evidence panels. */
-export function OverviewSummary({ brand, presentation, collected, missing, active, onAnswers, onCheck }: { brand: string; presentation: Presentation; collected: number; missing: number; active?: Job; onAnswers: () => void; onCheck: () => void }) {
-  const cited = presentation.outcomes.find(group => group.kind === 'cited')?.count ?? 0;
-  if (active) return <section className="overview-activity" aria-label="Current activity">
-    {active.status === 'paused' ? <PauseCircle size={24} aria-hidden="true" /> : <LoaderCircle size={24} className="loading-spin" aria-hidden="true" />}
-    <div className="overview-summary-copy">
-      <h2>{active.status === 'paused' ? 'Your visibility check needs attention' : completedMeasurement(active) ? 'Turning your answers into useful next steps' : `Checking where AI recommends ${brand}`}</h2>
-      <p role="status">{active.progress || 'Preparing your questions. Answers are saved as they arrive.'}</p>
+type Snapshot = { project: Project; presentation: Presentation; observations: Answer[]; measurementId?: string };
+type Dashboard = Snapshot & {
+  next?: Finding; active?: Job; pausedAnalysis?: Job; analyzing: boolean; openAction(finding: Finding): void;
+  evidence(ids: string[], label: string): void; visit(page: string): void;
+};
+
+export function overviewCaption(rows: Answer[], missing: number, collecting: boolean) {
+  const n = new Set(rows.map(r => r.prompt)).size;
+  const platforms = [...new Set(rows.map(r => platformLabel(r.platform)))];
+  const coverage = missing ? ' ' + missing + (collecting ? ' pending.' : ' missing from this check.') : '';
+  return n + (n === 1 ? ' question' : ' questions') + (platforms.length > 1 ? ' across ' + platforms.length + ' platforms' : ' on ' + platforms[0]) + '.' + coverage;
+}
+
+function NextStep({project, observations, next, active, pausedAnalysis, analyzing, openAction, evidence, visit}: Dashboard) {
+  const prompt = next?.consoleEvidence?.prompt ?? observations.find(row => next?.evidenceIds.includes(row.id))?.prompt;
+  const answers = observations.filter(r => next?.evidenceIds.includes(r.id) || (prompt && r.prompt === prompt));
+  const missing = observations.filter(row => answerMatches(row, 'absent'));
+  const example = prompt ?? (!next && missing[0]?.prompt);
+  const rows = next ? answers : missing;
+  const followUp = active && analysisInProgress(active);
+  const busy = !!active || !!pausedAnalysis || analyzing;
+  return <article className="studio-panel next-action" aria-label={active ? "Current activity" : undefined}>
+    <div className="next-copy">
+      <span className="next-step-label"><Lightbulb size={17}/>{busy ? 'Current activity' : 'Next step'}</span>
+      <h2>{busy ? active?.status === 'paused' ? 'Your visibility check needs attention' : pausedAnalysis ? 'Your analysis is paused' : 'Your check is in progress' :
+        next?.title ?? (missing.length ? 'See who gets picked instead' : 'Check how your brand comes across')}</h2>
+      <p>{busy ? active?.status === 'paused' && followUp ? 'Review the paused check to continue your recommendations' : active?.progress || pausedAnalysis?.progress || 'Reviewing answers and pages for changes you can make.' :
+        next?.opportunity?.benefit ?? next?.description ?? (missing.length ?
+          `${missing.length} of ${observations.length} answers left out ${project.brand}. Look at the choices and sources those answers included.` :
+          'Open the answers to see which features come up, what people might misunderstand and which pages support the claims.')}</p>
+      {!busy && example && <blockquote>{example}</blockquote>}
+      {!busy && rows.length > 0 && <button className="text-button" onClick={() => evidence(rows.map(r => r.id), next?.title ?? 'Brand absent')}>
+        <Quote size={15} />Read {rows.length} {rows.length === 1 ? 'answer' : 'answers'}</button>}
+      <button className="primary" onClick={() => busy ? visit(active && !followUp ? 'Visibility' : 'Opportunities') : next ? openAction(next) : visit(missing.length ? 'Competitors' : 'Responses')}>
+        {busy ? active?.status === 'paused' ? 'Review paused check' : pausedAnalysis ? 'Review paused analysis' : 'View current check' : next ? 'Review action' : missing.length ? 'Compare competitors' : 'Read answers'}<ArrowRight size={15} />
+      </button>
     </div>
-    <button className="secondary" onClick={onCheck}>{active.status === 'paused' ? 'Review paused check' : 'View current check'}<ArrowRight size={16} /></button>
-  </section>;
-  return <section className="overview-summary" aria-label="Your visibility at a glance">
-    <div className="overview-summary-copy">
-      <h2>{collected ? cited ? <>{brand} is a source in <strong>{cited} of {collected}</strong> collected answers.</> : <>{brand} has no website citations in this check.</> : <>Does AI recommend {brand}?</>}</h2>
-      <p>{collected ? `${missing ? `${missing} requested answers are still missing. ` : ''}Explore the answers, see who gets cited, and find your next improvement.` : 'Ask the questions your customers ask. See when your brand appears, who gets recommended instead and what you can improve.'}</p>
-      <button className="summary-action" onClick={collected ? onAnswers : onCheck}>{collected ? 'Explore your answers' : 'Check your AI visibility'}<ArrowRight size={16} /></button>
-    </div>
-    <div className="overview-summary-visual">{collected ? <><CoverageRing count={cited} total={collected} label="collected answers cite your website" /><span><Link size={15} /> Website citations</span></> : <><MessagesSquare size={48} strokeWidth={1.5} /><strong>Get discovered</strong><span>Your brand in AI search</span></>}</div>
-  </section>;
+  </article>;
+}
+
+export function OverviewSummary(props: Dashboard) {
+  const { project, presentation, observations, measurementId, evidence, visit } = props;
+  const options = availableMeasures(observations);
+  const [choice, select] = useState<Measure>(options.includes("recommendationRate") ? "recommendationRate" : options[0]);
+  const selected = options.includes(choice) ? choice : options[0];
+  const [expanded, setExpanded] = useState(false);
+  const open = (rows: Answer[], label: string) => evidence(rows.map(r => r.id), label);
+  const {groups, byTopic} = groupAnswers(observations, project.topics);
+  const platforms = [...new Set(observations.map(r => displayPlatformKey(r.platform)))];
+  const metric = measures[selected].name;
+  return <div className="overview-grid">
+    <CheckTrend rows={observations} history={presentation.history} measurementId={measurementId} projectId={project.id} open={open} selected={selected} select={select} />
+    <NextStep {...props} />
+    <section className="studio-panel topic-heatmap">
+      <header><h2>{metric} by {byTopic ? 'topic' : 'prompt'}</h2>
+        <button className="text-button" aria-label="Manage prompts" onClick={() => visit('Prompts')}>Prompts <ArrowRight size={14} /></button></header>
+      <div className="heat-scroll">
+        <table><thead><tr><th>{byTopic ? 'Topic or prompt' : 'Prompt'}</th>
+          {platforms.map(platform => <th key={platform}><span><ProviderIcon provider={platform} size={14} />{platformLabel(platform)}</span></th>)}
+          <th>Total</th></tr></thead>
+          <tbody>{groups.slice(0, expanded ? groups.length : 5).map(({name,rows},i) => <tr key={i}>
+            <th scope="row"><button onClick={() => open(rows,name)}><MessagesSquare size={14} /><span>{name}</span></button></th>
+            {platforms.map(platform => {
+              const cell = rows.filter(r => displayPlatformKey(r.platform) === platform);
+              const count = matching(cell,selected).length;
+              return <td key={platform}>{cell.length ?
+                <button data-tone={Math.ceil(count * 4 / cell.length)} aria-label={name + ', ' + platformLabel(platform) + ', ' + metric + ' in ' + count + ' of ' + cell.length + ' answers'}
+                  onClick={() => open(cell, name + ' · ' + platformLabel(platform))}>{count}/{cell.length}</button> : <span aria-label="No answers">—</span>}</td>;
+            })}
+            <td>{Math.round(matching(rows, selected).length * 100 / rows.length)}%</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      {groups.length > 5 && <button className="text-button" onClick={() => setExpanded(v => !v)}>{expanded ? 'Show less' : 'Show all ' + groups.length}</button>}
+    </section>
+    <section className="studio-panel top-sources">
+      <header><h2>Most cited websites</h2><button className="text-button" onClick={() => visit('Sources')}>All sources <ArrowRight size={14}/></button></header>
+      {presentation.domains.slice(0,5).map(source => <button key={source.key} onClick={() => evidence(source.observationIds,source.label)}>
+        <SiteIcon projectId={project.id} domain={source.key} size={22}/><strong>{source.label}</strong>
+        <span className="cite-meter"><i style={{width:source.answerRate + '%'}} /></span>
+        <span>{source.answers} {source.answers === 1 ? 'answer' : 'answers'}</span><ChevronRight size={14}/>
+      </button>)}
+      {!presentation.domains.length && <p>No website links appeared in these answers.</p>}
+    </section>
+  </div>;
 }

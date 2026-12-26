@@ -143,9 +143,26 @@ try {
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => failures.push(error.message));
+  await page.addInitScript(() => {
+    // The initial response includes the chosen website. Loading it again used
+    // to remove the entire chart between the first paint and the next request.
+    const observer = new MutationObserver(records => {
+      for (const record of records) for (const node of Array.from(record.removedNodes)) {
+        if (node instanceof Element && (node.matches('.check-trend') || node.querySelector('.check-trend')))
+          document.documentElement.dataset.trendRemoved = 'true';
+      }
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
   await page.goto(
     "http://127.0.0.1:" + (runtime.app.server.address() as any).port,
   );
+  await page.locator('.check-trend').waitFor();
+  assert.equal(await page.locator('.trend-column').count(), 5);
+  assert.equal(await page.locator('.trend-column button[aria-label*="Incomplete check"]').count(), 1);
+  await page.evaluate(() => document.fonts.ready);
+  assert.equal(await page.locator('html').getAttribute('data-trend-removed'), null, 'Overview must stay mounted after its first load');
+  await navigate(page, "Visibility");
   await page
     .getByRole("heading", { name: "Visibility over time", exact: true })
     .waitFor();
@@ -183,7 +200,7 @@ try {
     .getByRole("button", { name: "Named without a link", exact: false })
     .click();
   assert.equal(await page.locator(".compact-answer").count(), 1);
-  await navigate(page, "Overview");
+  await navigate(page, "Visibility");
   assert.equal(
     await page.locator('.visibility-chart > svg path[fill="none"]').count(),
     4,
@@ -191,7 +208,7 @@ try {
   );
   await page.locator(".visibility-chart circle[role=button]").first().focus();
   assert.match(await page.locator(".chart-readout").innerText(), /25\.0%/);
-  const mentionsLegend = page.getByRole('button', { name: /^Brand mentions / });
+  const mentionsLegend = page.getByRole('button', { name: /^Brand presence / });
   const citationsLegend = page.getByRole('button', { name: /^Website citations / });
   await citationsLegend.click();
   assert.equal(await citationsLegend.getAttribute('aria-pressed'), 'false');
@@ -226,15 +243,15 @@ try {
       "Visibility",
       "Prompts",
       "Topics",
-      "Responses",
+      "Answers",
       "Sources",
       "Competitors",
-      "Scans",
-      "Opportunities",
+      "Pages",
+      "Actions",
       "Content",
       "Reports",
       "Brand",
-      "Settings",
+      "App settings",
     ]) {
       await navigate(page, view);
       await page.getByRole("heading", { name: view === 'Topics' ? 'Prompts' : view, exact: true }).waitFor();
@@ -275,15 +292,12 @@ try {
         false,
         `${view} at ${width}px`,
       );
-      assert.equal(
-        await page
-          .locator("main button:visible")
-          .evaluateAll((elements) =>
-            elements.some(
-              (element) => element.getBoundingClientRect().width < 24,
-            ),
-          ),
-        false,
+      assert.deepEqual(
+        await page.locator("main button:visible").evaluateAll(elements => elements
+          .filter(element => element.getBoundingClientRect().width < 24)
+          .map(element => [element.className, element.getBoundingClientRect().width])),
+        [],
+        `Small click targets on ${view} at ${width}px`,
       );
       assert.deepEqual(await page.locator('.page-heading').evaluateAll(headings => headings.flatMap(heading => {
         const bounds = heading.getBoundingClientRect();
@@ -297,6 +311,19 @@ try {
         fullPage: view === "Overview",
       });
       // The workspace scrolls inside main, so a page screenshot alone misses lower panels.
+      if (view === 'Reports') {
+        const dates = await page.locator('.report-scroll').evaluate(element => {
+          const box = element.getBoundingClientRect();
+          return Array.from(element.querySelectorAll('.report-bars-by-check span'), label => {
+            const rect = label.getBoundingClientRect();
+            return rect.right <= box.left || rect.left >= box.right ? 'hidden'
+              : rect.left >= box.left - 1 && rect.right <= box.right + 1 ? 'visible' : 'clipped';
+          });
+        });
+        assert.equal(dates.length, 5);
+        assert.equal(dates.at(-1), 'visible');
+        assert.ok(!dates.includes('clipped'), `Report date clipped at ${width}px`);
+      }
       const charts = page.locator('.visibility-chart > svg');
       for (let index = 0; index < await charts.count(); index++) {
         const chart = charts.nth(index);
@@ -313,7 +340,7 @@ try {
       }
       await page.locator('main').evaluate(element => { element.scrollTop = element.scrollHeight; });
       await page.screenshot({ path: join(output, `${view.toLowerCase()}-bottom-${width}.png`) });
-      if (view === 'Settings') {
+      if (view === 'App settings') {
         for (const tab of ['Schedules', 'Data & privacy', 'About']) {
           await page.getByRole('tab', { name: tab, exact: true }).click();
           await page.getByRole('tabpanel').waitFor();
@@ -321,7 +348,7 @@ try {
           await page.getByRole('tabpanel').screenshot({ path: join(output, `settings-${tab.replaceAll(/[^a-z]/gi, '-')}-${width}.png`) });
         }
       }
-      if (view === "Overview") {
+      if (view === "Visibility") {
         await page
           .getByRole("heading", { name: "What the answers say", exact: true })
           .evaluate((heading) =>
@@ -349,8 +376,10 @@ try {
     await page.getByRole("button", { name: width === 1360 ? "Topic" : "Mobile topic", exact: true }).click();
     await page.getByRole("option", { name: new RegExp(topic.name) }).click();
     await page.getByText("Showing 3 of 4 questions", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Check these 3 questions", exact: true }).waitFor();
-    for (const view of ["Visibility", "Responses", "Sources", "Competitors"]) {
+    // This workspace has saved answers but no provider connection. A topic must not offer an unusable check.
+    await page.getByRole("button", { name: "Connect for AI checks", exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Check this topic", exact: true }).count(), 0);
+    for (const view of ["Visibility", "Answers", "Sources", "Competitors"]) {
       await navigate(page, view);
       await page.getByRole("heading", { name: view, exact: true }).waitFor();
       await page.locator(".workspace-loading").waitFor({ state: "hidden" });
@@ -391,7 +420,7 @@ try {
     0,
   );
   await page.getByRole('textbox', { name: 'Add a competitor website', exact: true }).fill('example.net');
-  await page.getByRole('button', { name: 'Add website', exact: true }).click();
+  await page.locator('main').getByRole('button', { name: 'Add website', exact: true }).click();
   await page.getByText('Comparison website added.', { exact: true }).waitFor();
   assert.deepEqual(runtime.store.project(project.id).competitors, [
     "iana.org",
@@ -442,7 +471,7 @@ try {
       exact: true,
     })
     .click();
-  await page.getByRole("heading", { name: "Responses", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Answers", exact: true }).waitFor();
   assert.equal(await page.locator(".compact-answer").count(), 4);
   const answerOpener = page.getByRole('button', { name: 'Read full answer and sources', exact: true }).first();
   await answerOpener.focus();
@@ -461,7 +490,11 @@ try {
   await page.getByRole('dialog', { name: 'Answer and sources', exact: true }).waitFor({ state: 'detached' });
   assert.equal(await answerOpener.evaluate(element => element === document.activeElement), true, 'Closing the drawer restores keyboard focus');
   for (const [label, count] of [['Cited', 2], ['Named only', 1], ['Not mentioned', 1], ['All answers', 4]] as const) {
-    await page.getByRole('group', { name: 'Filter answers by outcome' }).getByRole('button', { name: new RegExp('^' + label) }).click();
+    const options = page.getByRole('button', { name: 'Filter answers by outcome', exact: true });
+    if (await options.isVisible()) {
+      await options.click();
+      await page.getByRole('option', {name: label + ' (' + count + ')', exact:true}).click();
+    } else await page.getByRole('group', { name: 'Filter answers by outcome' }).getByRole('button', { name: new RegExp('^' + label) }).click();
     assert.equal(await page.locator('.compact-answer').count(), count);
   }
   await page
@@ -548,7 +581,7 @@ try {
   runtime.store.put('finding', project.id, diagnosis.id, finding);
   runtime.store.put('finding', project.id, audit.id, { ...finding, id: randomUUID(), jobId: audit.id, title: 'Synthetic heading check', kind: 'heading' });
   await page.getByRole('button', { name: 'Refresh workspace', exact: true }).click();
-  await navigate(page, 'Scans');
+  await navigate(page, 'Pages');
   await page.getByRole('textbox', { name: 'Search audited pages' }).fill('does-not-exist');
   await page.getByRole('heading', { name: 'No matching pages', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Clear search', exact: true }).click();
@@ -560,10 +593,10 @@ try {
   await page.getByRole('button', { name: 'Show all pages', exact: true }).click();
   for (const width of [1360, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const view of ['Scans', 'Opportunities', 'Content']) {
+    for (const view of ['Pages', 'Actions', 'Content']) {
       await navigate(page, view);
-      if (view === 'Opportunities') await page.locator('.improvement-group > summary').getByText(finding.title, { exact: true }).waitFor();
-      if (view === 'Scans') {
+      if (view === 'Actions') await page.locator('.improvement-group > summary').getByText(finding.title, { exact: true }).waitFor();
+      if (view === 'Pages') {
         await page.getByRole('button', { name: 'Example domain', exact: true }).click();
         await page.getByText('Synthetic heading check', { exact: true }).waitFor();
         await page.screenshot({ path: join(output, `page-details-${width}.png`) });
@@ -580,7 +613,7 @@ try {
     await page.setViewportSize({ width, height: 900 });
     await page.getByRole('button', { name: width === 1360 ? 'Website' : 'Mobile website', exact: true }).click();
     await page.getByRole('option', { name: /example.org/ }).click();
-    for (const view of ['Overview', 'Visibility', 'Topics', 'Responses', 'Sources', 'Competitors', 'Scans', 'Opportunities', 'Content', 'Reports']) {
+    for (const view of ['Overview', 'Visibility', 'Topics', 'Answers', 'Sources', 'Competitors', 'Pages', 'Actions', 'Content', 'Reports']) {
       await navigate(page, view);
       await page.getByRole('heading', { name: view === 'Topics' ? 'Prompts' : view, exact: true }).waitFor();
       await page.locator('.workspace-loading').waitFor({ state: 'hidden' });

@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import { analysisState, projectFindings } from "./console-report.js";
+import { actionPlan, checkPlan, orderedTasks, prepareTasks } from './analysis-plan.js';
 import { z } from "zod";
 import { withoutEvidenceList } from './finding-text.js';
 import { Store } from "./storage.js";
@@ -25,7 +28,7 @@ import { consoleContent } from "./console-content.js";
 import { consoleCompetitors } from "./console-competitors.js";
 import { consoleOpportunities } from "./console-opportunities.js";
 import { consoleMeasurement, collectCancelledMeasurement } from "./console-measurement.js";
-import { cancelConsoleManaged, managedStep } from "./console-managed.js";
+import { cancelConsoleManaged, managedStep, pendingEstimate } from "./console-managed.js";
 import { creditUnitUsd, creditsUsd, creditsWithinBudget } from './console-pricing.js';
 import { multiplyUsd, sumUsd, withinUsdBudget } from './usd.js';
 import {
@@ -44,6 +47,7 @@ const consoleScanBinding = z.object({ scan_id: z.string().regex(/^[a-z0-9_-]+$/i
 const consoleScanReceipt = consoleScanBinding.extend({ credits_charged: z.number().int().nonnegative() }).passthrough();
 const consoleCheckStatus = z.object({
   id: z.string(), domain_id: z.string(), status: z.string().min(1),
+  report: z.unknown().optional(),
   answers_total: z.unknown().optional(), completed_at: z.unknown().optional(), visibility_score: z.unknown().optional(),
 });
 type ConsoleAnswerCheckpoint = { observations: number; observationIds: [string, string][]; reportedPrompts?: string[] };
@@ -112,22 +116,6 @@ export function parseJson(text: string) {
     text.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, ""),
   );
 }
-/** Related changes to one page share a task while retaining distinct instructions and supporting evidence. */
-export function mergePageTasks<T extends { targetPageId: string; title: string; priority: 'high' | 'medium' | 'low'; evidenceIds: string[]; steps: string[]; opportunity?: { type: string } }>(recommendations: T[]) {
-  const tasks = new Map<string, T>();
-  const normalized = (text: string) => text.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
-  const priorities = { high: 0, medium: 1, low: 2 };
-  for (const recommendation of recommendations) {
-    const key = JSON.stringify([recommendation.targetPageId, normalized(recommendation.title), recommendation.opportunity?.type]);
-    const prior = tasks.get(key);
-    if (!prior) { tasks.set(key, { ...recommendation }); continue; }
-    const steps = new Map(prior.steps.map(step => [normalized(step), step]));
-    for (const step of recommendation.steps) if (!steps.has(normalized(step))) steps.set(normalized(step), step);
-    tasks.set(key, { ...prior, priority: priorities[recommendation.priority] < priorities[prior.priority] ? recommendation.priority : prior.priority,
-      evidenceIds: [...new Set([...prior.evidenceIds, ...recommendation.evidenceIds])], steps: [...steps.values()] });
-  }
-  return [...tasks.values()];
-}
 type Slot = { id: string; abort: AbortController; done: Promise<void> };
 export class Runner {
   private crawlPolicies = new Map<string, CrawlPolicies>();
@@ -137,6 +125,11 @@ export class Runner {
   private askSlots = new Map<string, Slot>();
   isWorking(id: string) {
     return this.active?.id === id || this.askSlots.has(id) || this.cancelling.has(id);
+  }
+  /** Cancellation marks the job stopped locally before the final receipt and
+   * answers arrive. Keep the same connection for that entire exchange. */
+  hasActiveProvider(provider: NonNullable<Job["provider"]>) {
+    return this.store.jobs().some(job => job.provider === provider && (job.status === "running" || this.isWorking(job.id)));
   }
   hasActiveProject(projectId: string) {
     return [this.active, ...this.askSlots.values()].some(slot => slot && this.store.job(slot.id).projectId === projectId) ||
@@ -149,8 +142,12 @@ export class Runner {
     readonly providers: Providers,
     readonly researchFetch = crawlFetch,
   ) {
+    if (providers.vault) store.connectionId = provider => providers.vault.connectionId(provider);
     for (const job of store.jobs()) {
       if (!["measure", "recheck"].includes(job.kind) || !["chatgpt", "openrouter"].includes(job.provider ?? "")) continue;
+      // Only an interrupted collection needs recovery. Settled checks can have
+      // hundreds of full answer bodies saved in their individual steps.
+      if (store.step(job.id, "measurement-result")?.state === "done") continue;
       const snapshot = store.step(job.id, "project");
       if (!snapshot?.body) continue;
       const project: Project = JSON.parse(snapshot.body);
@@ -254,6 +251,7 @@ export class Runner {
   }
   async recoverConsoleSubmission(id: string) {
     const job = this.store.job(id);
+    this.store.project(job.projectId);
     const step = this.store.step(id, 'console-domain');
     if (job.provider !== 'console' || !['paused', 'cancelled'].includes(job.status) ||
         !this.consoleResumeBlock(id) || step?.state !== 'done' || !step.body)
@@ -275,31 +273,55 @@ export class Runner {
     const paid = creditsUsd(receipt.data.credits_charged, this.consoleScanCreditUnit(job));
     if (!withinUsdBudget(job.maxCostUsd, [paid])) throw unconfirmedConsoleScanError();
     return this.store.db.transaction(() => {
+      this.store.project(job.projectId);
       if (this.cancelling.has(id) || !['paused', 'cancelled'].includes(this.store.job(id).status) || !this.consoleResumeBlock(id))
         throw new ProviderError('in_progress', 'Wait for the check to finish changing before recovering it.');
       this.store.setStep(id, 'console-scan', 'done', receipt.data);
       return this.store.updateJob(id, { spentUsd: paid, progress: 'Original check and charge confirmed.' });
     })();
   }
+  /** Returning the same opaque tag with consent prevents an intervening
+   * account switch from silently redirecting a queued or paused request. */
+  private changedConnection(job: Job) {
+    if (!job.provider || !this.store.connectionId) return undefined;
+    const saved = this.store.step(job.id, "connection");
+    const current = this.store.connectionId(job.provider);
+    // Older queues have no account tag. A login present at upgrade does not
+    // establish which account was approved, so require review before spending.
+    return current && saved?.body && JSON.parse(saved.body) === current ? undefined : current ?? null;
+  }
   resumePreview(id: string) {
     const job = this.store.job(id);
+    const connectionChange = this.changedConnection(job);
+    const connectionLabel = job.provider === 'chatgpt' && connectionChange
+      ? this.providers.connections.profiles().profiles.find((profile: { id: string }) => profile.id === connectionChange)?.label as string | undefined
+      : undefined;
     const uncertain = this.store.db.prepare("SELECT COUNT(*) AS count FROM steps WHERE job_id=? AND " +
       "(state='started' OR (step='console-scan' AND state='approved-retry'))").get(id) as { count: number };
-    return { maxCostUsd: job.maxCostUsd, spentUsd: job.spentUsd, uncertainRequests: uncertain.count, provider: job.provider, reason: job.error,
+    return { maxCostUsd: job.maxCostUsd, spentUsd: job.spentUsd, uncertainRequests: uncertain.count, provider: job.provider, reason: job.error, connectionChange, connectionLabel,
+      estimate: pendingEstimate(this, job),
       scheduledBudgetCeilingUsd: scheduledBudgetCeiling(this.store, job), blockedReason: this.consoleResumeBlock(id)?.message ?? null,
       canRecoverConsoleSubmission: job.provider === 'console' && this.store.step(id, 'console-domain')?.state === 'done' };
   }
-  resume(id: string, reviewed: boolean, maxCostUsd?: number) {
+  resume(id: string, reviewed: boolean, maxCostUsd?: number, confirmedConnection?: string) {
     const job = this.store.job(id);
+    this.store.project(job.projectId);
     const stoppedDiscovery = job.status === 'cancelled' && job.kind === 'audit' && job.background && !job.provider;
     if (job.status !== "paused" && !stoppedDiscovery) throw new Error("Only paused jobs or stopped website discovery can resume");
     if (this.cancelling.has(id)) throw new ProviderError('in_progress', 'Wait for website discovery to finish stopping before resuming.');
     const block = this.consoleResumeBlock(id);
     if (block) throw block;
-    if (this.resumePreview(id).uncertainRequests && !reviewed)
+    const preview = this.resumePreview(id);
+    if (preview.connectionChange === null)
+      throw new ProviderError('auth', 'Reconnect your provider in Settings before resuming.');
+    if (confirmedConnection !== preview.connectionChange || (confirmedConnection && !reviewed))
+      throw new ProviderError('review', 'The connection changed. Reopen this review to confirm which account to use.');
+    if (preview.uncertainRequests && !reviewed)
       throw new ProviderError("review", "Review uncertain provider requests before resuming.");
     if (job.error === "approval" && !reviewed)
       throw new ProviderError("review", "Approve the displayed estimate before starting paid work.");
+    if (preview.estimate === null || preview.estimate && Date.parse(preview.estimate.expiresAt) <= Date.now())
+      throw new ProviderError("estimate", "There is no current estimate. Cancel this run and request a new price. No work was submitted.");
     if (maxCostUsd !== undefined && (!Number.isFinite(maxCostUsd) || maxCostUsd < Math.max(job.maxCostUsd, job.spentUsd) || maxCostUsd > 10000))
       throw new ProviderError("budget", "The new budget must cover the current ceiling and completed work.");
     if (job.kind === 'ask' && maxCostUsd !== undefined && maxCostUsd !== job.maxCostUsd)
@@ -307,7 +329,7 @@ export class Runner {
     return this.store.db.transaction(() => {
     if (job.kind === 'audit' && job.background && this.store.jobs(job.projectId).some(other =>
       other.id !== id && other.kind === 'audit' && other.background && ['queued', 'running', 'paused'].includes(other.status)))
-      throw new ProviderError('in_progress', 'Another website discovery is saved for this brand. Follow it in Scans before resuming this one.');
+      throw new ProviderError('in_progress', 'Another website discovery is saved for this brand. Follow it in Pages before resuming this one.');
     const scheduledCeiling = scheduledBudgetCeiling(this.store, job);
     if (scheduledCeiling !== undefined && Math.max(maxCostUsd ?? job.maxCostUsd, job.spentUsd) > scheduledCeiling)
       throw new ProviderError("budget", "This run would exceed its approved monthly schedule budget. Keep it paused or start a separately approved manual run.");
@@ -320,6 +342,7 @@ export class Runner {
       if (quote?.state !== "done") throw new ProviderError("estimate", "A current estimate is required.");
       this.store.setStep(id, managedStep(job, "approval"), "done", JSON.parse(quote.body!).id);
     }
+    if (confirmedConnection) this.store.setStep(id, "connection", "done", confirmedConnection);
     return this.store.updateJob(id, {
       status: "queued",
       error: null,
@@ -329,12 +352,7 @@ export class Runner {
     })();
   }
   async tick() {
-    const queued = this.store
-      .jobs()
-      .reverse()
-      .filter((j) => j.status === "queued" && (!j.availableAt || Date.parse(j.availableAt) <= Date.now()))
-      // A yielded crawl rejoins at its next ready time, behind work already waiting.
-      .sort((a, b) => Date.parse(a.availableAt ?? a.createdAt) - Date.parse(b.availableAt ?? b.createdAt));
+    const queued = this.store.readyJobs();
     const runs: Promise<void>[] = [];
     for (const job of queued.filter((j) => j.kind === "ask")) {
       if (this.askSlots.size >= Runner.askLane) break;
@@ -356,6 +374,11 @@ export class Runner {
     else this.active = slot;
     this.store.updateJob(job.id, { status: "running", error: null, progress: "Starting" });
     try {
+      const change = this.changedConnection(job);
+      if (change === null)
+        throw new ProviderError('connection_changed', 'Connect your provider in Settings, then review this run before resuming.');
+      if (change !== undefined)
+        throw new ProviderError('connection_changed', 'Your connection changed. Switch back or review the current account before continuing.');
       const saved = this.store.step(job.id, "project");
       const project: Project = saved?.body
         ? JSON.parse(saved.body)
@@ -411,7 +434,7 @@ export class Runner {
         }
         const error = e instanceof ProviderError ? e.code : "workflow";
         this.store.updateJob(job.id, {
-          status: e instanceof ProviderError ? "paused" : "failed",
+          status: e instanceof ProviderError && !["estimate_expired", "retention_expired", "recommendation_changed"].includes(error) ? "paused" : "failed",
           error,
           progress:
             e instanceof ProviderError
@@ -617,27 +640,29 @@ export class Runner {
       );
     const { original, task } = this.contentRequest(job, project);
     const model = await this.contentModel(job);
-    const latest = this.store
-      .jobs(project.id)
-      .find((j) => j.kind === "audit" && j.status === "completed");
     const sourceIds = new Set<string>(original?.sourceEvidence?.map((s: any) => s.id) ?? []);
-    const managedSources = this.store.artifacts<import("./contracts.js").ManagedSourceEvidence>(project.id, "source");
-    const finding = task.findingId ? this.store.findings(project.id).find(row => row.id === task.findingId) : undefined;
-    const sourcePages = sourceIds.size ? [...this.store.pages(project.id), ...managedSources].filter(p => sourceIds.has(p.id))
-      : [...draftPages(this.store, project.id, latest?.id, finding?.evidenceIds), ...managedSources.filter(source => finding?.evidenceIds.includes(source.id))];
     const topic = original?.topic ?? job.topic ?? project.brand;
     const savedSources = this.store.step(job.id, "content-sources");
-    if (!savedSources?.body && !sourcePages.length) throw new Error("Complete a local audit first");
     const sourceBudget = Math.min(65000, Math.floor((model.contextLength - 10000 - Buffer.byteLength(project.knowledge + (original?.markdown ?? "") + JSON.stringify(task), "utf8")) / 2));
     let selected;
     if (savedSources?.body) selected = JSON.parse(savedSources.body);
     else if (original && sourceIds.size) {
+      // A revision must retain the original sources even after a newer crawl. Fetch
+      // only those records, preserving the local-then-managed evidence order.
+      const pinned = this.store.evidenceRecords(project.id, [...sourceIds]);
+      const sourcePages = [...pinned.pages, ...pinned.sources];
       if (sourcePages.length !== sourceIds.size) throw new ProviderError("evidence", "Some original sources are missing. Restore them before revising this draft.");
       const sources = sourcePages.map(page => ({ id: page.id, url: page.url, title: page.title.slice(0, 500), text: page.text.slice(0, 8000) }));
       if (Buffer.byteLength(JSON.stringify(sources), "utf8") > sourceBudget)
         throw new ProviderError("context", "Choose a model with more room to preserve this draft's original sources. No request was sent.");
       selected = { sources, coverage: original.sourceCoverage ?? { pagesAvailable: sources.length, pagesUsed: sources.length, excerpts: true } };
-    } else selected = contentSources(sourcePages, topic, sourceBudget, task.targetUrl ? [task.targetUrl] : []);
+    } else {
+      const latest = this.store.jobs(project.id).find(j => j.kind === "audit" && j.status === "completed");
+      const finding = task.findingId ? this.store.findings(project.id).find(row => row.id === task.findingId) : undefined;
+      const sourcePages = draftPages(this.store, project.id, latest?.id, finding?.evidenceIds);
+      if (!sourcePages.length) throw new Error("Complete a local audit first");
+      selected = contentSources(sourcePages, topic, sourceBudget, task.targetUrl ? [task.targetUrl] : []);
+    }
     if (!savedSources) this.store.setStep(job.id, "content-sources", "done", selected);
     const sources: { id: string; url: string; title: string; text: string }[] = selected.sources;
     const context = {
@@ -751,7 +776,7 @@ export class Runner {
   ensureAnalysisWebsite(job: Job, project: Project, website = this.analysisPages(project)) {
     if (website.pages.length) return true;
     if (website.audit && !['queued', 'running'].includes(website.audit.status))
-      throw new ProviderError('evidence', 'Your answers are saved. The website check found no readable public pages; review it in Scans before continuing recommendations.');
+      throw new ProviderError('evidence', 'Your answers are saved. The website check found no readable public pages. Review it in Pages before continuing recommendations.');
     if (this.store.project(project.id).domain !== project.domain)
       throw new ProviderError('evidence', 'Your answers are saved. The website address changed during this scan; start a check for the new address.');
     const audit = this.store.db.transaction(() => {
@@ -763,7 +788,7 @@ export class Runner {
       this.store.setStep(job.id, 'analysis-audit', 'done', read.id);
       return read;
     })();
-    if (!['queued', 'running'].includes(audit.status)) throw new ProviderError('evidence', 'Your answers are saved. The website check could not supply readable pages; review it in Scans before continuing recommendations.');
+    if (!['queued', 'running'].includes(audit.status)) throw new ProviderError('evidence', 'Your answers are saved. The website check could not supply readable pages. Review it in Pages before continuing recommendations.');
     return false;
   }
   /** Recommendation phases share the calling job's budget and durable provider receipts. */
@@ -786,7 +811,7 @@ export class Runner {
         const { pages, remaining } = await verifyResearchPages(this.store, job, project, inventory?.pages, !!inventory?.audit?.render,
           signal, this.crawlPolicies.get(job.id)!, this.researchFetch);
         if (remaining) return { waitingForWebsite: true, remainingPages: remaining, measurementJobId: latest.id };
-        if (!pages.length) throw new ProviderError("evidence", "Your answers are saved. None of the checked pages are publicly readable. Review your website in Scans before preparing recommendations.");
+        if (!pages.length) throw new ProviderError("evidence", "Your answers are saved. None of the checked pages are publicly readable. Review your website in Pages before preparing recommendations.");
         const home = pages.find(page => page.status >= 200 && page.status < 300 && new URL(page.url).pathname === '/');
         const shared = { brand: project.brand, aliases: project.aliases, locale: project.locale, businessNotes: project.knowledge.slice(0, 4000),
           siteOverview: home ? { id: home.id, url: home.url, title: home.title, headings: home.h1, text: home.text.slice(0, 3500) } : null,
@@ -952,61 +977,32 @@ export class Runner {
         return true;
       });
       if (omittedSuggestions) result.uncertainties.push(omittedSuggestions + ' suggestions were left out because their supporting evidence could not be verified.');
-      result.recommendations = mergePageTasks(result.recommendations);
-      if (result.recommendations.length > 1) {
-        const candidates = result.recommendations.map((item, index) => ({
+      const priorPlan = this.store.step(job.id, 'consolidation-batches');
+      const legacyPlan = this.store.step(job.id, 'consolidate');
+      const batchesOnDisk = priorPlan?.body ? JSON.parse(priorPlan.body) : undefined;
+      const { candidates: tasks, additional } = prepareTasks(result.recommendations,
+        batchesOnDisk?.flat().length ?? (legacyPlan ? 0 : undefined));
+      const plan: z.infer<typeof actionPlan> = { groups: [] };
+      if (tasks.length === 1) plan.groups.push({ primaryIndex: 0, indices: [0] });
+      if (tasks.length > 1) {
+        const candidates = tasks.map((item, index) => ({
           index, title: item.title, summary: item.description.slice(0, 200), type: item.opportunity?.type,
           target: sources.find(page => page.id === item.targetPageId)!.url,
         }));
-        const planSchema = z.object({ groups: z.array(z.object({
-          primaryIndex: z.number().int().nonnegative(), indices: z.array(z.number().int().nonnegative()).min(1),
-        }).strict()) }).strict();
-        const priorPlan = this.store.step(job.id, 'consolidation-batches');
-        const legacyPlan = this.store.step(job.id, 'consolidate');
-        const candidateBatches: typeof candidates[] = priorPlan?.body ? JSON.parse(priorPlan.body) : legacyPlan ? [candidates]
-          : evidenceBatches(candidates, model.contextLength - 7000 - Buffer.byteLength(prompts.consolidate + '{"candidates":}', 'utf8'));
+        const candidateBatches: typeof candidates[] = batchesOnDisk ?? (legacyPlan ? [candidates]
+          : evidenceBatches(candidates, model.contextLength - 7000 - Buffer.byteLength(prompts.consolidate + '{"candidates":}', 'utf8')));
         if (!priorPlan) this.store.setStep(job.id, 'consolidation-batches', 'done', candidateBatches);
-        const plan: z.infer<typeof planSchema> = { groups: [] };
         for (const [batchIndex, batch] of candidateBatches.entries()) {
           const key = candidateBatches.length === 1 ? 'consolidate' : 'consolidate:' + batchIndex;
-          const part = await this.structuredPass(planSchema, job, model, 'consolidate', { candidates: batch }, signal, key);
-          const expected = new Set(batch.map(candidate => candidate.index)), received = new Set<number>();
-          for (const group of part.groups) {
-            if (!group.indices.includes(group.primaryIndex)) this.rejectResponse(job, [key], 'The action plan referenced an unrelated primary task.');
-            if (new Set(group.indices.map(index => result.recommendations[index]?.opportunity?.type)).size > 1)
-              this.rejectResponse(job, [key], 'The action plan combined different kinds of work.');
-            for (const index of group.indices) {
-              if (!expected.has(index) || received.has(index)) this.rejectResponse(job, [key], 'The action plan repeated or referenced an unknown task.');
-              received.add(index);
-            }
-          }
-          if (received.size !== expected.size) this.rejectResponse(job, [key], 'The action plan omitted a supported task.');
+          const part = await this.structuredPass(actionPlan, job, model, 'consolidate', { candidates: batch }, signal, key);
+          checkPlan(tasks, batch, part.groups, reason => this.rejectResponse(job, [key], reason));
           plan.groups.push(...part.groups);
         }
-        const seen = new Set<number>();
-        for (const group of plan.groups) {
-          if (!group.indices.includes(group.primaryIndex))
-            this.rejectResponse(job, ['consolidate'], 'The action plan referenced an unrelated primary task.');
-          if (new Set(group.indices.map(index => result.recommendations[index]?.opportunity?.type)).size > 1)
-            this.rejectResponse(job, ['consolidate'], 'The action plan combined different kinds of work.');
-          for (const index of group.indices) {
-            if (!result.recommendations[index] || seen.has(index))
-              this.rejectResponse(job, ['consolidate'], 'The action plan repeated or referenced an unknown task.');
-            seen.add(index);
-          }
-        }
-        if (seen.size !== result.recommendations.length)
-          this.rejectResponse(job, ['consolidate'], 'The action plan omitted a supported task.');
-        // Related tasks share a heading while preserving each page's instructions and evidence.
-        result.recommendations = plan.groups.flatMap(group => {
-          const primary = result.recommendations[group.primaryIndex];
-          return [group.primaryIndex, ...group.indices.filter(index => index !== group.primaryIndex)]
-            .map(index => ({ ...result.recommendations[index], title: primary.title }));
-        });
+        checkPlan(tasks, candidates, plan.groups, reason => this.rejectResponse(job, ['consolidate'], reason));
       }
-      result.recommendations = mergePageTasks(result.recommendations);
+      const recommendations = orderedTasks(tasks, additional, plan.groups);
       const receipt = {
-        findings: result.recommendations.length,
+        findings: recommendations.length,
         omittedSuggestions,
         uncertainties: result.uncertainties,
         pagesReviewed: sources.length,
@@ -1014,7 +1010,7 @@ export class Runner {
         model: model.id,
       };
       this.store.db.transaction(() => {
-        for (const [planOrder, r] of result.recommendations.entries()) {
+        for (const [planOrder, r] of recommendations.entries()) {
           this.store.put("finding", project.id, job.id, {
             id: randomUUID(),
             projectId: project.id,
@@ -1030,6 +1026,7 @@ export class Runner {
             status: "open",
             kind: "analysis",
             planOrder,
+            planGroup: r.planGroup,
             ...(r.opportunity ? { opportunity: r.opportunity } : {}),
           });
         }
@@ -1233,7 +1230,9 @@ export class Runner {
     const savedReceipt = priorScan?.state === 'done' ? requireConsoleScanReceipt(JSON.parse(priorScan.body!)) : null;
     if (!savedReceipt) {
       const capability = await this.providers.console('/capabilities', undefined, undefined, signal);
-      if (!capability.data?.platforms?.some((p: any) => p.key === platform && p.enabled === true))
+      const { platforms, operations } = capability.data ?? {};
+      if (!Array.isArray(platforms) || !platforms.some(p => p?.key === platform && p.enabled === true) ||
+          (operations !== undefined && (!Array.isArray(operations) || !operations.includes('full_check'))))
         throw new ProviderError('capability', 'This AI platform is not available on your SurfacedBy connection. Select an enabled platform.');
       if (!priorScan || priorScan.state === 'rejected') {
         const rate = creditUnitUsd(capability.data?.pricing?.credit_usd);
@@ -1241,67 +1240,81 @@ export class Runner {
       }
     }
     const unitUsd = this.consoleScanCreditUnit(job);
-    const domain = await this.consoleDomain(job, project.domain, signal);
-    await this.once(job, "console-brand", async () =>
-      this.providers.console(
-        "/domains/" + domain.id + "/brand",
-        {
-          brand_name: project.brand,
-          aliases: project.aliases,
-          country: new Intl.Locale(project.locale).region,
-        },
-        job.id + ":brand",
-        signal,
-        "PATCH",
-      ),
-    );
-    for (const [index, competitor] of project.competitors.entries())
-      await this.once(job, "console-competitor:" + index, async () =>
-        this.providers.console(
-          "/domains/" + domain.id + "/competitors",
-          { domain: competitor },
-          job.id + ":competitor:" + index,
-          signal,
-        ),
-      );
     const request = {
-      domain_id: domain.id,
       platforms: [platform],
       keywords: project.prompts,
       max_credits: creditsWithinBudget(job.maxCostUsd, unitUsd),
     };
     if (!savedReceipt) {
-      const preview = await this.providers.console(
-        "/scans/preview",
-        request,
-        undefined,
-        signal,
-      );
-      const credits =
-        preview.data?.credits_required ??
-        preview.data?.credits_cost ??
-        preview.data?.credit_cost;
+      // Console prices the question set without a domain. Do not register or
+      // update a remote website until both scope and price have been accepted.
+      const preview = await this.providers.console("/scans/preview", request, undefined, signal);
+      const { credits_required: credits, query_count: queries, keyword_count: keywords, platform_count: engines } = preview.data ?? {};
       if (!Number.isSafeInteger(credits) || credits < 0)
-        throw new ProviderError(
-          "estimate",
-          "SurfacedBy did not return a usable estimate.",
+        throw new ProviderError("estimate", "SurfacedBy did not return a usable estimate. Nothing was submitted.");
+      if (!Number.isSafeInteger(queries) || queries < 1 ||
+          ((keywords !== undefined || engines !== undefined) &&
+            (keywords !== request.keywords.length || engines !== request.platforms.length || queries !== keywords * engines)))
+        throw new ProviderError("estimate", "The estimate did not confirm the expected questions and engine. No check was submitted.");
+      if (credits > request.max_credits)
+        throw new ProviderError("budget", "The approved budget is insufficient for this SurfacedBy check.");
+      this.store.updateJob(job.id, { requestedAnswers: queries });
+    }
+    const domain = savedReceipt
+      ? boundConsoleDomain(JSON.parse(this.store.step(job.id, 'console-domain')?.body ?? 'null'), project.domain)
+      : await this.consoleDomain(job, project.domain, signal);
+    if (!savedReceipt) {
+      await this.once(job, "console-brand", async () =>
+        this.providers.console(
+          "/domains/" + domain.id + "/brand",
+          {
+            brand_name: project.brand,
+            aliases: project.aliases,
+            country: new Intl.Locale(project.locale).region,
+          },
+          job.id + ":brand",
+          signal,
+          "PATCH",
+        ),
+      );
+      for (const [index, competitor] of project.competitors.entries())
+        await this.once(job, "console-competitor:" + index, async () =>
+          this.providers.console(
+            "/domains/" + domain.id + "/competitors",
+            { domain: competitor },
+            job.id + ":competitor:" + index,
+            signal,
+          ),
         );
-      if (!Number.isSafeInteger(preview.data?.query_count) || preview.data.query_count < 1)
-        throw new ProviderError("estimate", "The API did not return the number of answers in this check. No check was submitted.");
-      if (creditsUsd(credits, unitUsd) > job.maxCostUsd)
-        throw new ProviderError(
-          "budget",
-          "The approved budget is insufficient for this SurfacedBy check.",
-        );
-      this.store.updateJob(job.id, { requestedAnswers: preview.data.query_count });
     }
     const scan = savedReceipt ?? await this.once(
       job,
       "console-scan",
-      async () => requireConsoleScanReceipt((await this.providers.console("/scans", request, job.id, signal)).data),
+      async () => {
+        const response = await this.providers.console("/scans", { ...request, domain_id: domain.id }, job.id, signal)
+          .catch((error: unknown) => {
+            if (!(error instanceof ProviderError)) throw error;
+            // A conflict with a prior submission still represents potential
+            // spend. Only a receipt lookup can resolve it, never a fresh POST.
+            if (error.httpStatus === 409 && ['legacy_submission_unconfirmed', 'idempotency_conflict'].includes(error.remoteCode ?? ''))
+              throw unconfirmedConsoleScanError();
+            if (error.httpStatus === 409 && error.remoteCode === 'budget_exceeded')
+              throw new ProviderError('budget', 'The price changed and now exceeds your limit. No credits were charged. Review your limit before resuming.');
+            if (error.httpStatus === 402 && error.remoteCode === 'insufficient_credits')
+              throw new ProviderError('balance', 'This SurfacedBy workspace has too few credits. Check its balance before resuming. No credits were charged.');
+            throw error;
+          });
+        const receipt = requireConsoleScanReceipt(response.data);
+        if ((receipt.domain_id !== undefined && receipt.domain_id !== domain.id) ||
+            (receipt.request_key !== undefined && receipt.request_key !== job.id) ||
+            receipt.credits_charged > request.max_credits)
+          throw unconfirmedConsoleScanError();
+        return receipt;
+      },
     );
     const scanId = scan.scan_id;
     this.store.updateJob(job.id, { spentUsd: creditsUsd(scan.credits_charged, unitUsd) });
+    const pollUntil = Date.now() + 15 * 60_000;
     for (let n = 0; n < 180; n++) {
       signal.throwIfAborted();
       const state = await this.readConsoleCheckStatus(scanId, domain.id, signal);
@@ -1313,22 +1326,12 @@ export class Runner {
         const progress = "Answers saved. Waiting for SurfacedBy recommendations.";
         if (!checkpointed) this.store.updateJob(job.id, { requestedAnswers: result.metrics.requested, result, prepareRecommendations: true, progress });
         else if (this.store.job(job.id).progress !== progress) this.store.updateJob(job.id, { progress });
-        const analysis = (
-          await this.providers.console(
-            "/scans/" + scanId + "/analysis",
-            undefined,
-            undefined,
-            signal,
-          )
-        ).data;
-        verifyConsoleScan(analysis, scanId);
-        if (analysis.analysis_status === "available" && analysis.recommendations_status !== 'pending') {
+        const analysis = analysisState(state.report, scanId);
+        if (analysis === "available") {
           const findings = await this.saveConsoleFindings(job, project, domain.id, scanId, answers, signal);
-          const uncertainties = ['partial', 'unavailable'].includes(analysis.recommendations_status)
-            ? ['SurfacedBy could not confirm that all recommendations for this check were published.'] : undefined;
-          return { ...result, analysis: { measurementJobId: job.id, findings, ...(uncertainties ? { uncertainties } : {}) } };
+          return { ...result, analysis: { measurementJobId: job.id, findings } };
         }
-        if (analysis.analysis_status === "unavailable")
+        if (analysis === "unavailable")
           throw new ProviderError(
             "analysis",
             "Your answers are saved. SurfacedBy could not return recommendations for this check.",
@@ -1339,7 +1342,14 @@ export class Runner {
           "provider",
           "SurfacedBy did not complete this check.",
         );
-      await new Promise((r) => setTimeout(r, 5000));
+      if (n < 179) {
+        const wait = Math.max(5000, state.retryAt - Date.now());
+        if (Date.now() + wait > pollUntil) {
+          if (state.retryAt > Date.now()) this.store.updateJob(job.id, { availableAt: new Date(state.retryAt).toISOString() });
+          break;
+        }
+        await delay(wait, undefined, { signal });
+      }
     }
     throw new ProviderError("waiting", completedMeasurement(this.store.job(job.id))
       ? "Your answers are saved. Resume later to collect SurfacedBy recommendations."
@@ -1347,11 +1357,12 @@ export class Runner {
   }
 
   private async readConsoleCheckStatus(scanId: string, domainId: string, signal: AbortSignal) {
-    const { data } = await this.providers.console('/scans/' + scanId, undefined, undefined, signal);
+    let retryAt = 0;
+    const { data } = await this.providers.console('/scans/' + scanId, undefined, undefined, signal, undefined, time => { retryAt = time; });
     const parsed = consoleCheckStatus.safeParse(data);
     if (!parsed.success || parsed.data.id !== scanId || parsed.data.domain_id !== domainId)
       throw new ProviderError('invalid_response', 'SurfacedBy did not confirm this status belongs to your check and website. Saved results were kept.');
-    return parsed.data;
+    return { ...parsed.data, retryAt };
   }
 
   /** A check may finish between stopping the local worker and asking Console to cancel. */
@@ -1385,7 +1396,11 @@ export class Runner {
     if (typeof requested !== 'number' || !Number.isSafeInteger(requested) || requested < 1 || requested < answers.observations)
       throw new ProviderError('invalid_response', 'The collected answers are saved, but the API returned an inconsistent check total. Review this check before comparing results.');
     const saved = portableJobResult(this.store.job(job.id));
-    if (saved?.collectionCompletedAt) return { result: saved, answers, checkpointed: true };
+    if (saved?.collectionCompletedAt) {
+      if (saved.metrics?.requested !== requested)
+        throw new ProviderError('invalid_response', 'The answer count changed after collection. Your saved check is unchanged. Resume to verify the report.');
+      return { result: saved, answers, checkpointed: true };
+    }
     const observations = this.store.observations(project.id, job.id);
     const consoleScore = typeof state.visibility_score === 'number' && Number.isFinite(state.visibility_score) ? state.visibility_score : null;
     const reportedPrompts = answers.reportedPrompts?.length === requested ? answers.reportedPrompts : undefined;
@@ -1417,6 +1432,17 @@ export class Runner {
           throw new ProviderError('invalid_response', 'SurfacedBy returned an answer without its question, engine or text. Resume to reread this check.');
         const captured = z.string().datetime({ offset: true }).safeParse(row.captured_at);
         const citations = safeCitations(Array.isArray(row.citations) ? row.citations : []);
+        const locale = row.locale ?? project.locale;
+        const local = presence({ ...project, locale }, row.answer_text, citations.map(source => source.url));
+        // A nullable Console assessment is distinct from its explicit "missing"
+        // verdict. Only the former needs a local reading of the saved evidence.
+        const assessed = row.presence == null ? local : {
+          mentioned: ["cited", "named"].includes(row.presence),
+          cited: row.presence === "cited",
+          namedInAnswer: local.namedInAnswer,
+          ...(local.explicitRecommendation !== undefined && { explicitRecommendation: local.explicitRecommendation }),
+          ...(local.otherChoices && { otherChoices: local.otherChoices }),
+        };
         const answer: Observation = {
           id: randomUUID(),
           projectId: project.id,
@@ -1425,7 +1451,7 @@ export class Runner {
           provider: "console",
           platform: row.platform,
           model: row.model ?? "not-disclosed",
-          locale: row.locale ?? project.locale,
+          locale,
           observedAt: row.observed_at ?? completedAt,
           ...(captured.success && { capturedAt: captured.data }),
           ...(typeof row.cached === 'boolean' && { cached: row.cached }),
@@ -1437,8 +1463,7 @@ export class Runner {
           ...(Array.isArray(row.search_queries) ? { searchQueries: row.search_queries.flatMap((query: unknown) =>
             typeof query === 'string' && query.trim() ? [query.trim()] : []) } : {}),
           surface: ["api", "consumer_interface"].includes(row.surface) ? row.surface : "unknown",
-          mentioned: ["cited", "named"].includes(row.presence),
-          cited: row.presence === "cited",
+          ...assessed,
           costUsd: null,
         };
         this.store.put("observation", project.id, job.id, answer);
@@ -1456,37 +1481,16 @@ export class Runner {
     const saved = this.store.step(job.id, "console-evidence");
     if (saved?.state === "done")
       return (JSON.parse(saved.body!).findings as number | undefined) ?? this.store.artifacts(project.id, "finding", job.id).length;
-    const findings: any[] = [];
-    for (const kind of ["diagnoses", "opportunities"]) {
-      const published = kind === 'opportunities' ? '&published_recommendations=true' : '';
-      const rows = await this.consolePages("/domains/" + domainId + "/insights/" + kind + "?scan_id=" + scanId + published, signal);
-      for (const row of rows) verifyConsoleScan(row, scanId);
-      // A historical gap may explain an answer before SurfacedBy has qualified a change.
-      findings.push(...rows.filter(row => row.recommendation_eligible === true));
-    }
-    signal.throwIfAborted();
     const observationIds = new Map(answers.observationIds);
+    const read = (kind: 'diagnoses' | 'opportunities') =>
+      this.consolePages("/domains/" + domainId + "/insights/" + kind + "?scan_id=" + scanId, signal);
+    const findings = [
+      ...projectFindings(job, scanId, 'diagnosis', await read('diagnoses'), observationIds),
+      ...projectFindings(job, scanId, 'opportunity', await read('opportunities'), observationIds),
+    ];
+    signal.throwIfAborted();
     this.store.db.transaction(() => {
-      for (const row of findings)
-        this.store.put("finding", project.id, job.id, {
-          id: randomUUID(),
-          projectId: project.id,
-          jobId: job.id,
-          title: row.title,
-          description: row.description,
-          priority: row.priority ?? "medium",
-          targetUrl: row.target_url ?? "https://" + project.domain,
-          evidenceIds: (row.evidence ?? [])
-            .map((e: any) => observationIds.get(e.observation_id))
-            .filter(Boolean),
-          steps: row.steps ?? [],
-          confidence: "inferred",
-          status: "open",
-          kind: "console",
-          remoteId: row.id,
-          evidenceAsOf: row.evidence_as_of,
-          remoteScanId: row.scan_id,
-        });
+      for (const row of findings) this.store.put("finding", project.id, job.id, row);
       this.store.setStep(job.id, "console-evidence", "done", { observations: answers.observations, findings: findings.length });
     })();
     return findings.length;
@@ -1541,10 +1545,12 @@ export class Runner {
         undefined,
         signal,
       );
-      if (!Array.isArray(result?.data) || (result.meta?.next_cursor != null && typeof result.meta.next_cursor !== 'string'))
+      const next = result?.meta?.next_cursor;
+      if (!Array.isArray(result?.data) || (next != null && (typeof next !== 'string' || !next.trim())) ||
+          (result.meta?.has_more !== undefined && result.meta.has_more !== Boolean(next)))
         throw new ProviderError("invalid_response", "SurfacedBy returned an incomplete list. Try again shortly.");
       rows.push(...result.data);
-      cursor = result.meta?.next_cursor;
+      cursor = next;
       if (cursor && seen.has(cursor))
         throw new ProviderError(
           "pagination",

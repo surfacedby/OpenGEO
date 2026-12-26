@@ -6,15 +6,15 @@ OpenGEO is a free, open-source app for website owners and agencies. Find out whe
 
 [Download for Windows or Mac](#download) | [Getting started](docs/getting-started.md) | [Connections](docs/connections.md) | [Self-hosting](docs/distribution.md#docker)
 
-![OpenGEO workspace after auditing example.com, showing page checks and next steps](assets/workspace-preview.webp)
+![OpenGEO Overview showing the title, description and structured data checks for example.com](assets/workspace-preview.webp)
 
-*A real local audit of example.com. No connected account or AI-generated results are used in this screenshot.*
+*This local audit of example.com found four things to review. You can check your own website before connecting an AI account.*
 
 ## What you can do
 
 - **Check your AI visibility.** Choose the questions your customers ask. See which answers mention your brand and which link to your website. Open the full answers and citations behind the numbers.
 - **Ask once, compare answers.** Type a single question and read the available engines side by side. Keep these answers separate from your tracked results, or add the question to a Topic for future checks.
-- **Organize your prompts.** Group questions into Topics for a product, service or customer need, with their own checks and results. In Prompts, switch between your tracked questions, Topics, AI suggestions and the searches behind your answers.
+- **Organize your prompts.** Group questions into Topics for a product, service or customer need, with their own checks and results. In **Prompts**, review AI suggestions, see searches reported with answers and turn Google Search Console queries into questions.
 - **Check your website's health.** Find concrete improvements to titles, descriptions, headings, indexing and structured data. Run this optional scan with or without an AI connection.
 - **Find your next improvement.** Review suggested page updates, new resources and site changes alongside the evidence behind them.
 - **Write with your sources in view.** Develop briefs and drafts from your pages and collected evidence. Keep the sources and factual review notes with each draft.
@@ -37,17 +37,19 @@ The desktop app includes its runtime and browser. You do not need Node.js, Docke
 
 ## Your first session
 
-1. Open the app, add your website and connect an eligible AI service. You can also start with website health without a connection.
-2. Choose suggested questions in **Prompts**, then run an AI visibility check. Use **Scans** for optional website health checks.
-3. Read **Responses** and **Sources**, then use **Opportunities** and **Content** to plan an update. Review a draft before publishing it.
+1. Enter your domain and choose **Save website**. No AI account is required. If you have a backup, choose **Restore saved work** instead.
+2. Add questions your customers ask. Connect a service and choose **Review check**, or choose **Finish later** to save your questions without starting a check. You can also check website health in **Pages**.
+3. Open **Visibility** to see how often you appear. Read the **Answers** and follow their **Sources**. Review suggested changes in **Actions** and work on a draft in **Content**.
 
-![Site Audit showing page checks and four suggested improvements](assets/audit-preview.webp)
+These steps follow the current source. Earlier builds use **Scans**, **Responses** and **Opportunities** for **Pages**, **Answers** and **Actions**.
 
-*The audit checks what your pages expose to crawlers. AI visibility checks are a separate step.*
+![Pages showing the example.com homepage, its availability and four checks to review](assets/audit-preview.webp)
+
+*Open **Pages** to see which URLs need attention. In this example.com audit, select **4 to review** to inspect the findings for the homepage.*
 
 ## Choose your connection
 
-Use an eligible **ChatGPT subscription**, connect **OpenRouter**, or pair **DataForSEO with OpenRouter** for measurement, analysis and content. An optional **SurfacedBy API** connection offers the managed operations available on your server. Connect **DeepSeek** with an API key to add it to visibility checks, schedules and one-off Asks.
+Open **App settings > Connections** once for all your websites. Use an eligible **ChatGPT subscription**, choose a model through **OpenRouter**, or connect **SurfacedBy** for managed checks and analysis. **DataForSEO** and **DeepSeek** can collect answers on their own. Pair DataForSEO with OpenRouter for analysis and content.
 
 Local audits and project storage are free to use without a provider. Connected services have their own eligibility rules, limits and charges. OpenGEO asks for spending approval where required and never silently switches you to a paid provider. [Compare the connections](docs/connections.md).
 
@@ -55,11 +57,11 @@ Local audits and project storage are free to use without a provider. Connected s
 
 Projects and saved evidence live in local SQLite storage. Credentials are encrypted separately and excluded from project exports. Selected AI services receive the inputs needed for the work you request.
 
-Optional usage sharing is preselected during setup. Uncheck it before finishing, or turn it off in **Settings > Data & privacy**. It shares activity counts, not your websites, prompts, answers or credentials. [Read the privacy details](docs/privacy.md).
+Optional usage sharing is preselected during setup. Uncheck it before finishing, or turn it off in **App settings > Data & privacy**. It shares activity counts, not your websites, prompts, answers or credentials. [Read the privacy details](docs/privacy.md).
 
 ## Guides and contributing
 
-- [Getting started](docs/getting-started.md): from your first audit to a recheck.
+- [Getting started](docs/getting-started.md): from your first website to a recheck.
 - [Installation and self-hosting](docs/distribution.md): downloads, Docker, remote access, updates and backups.
 - [Private access over Tailscale](docs/remote-access.md): server setup, workspace sign-in and connections from another device.
 - [Connections and costs](docs/connections.md): choose a service and understand what it collects.

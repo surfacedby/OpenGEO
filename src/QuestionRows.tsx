@@ -15,7 +15,7 @@ export function QuestionRows({ rows, onChange, disabled, feedback }: { rows: Que
       <InlineQuestion value={row.text} label={"Question " + (index + 1)} disabled={disabled} feedback={feedback} onChange={text => onChange(rows.map(item => item.id === row.id ? { ...item, text } : item))} />
       <button type="button" className="icon-button" aria-label={"Delete question " + (index + 1)} disabled={disabled} onClick={() => onChange(rows.filter(item => item.id !== row.id))}><Trash2 size={16} /></button>
     </div>)}</div>
-    <button type="button" className="secondary question-add" disabled={disabled || rows.length >= 200} onClick={() => onChange([...rows, { id: crypto.randomUUID(), text: "", selected: true }])}><Plus size={15} />Add a question</button>
+    <button type="button" className="secondary question-add" disabled={disabled || rows.length >= 200} onClick={() => onChange([...rows, { id: crypto.randomUUID(), text: "", selected: true, source: "manual" }])}><Plus size={15} />Add a question</button>
   </section>;
 }
 /** Plain-text editing preserves the caret while allowing long questions to remain readable on small screens. */

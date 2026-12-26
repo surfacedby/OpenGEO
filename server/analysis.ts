@@ -1,17 +1,53 @@
+import { recommendationFacts } from './named-alternatives.js';
 import { createHash } from "node:crypto";
 import type { Observation, Project, Job } from "./contracts.js";
 import { portableJobResult, completedMeasurement, measurementTime } from "./portable-results.js";
-import { citationMatchesDomain } from "./presentation.js";
-import { brandNameEvidence, visibleAnswer } from './answer-attribution.js';
+import { citationMatchesDomain, citationUrl } from "./presentation.js";
+import { brandNameEvidence, comparesCitedName, visibleAnswer } from './answer-attribution.js';
 export function presence(project: Project, answer: string, urls: string[]) {
   const cited = urls.some(url => citationMatchesDomain(url, project.domain));
   const prose = visibleAnswer(answer);
-  const evidence = cited ? [] : [project.domain, project.brand, ...project.aliases].map(name =>
-    brandNameEvidence(prose, name, { domain: project.domain, requireContext: project.strictBrandMatching }));
+  const names = [project.domain, project.brand, ...project.aliases];
+  const evidence = names.map((name, i) =>
+    brandNameEvidence(prose, name, {
+      domain: project.domain, requireContext: project.strictBrandMatching,
+      citation: i === 1 && cited && !project.strictBrandMatching ? 'brand_site' : undefined,
+    }));
   const mentioned = cited || evidence.includes('confirmed');
-  return { mentioned, cited, mentionMethod: 'contextual_prose' as const,
+  const labels = names.filter((name, i) => i > 0 && evidence[i] === 'confirmed' && !/^(?:[\p{L}\p{N}-]+\.)+[\p{L}\p{N}-]+$/u.test(name));
+  // A choice of a common-word brand needs independent corroboration. A citation by
+  // itself, or a name linked to a different business, cannot establish that choice.
+  const brand = project.brand.normalize('NFKC').trim();
+  const supportedName = cited && !project.strictBrandMatching && evidence[1] === 'ambiguous' &&
+    project.domain.toLowerCase().replace(/^www\./, '').split('.')[0] === brand.toLowerCase().replace(/[ -]/g, '')
+    ? brand : undefined;
+  const choices = recommendationFacts(answer, project, labels, supportedName);
+  const namedInAnswer = labels.length > 0 || choices.explicitRecommendation === true ||
+    (!!supportedName && comparesCitedName(prose, supportedName, urls
+      .filter(url => !citationMatchesDomain(url, project.domain))
+      .flatMap(url => citationUrl(url)?.hostname ?? [])));
+  return { mentioned, cited, namedInAnswer,
+    ...choices,
+    mentionMethod: 'contextual_prose' as const,
     ...(!mentioned && evidence.includes('ambiguous') ? { ambiguousName: true as const } : {}) };
 }
+function choiceCounts(rows: Observation[]) {
+  const counts = new Map<string, { name: string; answers: number }>();
+  for (const row of rows) {
+    if (row.explicitRecommendation === undefined) return {};
+    const seen = new Set<string>();
+    for (const name of row.otherChoices ?? []) {
+      const id = name.normalize("NFKC").toLowerCase().trim();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const entry = counts.get(id) ?? {name, answers: 0};
+      entry.answers++;
+      counts.set(id,entry);
+    }
+  }
+  return counts.size ? { otherChoices: [...counts.values()].sort((a,b) => b.answers - a.answers || a.name.localeCompare(b.name)) } : {};
+}
+
 export function summarize(observations: Observation[], requested: number) {
   const n = observations.length;
   return {
@@ -24,6 +60,11 @@ export function summarize(observations: Observation[], requested: number) {
     citationRate: n
       ? (observations.filter((o) => o.cited).length / n) * 100
       : null,
+    ...(n && observations.every(o => o.namedInAnswer !== undefined)
+      ? { namedRate: observations.filter(o => o.namedInAnswer).length * 100 / n } : {}),
+    ...(n && observations.every(o => o.explicitRecommendation !== undefined)
+      ? { recommendationRate: observations.filter(o => o.explicitRecommendation).length * 100 / n } : {}),
+    ...choiceCounts(observations),
     citations: observations.reduce((n, o) => n + o.citations.length, 0),
   };
 }
@@ -32,6 +73,33 @@ export function measurementMetrics(job: Job | undefined, observations: Observati
   const saved = job ? portableJobResult(job) : null;
   return summarize(observations, saved?.metrics.requested ?? job?.requestedAnswers ?? fallback);
 }
+/**
+ * A missing answer must break a trend line. Key a partial single-platform check
+ * by the same request plan as its complete peers, without generating observations.
+ * Mixed collection methods, extra answers and server-selected plans cannot safely
+ * supply settings for an absent question, so they keep their exact observed scope.
+ */
+function comparisonCells(project: Project, job: Job, observations: Observation[], settings: string[]) {
+  const cells = observations.map((row,index) => ({ prompt:row.prompt, index }));
+  const first = observations[0];
+  if (!first || !project.prompts || observations.length >= project.prompts.length ||
+      job.provider === 'console' || first.provider !== job.provider || first.platform !== job.platform ||
+      first.locale !== project.locale || first.cached ||
+      observations.some((row,i) => settings[i] !== settings[0] ||
+        row.mentionMethod !== first.mentionMethod ||
+        (row.retrievedSources !== undefined) !== (first.retrievedSources !== undefined) ||
+        (row.namedInAnswer !== undefined) !== (first.namedInAnswer !== undefined) ||
+        (row.explicitRecommendation !== undefined) !== (first.explicitRecommendation !== undefined))) return cells;
+  const remaining = new Map<string, number>();
+  for (const prompt of project.prompts) remaining.set(prompt, (remaining.get(prompt) ?? 0) + 1);
+  for (const row of observations) {
+    const available = remaining.get(row.prompt);
+    if (!available) return cells;
+    remaining.set(row.prompt, available - 1);
+  }
+  return project.prompts.map(prompt => ({ prompt, index:0 }));
+}
+
 export function comparisonKey(
   project: Project,
   job: Job,
@@ -39,14 +107,15 @@ export function comparisonKey(
 ) {
   // Earlier Perplexity checks counted the whole search pool. Compare citation
   // rates only when the same prompts used the numbered-reference method.
-  const numberedPrompts = observations.filter(row => row.provider === 'dataforseo' &&
-    row.platform === 'perplexity' && row.retrievedSources !== undefined).map(row => row.prompt).sort();
   // Uniform one-answer-per-question checks retain their original digest. Mixed settings
   // must stay paired with the question where they occurred, including repeated answers.
   const settings = observations.map(row => JSON.stringify([row.provider, row.platform, row.locale,
     row.model, row.surface ?? "unknown", row.retrieval ?? "provider_managed", row.webSearchConfirmed ?? null, row.country ?? null, row.cached === true]));
+  const cells = comparisonCells(project,job,observations,settings);
+  const numberedPrompts = cells.filter(({index}) => observations[index].provider === 'dataforseo' &&
+    observations[index].platform === 'perplexity' && observations[index].retrievedSources !== undefined).map(c => c.prompt).sort();
   const needsCells = new Set(settings).size > 1 ||
-    new Set(observations.map(row => row.prompt)).size !== observations.length ||
+    new Set(cells.map(c => c.prompt)).size !== cells.length ||
     observations.some(row => row.platform !== job.platform || row.locale !== project.locale || row.provider !== job.provider ||
       row.country !== undefined || row.cached === true || (row.provider !== "chatgpt" && row.webSearchConfirmed !== undefined));
   return createHash("sha256")
@@ -61,14 +130,19 @@ export function comparisonKey(
         platform: job.platform,
         model: job.model,
         observedModels: [...new Set(observations.map((o) => o.model))].sort(),
-        observedPrompts: [...new Set(observations.map((o) => o.prompt))].sort(),
-        ...(observations.some(row => row.mentionMethod === 'visible_prose') && { visibleProsePrompts: observations.filter(row => row.mentionMethod === 'visible_prose').map(row => row.prompt).sort() }),
-        ...(observations.some(row => row.mentionMethod === 'contextual_prose') && { contextualMentions: observations.flatMap((row, index) =>
-          row.mentionMethod === 'contextual_prose' ? [JSON.stringify([row.prompt, settings[index]])] : []).sort(), strictBrandMatching: project.strictBrandMatching === true }),
+        observedPrompts: [...new Set(cells.map(c => c.prompt))].sort(),
+        ...(observations.some(row => row.mentionMethod === 'visible_prose') && { visibleProsePrompts: cells.filter(c => observations[c.index].mentionMethod === 'visible_prose').map(c => c.prompt).sort() }),
+        ...(observations.some(row => row.mentionMethod === 'contextual_prose') && { contextualMentions: cells.flatMap(({prompt,index}) =>
+          observations[index].mentionMethod === 'contextual_prose' ? [JSON.stringify([prompt, settings[index]])] : []).sort(), strictBrandMatching: project.strictBrandMatching === true }),
+        ...(observations.some(row => row.namedInAnswer !== undefined) && {
+          attributionVersion: 'explicit-choice-v1',
+          attributionCoverage: cells.map(({prompt,index}) =>
+            JSON.stringify([prompt, settings[index], observations[index].namedInAnswer !== undefined, observations[index].explicitRecommendation !== undefined])).sort(),
+        }),
         surfaces: [...new Set(observations.map((o) => o.surface ?? "unknown"))].sort(),
         retrieval: [...new Set(observations.map((observation) => observation.retrieval ?? "provider_managed"))].sort(),
         ...(numberedPrompts.length ? { numberedPrompts } : {}),
-        ...(needsCells && { answerCells: observations.map((row, index) => JSON.stringify([row.prompt, settings[index]])).sort() }),
+        ...(needsCells && { answerCells: cells.map(({prompt,index}) => JSON.stringify([prompt, settings[index]])).sort() }),
         webSearchConfirmed: [...new Set(observations.filter((observation) => observation.provider === "chatgpt").map((observation) => observation.webSearchConfirmed === true))].sort(),
       }),
     )

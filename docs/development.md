@@ -4,7 +4,7 @@ OpenGEO uses React and TypeScript for the interface, Fastify for the backend and
 
 ## Run from source
 
-Requires Node.js 22 or newer. If a native dependency needs compilation, you will also need Python and your platform's C++ build tools.
+Use Node.js 24 to match the build runners. The minimum supported version is 22.12.0. If a native dependency needs compilation, you will also need Python and your platform's C++ build tools.
 
 From a checkout:
 
@@ -27,9 +27,23 @@ Open <http://localhost:4318>. Keep `.local` private. The desktop app uses the op
 
 ## Check visibility accuracy
 
-Run `npm run benchmark:visibility` for the offline attribution benchmark. It scores brand mentions, citations and explicit name-only picks separately, reporting precision, recall and unmatched cases. The bundled examples are synthetic regression fixtures. To evaluate independently labelled answers, set `OPENGEO_BENCHMARK_FILE` to a private JSON file following `tests/fixtures/visibility-benchmark.json`. Each case can supply its own domain, brand, aliases and locale. The name-only metric covers the local English explicit-pick reader. Model-assisted role judgements require their own human review on representative answers.
+Run `npm run benchmark:visibility` to check how OpenGEO reads saved answers. The [bundled examples](../tests/fixtures/visibility-benchmark.json) are synthetic regression cases. A passing run means the local reader matched these labels. It says nothing about accuracy on live provider answers.
 
-To score a blind human or provider review, give the reviewer the answers, citations and brand settings without the expected labels. Set `OPENGEO_BENCHMARK_PREDICTIONS` to their JSON array with one `{id, mentioned, cited, picks}` per answer. The scorer rejects missing, extra or repeated answers and reports which labels disagree. Keep real customer answers and review files outside the checkout.
+| Label | What counts |
+| --- | --- |
+| `mentioned` | The answer names the brand, shows its domain or cites its website. This is the combined measure saved by earlier versions. |
+| `namedInAnswer` | The visible answer identifies the brand or an alias. A domain or citation alone is insufficient. |
+| `cited` | A citation points to the website or a subdomain. A brand name inside another site's URL path does not count. |
+| `ambiguousName` | A possible match lacks enough context to confirm the brand, and no other evidence establishes its presence. |
+| `explicitRecommendation` | The writer explicitly chooses the brand. Comparisons, refusals and mentions alone do not qualify. |
+| `otherChoices` | Other names explicitly chosen in the answer, including linked choices. |
+| `picks` | Other explicitly chosen names without a corresponding link or citation in the answer. |
+
+The local choice reader covers English first-person selections. For unsupported languages, the fixtures set `explicitRecommendation` to `null` and both choice lists to `[]`. The test checks that no choice was measured and excludes those answers from choice scores. Name, citation and ambiguity checks still run. Chinese and Japanese cases cover selected word boundaries and longer names that share a prefix. They do not establish general language coverage.
+
+For an independent evaluation, set `OPENGEO_BENCHMARK_FILE` to a private JSON array. Each row needs a unique `id`, `answer`, `mentioned`, `cited` and `picks`. Supply `urls`, `domain`, `brand`, `aliases`, `locale` and `strictBrandMatching` to match the original check. Add the other labels when reviewed. The scorer reports precision, recall and disagreements by ID. Lists count each distinct name once per answer. A missing denominator prints as `n/a`.
+
+To compare a blind review, give the reviewer the answers, citations and brand settings without the labels. Set `OPENGEO_BENCHMARK_PREDICTIONS` to their private JSON array with one `{id, mentioned, cited, picks}` per answer. This mode checks those three labels and rejects missing, extra or repeated IDs. For judgements about competitor roles, use a separate human review of representative answers. Keep customer answers and review files outside the checkout.
 
 ## Work on the interface
 

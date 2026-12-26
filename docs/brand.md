@@ -1,12 +1,14 @@
 # OpenGEO identity
 
-The original **Source bird** symbol pairs an observant bird with a folded source page in its wing. It represents finding useful evidence and acting on it. The compact silhouette, cut-out eye and angled tail remain identifiable without letters or color. It is the product mark; provider identifiers belong only beside their connections.
+Two violet arcs wrap around an open center to form the OpenGEO mark. The same shape appears in the workspace, browser tab, sign-in window and desktop icon. Keep provider logos separate so users can tell the app apart from the engines that supply answers.
 
-Primary blue: `#0d6cf2`. Neutral ink: `#0f172a`. Use `symbol.svg` or `wordmark.svg` on white and light neutral backgrounds. Use white variants on dark backgrounds and ink variants for monochrome printing. Do not rotate, stretch, recolor individual parts or add effects.
+Use violet `#603bdf` for primary actions and ink `#181928` for headings. On white or light backgrounds, use [the color symbol](../assets/symbol.svg) or [the full wordmark](../assets/wordmark.svg). Use the white variants on dark backgrounds and the ink variants for monochrome printing. Preserve the gradients, proportions and spacing.
 
-The outlined Inter Medium wordmark uses slightly tighter spacing. Keep its proportions and the supplied symbol-to-word spacing. SVGs contain no remote fonts, raster images or scripts.
+The wordmark uses outlined Inter Bold with tight spacing. The SVGs contain no remote fonts, raster images or scripts.
 
-Leave at least 12 units of clear space on the symbol's 64-unit grid and half the symbol width around the wordmark. The minimum symbol size is 16 pixels; the wordmark should be at least 120 pixels wide. Use the symbol alone at favicon sizes. Installer assets use the supplied application icon and ICO.
+Leave at least 24 units of clear space on the symbol's 128-unit grid and half the symbol width around the wordmark. Use the symbol alone at 16 pixels or larger. Keep the full wordmark at least 120 pixels wide.
+
+The browser favicon uses `public/logo.svg`. Windows packaging uses `assets/app-icon.ico`. The desktop tray and Mac and Linux packages use `assets/app-icon.png`. Both desktop assets include a rounded white background.
 
 ## Renaming
 

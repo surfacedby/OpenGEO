@@ -27,6 +27,7 @@ function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'opengeo-topics-'));
   const store = new Store(dir);
   const vault = new Vault(dir, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
+  vault.set('dataforseo', { login: 'synthetic@example.com', password: 'synthetic-topic-fixture' });
   return { dir, store, vault, close() { store.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
 
@@ -220,6 +221,12 @@ test('a topic check asks only its questions and leaves the brand view on the ful
     assert.equal(view.measurement.id, scoped.id);
     assert.deepEqual(view.metrics.requested, 2);
     assert.equal(view.metrics.mentionRate, 50);
+    assert.equal(typeof view.metrics.namedRate, 'number');
+    assert.equal(view.metrics.recommendationRate, 0);
+    for (const point of view.presentation.history) {
+      assert.equal(point.namedRate, view.metrics.namedRate);
+      assert.equal(point.recommendationRate, view.metrics.recommendationRate);
+    }
     assert.deepEqual(view.presentation.history.map((point: any) => point.jobId), [full.id, scoped.id]);
     assert.deepEqual(view.checks.map((check: any) => [check.topicCheck, check.comparable]), [[true, true], [false, true]]);
     assert.deepEqual(view.targets.map((target: any) => [target.answersCiting, target.answersCollected]), [[1, 2]]);

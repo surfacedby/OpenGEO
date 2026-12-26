@@ -1,6 +1,6 @@
 import { ProviderError, type Topic, type Job, type Observation, type PageSummary, type Project, type ProjectInput } from "./contracts.js";
 import { comparisonKey, competitorEvidence, summarize } from "./analysis.js";
-import { workspacePresentation, type HistoryPoint } from "./presentation.js";
+import { historyPoint, workspacePresentation, type HistoryPoint } from "./presentation.js";
 import { completedMeasurement, measurementPrompts, measurementTime, portableJobResult } from "./portable-results.js";
 import type { Store } from "./storage.js";
 import { z } from "zod";
@@ -30,7 +30,8 @@ export function topicScope(project: Project, topicId?: string): Project {
   const topic = project.topics.find((item) => item.id === topicId);
   if (!topic) throw new ProviderError("setup", "This topic is not part of this brand.");
   if (!topic.prompts.length) throw new ProviderError("setup", "Add at least one question to this topic before checking it.");
-  return { ...project, prompts: topic.prompts, competitors: topic.competitors.length ? topic.competitors : project.competitors };
+  const { promptOrigins: _origins, ...scope } = project;
+  return { ...scope, prompts: topic.prompts, competitors: topic.competitors.length ? topic.competitors : project.competitors };
 }
 
 /** Plans and answers are read once per check, so summaries for every topic stay cheap on each workspace refresh. */
@@ -110,11 +111,7 @@ export function topicView(store: Store, project: Project, topic: Topic) {
   const metrics = topicMetrics(latest);
   const history: HistoryPoint[] = checks
     .filter((check) => key !== null && completedMeasurement(check.job) && topicKey(check) === key)
-    .map((check) => {
-      const metrics = summarize(check.observations, check.prompts!.length);
-      return { jobId: check.job.id, at: measurementTime(check.job), collected: metrics.completed, requested: metrics.requested, missing: metrics.missing,
-        mentionRate: metrics.missing ? null : metrics.mentionRate, citationRate: metrics.missing ? null : metrics.citationRate };
-    })
+    .map(check => historyPoint(check.job.id, measurementTime(check.job), summarize(check.observations, check.prompts!.length)))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.jobId.localeCompare(b.jobId));
   const observations = latest?.observations ?? [];
   const audit = jobs.find(job => job.kind === 'audit' && job.status === 'completed');

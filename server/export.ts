@@ -12,7 +12,7 @@ export function exportProject(store: Store, id: string) {
     format: "opengeo-project",
     version: 1,
     exportedAt: new Date().toISOString(),
-    project: store.project(id),
+    project: store.savedProject(id),
     jobs: store
       .jobs(id)
       .filter((job) => job.kind !== "ask")
@@ -128,7 +128,9 @@ export function reportMarkdown(store: Store, id: string) {
     jobs = store.jobs(id),
     findings = currentFindings(store.findings(id), jobs),
     latest = jobs.find(completedBrandMeasurement);
-  const metrics = (latest?.result as { metrics?: { requested: number; completed: number; missing: number; mentionRate: number | null; citationRate: number | null } } | null)?.metrics;
+  // Older workspaces can have a complete summary without a comparable history key.
+  type Summary = NonNullable<ReturnType<typeof portableJobResult>>["metrics"];
+  const metrics = (latest?.result as { metrics?: Summary } | null)?.metrics;
   const scopeLabel = (finding: Finding) => {
     const job = jobs.find(item => item.id === finding.jobId);
     if (!job) return 'Historical evidence';
@@ -145,7 +147,9 @@ export function reportMarkdown(store: Store, id: string) {
     reportTime.format(new Date()) +
     "\n\n## Visibility\n\n" +
     (latest && metrics
-      ? "Checked: " + reportTime.format(new Date(measurementTime(latest))) + "\n\n- Brand mentions: " + reportRate(metrics.mentionRate) + "\n- Website citations: " + reportRate(metrics.citationRate) + "\n- Answers collected: " + metrics.completed + " of " + metrics.requested + "\n- Missing answers: " + metrics.missing + "\n\nRates use collected answers. Results vary by time, location and account. Missing answers do not count as absent mentions." + measurementEvidence(store, latest, jobs.filter(completedBrandMeasurement))
+      ? "Checked: " + reportTime.format(new Date(measurementTime(latest))) + "\n\n- Brand presence: " + reportRate(metrics.mentionRate) +
+        (metrics.namedRate != null ? "\n- Named in answers: " + reportRate(metrics.namedRate) : "") +
+        (metrics.recommendationRate != null ? "\n- Explicit recommendations: " + reportRate(metrics.recommendationRate) : "") + "\n- Website citations: " + reportRate(metrics.citationRate) + "\n- Answers collected: " + metrics.completed + " of " + metrics.requested + "\n- Missing answers: " + metrics.missing + "\n\nBrand presence includes a name, domain or citation. Rates use collected answers. Results vary by time, location and account. Missing answers do not count as absent mentions." + measurementEvidence(store, latest, jobs.filter(completedBrandMeasurement))
       : "No completed measurement. Failed checks are not evidence of absence.") +
     (findings.length ? "\n\n## Improvements\n\n" : "") +
     findings

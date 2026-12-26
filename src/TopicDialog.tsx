@@ -7,6 +7,7 @@ import { Select } from './Select';
 import { FormFeedback, useFormFeedback } from './FormFeedback';
 import { useCloseProtection } from './useCloseProtection';
 import { pageSuggestions } from './page-suggestions';
+import { promptSnapshot } from './prompt-edit';
 import { useApiResource } from './useApiResource';
 
 /** Topics save with the brand, so a topic can only point at questions and competitors the brand already tracks. */
@@ -14,6 +15,8 @@ export function TopicDialog({ project, auditId, revision, pageCount, topic, init
   project: Project; auditId: string | null; revision: string; pageCount: number; topic: Topic | null; initialPrompts?: string[];
   close: () => void; saved: (id: string | null) => Promise<void>;
 }) {
+  // Polls can replace the project while the dialog still holds its original selections.
+  const [expectedPrompts] = useState(() => promptSnapshot(project));
   const [prompts, setPrompts] = useState(topic?.prompts ?? initialPrompts), [targets, setTargets] = useState(topic?.targetUrls ?? []), [competitors, setCompetitors] = useState(topic?.competitors ?? []);
   const [status, setStatus] = useState<Topic['status']>(topic?.status ?? 'active'), [query, setQuery] = useState(''), [page, setPage] = useState('');
   const [busy, setBusy] = useState(false), [deleting, setDeleting] = useState(false);
@@ -28,7 +31,7 @@ export function TopicDialog({ project, auditId, revision, pageCount, topic, init
   const audited = useMemo(() => pageSuggestions(suggestions.data?.pages ?? [], targets, page), [suggestions.data, targets, page]);
   async function save(next: Topic[], open: string | null) {
     setBusy(true); feedback.setError('');
-    try { await api('/projects/' + project.id, { topics: next }, 'PATCH'); await saved(open); }
+    try { await api('/projects/' + project.id, { topics: next, expectedPrompts }, 'PATCH'); await saved(open); }
     catch (error) { feedback.setError(error); setBusy(false); }
   }
   function addPage() {
@@ -39,13 +42,14 @@ export function TopicDialog({ project, auditId, revision, pageCount, topic, init
   if (deleting && topic) return <Dialog title={'Delete ' + topic.name + '?'} dismissible={!busy} close={() => setDeleting(false)}>
     <p>The topic's questions stay with your brand, and checks it ran stay in your check history.</p>
     <FormFeedback feedback={feedback} />
-    <div className="button-row"><button type="button" className="secondary" disabled={busy} onClick={() => setDeleting(false)}>Keep topic</button><button className="primary danger-button" disabled={busy} onClick={() => void save(project.topics.filter(item => item.id !== topic.id), null)}><Trash2 size={16} />{busy ? 'Deleting...' : 'Delete topic'}</button></div>
+    <div className="button-row"><button type="button" className="secondary" disabled={busy} onClick={() => setDeleting(false)}>Keep topic</button><button className="primary danger-button" disabled={busy} onClick={() => void save(expectedPrompts.topics.filter(item => item.id !== topic.id), null)}><Trash2 size={16} />{busy ? 'Deleting...' : 'Delete topic'}</button></div>
   </Dialog>;
   return <Dialog title={topic ? 'Edit ' + topic.name : 'New topic'} dismissible={!busy} close={requestClose}>
     <form className="topic-form" onSubmit={event => {
       event.preventDefault(); const form = new FormData(event.currentTarget);
-      const next: Topic = { id: topic?.id ?? crypto.randomUUID(), name: String(form.get('name') ?? ''), goal: String(form.get('goal') ?? ''), prompts, targetUrls: targets, competitors, reviewBy: String(form.get('reviewBy') ?? '') || null, status, createdAt: topic?.createdAt ?? new Date().toISOString() };
-      void save(topic ? project.topics.map(item => item.id === topic.id ? next : item) : [...project.topics, next], next.id);
+      const targetUrls = page.trim() ? [...new Set([...targets, page.trim()])] : targets;
+      const next: Topic = { id: topic?.id ?? crypto.randomUUID(), name: String(form.get('name') ?? ''), goal: String(form.get('goal') ?? ''), prompts, targetUrls, competitors, reviewBy: String(form.get('reviewBy') ?? '') || null, status, createdAt: topic?.createdAt ?? new Date().toISOString() };
+      void save(topic ? expectedPrompts.topics.map(item => item.id === topic.id ? next : item) : [...expectedPrompts.topics, next], next.id);
     }}>
       <fieldset className="form-fields" disabled={busy}>
         <label>Topic name<input name="name" required maxLength={100} value={name} onChange={event => setName(event.target.value)} placeholder="Example: Pricing questions" autoFocus={!topic} {...feedback.field('name')} /></label>
@@ -60,7 +64,7 @@ export function TopicDialog({ project, auditId, revision, pageCount, topic, init
           {targets.length > 0 && <ul className="topic-target-list">{targets.map(url => <li key={url}><span>{url.replace(/^https?:\/\//, '')}</span><button type="button" aria-label={'Remove ' + url} onClick={() => setTargets(targets.filter(item => item !== url))}><X size={14} /></button></li>)}</ul>}
           {targets.length < 20 && <div className="topic-add-page"><input type="url" list={listId} aria-label="Add a target page" placeholder={'https://' + project.domain + '/'} value={page} onChange={event => setPage(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addPage(); } }} {...feedback.field('targetUrls')} /><button type="button" className="secondary" disabled={!page.trim()} onClick={addPage}><Plus size={15} />Add</button>
             <datalist id={listId}>{audited.map(item => <option key={item.id} value={item.url}>{item.title}</option>)}</datalist></div>}
-          <small>{pageCount ? 'Type a page title or URL to find public pages from your latest website check, or enter a URL.' : 'You can enter a page now, or discover pages from Scans.'}</small>
+          <small>{pageCount ? 'Search by page title or URL, or paste a link to a public page.' : 'Enter a URL or find one in Pages.'}</small>
           {suggestions.error && <p role="alert">Could not load page suggestions. You can still enter a URL. <button type="button" className="text-button" onClick={suggestions.retry}>Try again</button></p>}
         </fieldset>
         <fieldset className="topic-competitors">

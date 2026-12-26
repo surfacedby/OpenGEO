@@ -12,7 +12,9 @@ const analysisResult = z.object({
 });
 const measurementResult = z.object({
   metrics: z.object({ requested: count, completed: count, missing: count,
-    mentionRate: rate, citationRate: rate, citations: count }),
+    mentionRate: rate, citationRate: rate, citations: count,
+    otherChoices: z.array(z.object({ name: z.string().max(100), answers: count })).optional(),
+    namedRate: rate.optional(), recommendationRate: rate.optional() }),
   comparisonKey: z.string().regex(/^[a-f0-9]{64}$/),
   reportedPrompts: z.array(z.string().min(1)).optional(),
   consoleScore: z.number().finite().nullable().optional(),

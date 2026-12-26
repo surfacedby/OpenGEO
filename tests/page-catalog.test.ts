@@ -44,6 +44,14 @@ test('bounded page navigation preserves full totals, search, scopes and older ac
     assert.equal(store.pageCatalog.list(project.id, audit.id, { ...window, query: '%' }).total, 0, 'Search is literal, not SQL wildcard matching');
     const folders = store.pageCatalog.list(project.id, audit.id, { ...window, grouping: 'folder' });
     assert.equal(folders.groupCount, 101); assert.equal(folders.groups.length, 20);
+    const expected = store.pageSummaries(project.id, audit.id);
+    const later = store.pageCatalog.list(project.id, audit.id, { ...window, grouping: 'folder', groupOffset: 20, offset: 7 });
+    assert.deepEqual(later.groups.flatMap(group => group.rows.map(row => row.page)), expected.slice(20, 40));
+    assert.deepEqual(later.rows.map(row => row.page), expected.slice(7, 17));
+    const attention = store.pageCatalog.list(project.id, audit.id, { ...window, grouping: 'none', tab: 'attention', query: 'page 2' });
+    assert.deepEqual(attention.rows, [{ page: expected.find(item => item.id === pages[2].id), openChecks: 1 }]);
+    assert.deepEqual(attention.groups, [{ name: 'Pages', count: 1, rows: attention.rows }]);
+    assert.deepEqual(attention.counts, result.counts);
     assert.equal(store.pageCatalog.list(project.id, audit.id, { ...window, grouping: 'folder', group: '/folder-99/' }).rows[0].page.id, pages[99].id);
     assert.deepEqual(store.pageCatalog.summary(project.id, audit.id), workspacePresentation([], undefined, [], [], 0, pages).audit);
     store.patchFinding(project.id, finding.id, 'done');

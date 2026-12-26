@@ -24,11 +24,12 @@ build = root / 'release' / ('candidate' if suffix == '.exe' else 'mac-sealed')
 files = list(build.glob('*' + suffix))
 assert len(files) == 1
 shutil.copyfile(files[0], candidate)
-previous_version = '0.1.0-beta.12'
+# Pin the last published installers so upgrade checks exercise the exact builds users received.
+previous_version = '0.1.0-beta.13'
 old_hash = {
-    'windows-x64': '0042fbaafe836e0ca8d7b680703bda9d04f6a45f85697cacad2062fbe2947ce9',
-    'macos-arm64': '85ea6b9ed231209b9251f0bd4b40231349638181d6c6fc6e57572fb5696527e7',
-    'macos-x64': 'a6c358e8f9452c60138118e8de910cd1ab3816e01ed7bcf508ea395b306ed3a2',
+    'windows-x64': 'befb938c1f9d9234fe157a985138311a144b093cbc8012b7eccc61983786115b',
+    'macos-arm64': '44ff899171f51ee11f1e71f7bff4cb70ee895d013f0336ce8ce517d235841d6d',
+    'macos-x64': '93afd7dfc5c28af70b4d2eb8df0886e97fc38c4453df84cd7b66bc9442db4fcf',
 }[target]
 previous = out / ('previous' + suffix)
 download_public(f'https://github.com/surfacedby/OpenGEO/releases/download/v{previous_version}/OpenGEO-{previous_version}-{target}{suffix}', previous, old_hash)

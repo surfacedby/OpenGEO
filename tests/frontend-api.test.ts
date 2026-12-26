@@ -49,6 +49,11 @@ test('browser request helper can remove schedules and connections over actual HT
       projectId: project.id, kind: 'recheck', provider: 'openrouter', platform: 'chat_gpt', model: privateModel, maxCostUsd: 1,
     } };
     const scheduledCheckKey = 'check-schedule-approved-fixture';
+    await assert.rejects(api('/schedules', scheduledCheck, 'POST', scheduledCheckKey), /Save at least one question/);
+    store.updateProject(project.id, { ...project, prompts: ['When is the store open?'] });
+    await assert.rejects(api('/schedules', { ...scheduledCheck, monthlyBudgetUsd: 0.99 }, 'POST', scheduledCheckKey), /monthlyBudgetUsd: The monthly maximum must cover at least one run/);
+    assert.equal(scheduler.list().length, 0);
+    vault.set('openrouter', { key: ['synthetic', 'fixture', 'key'].join('-') });
     const check = await api('/schedules', scheduledCheck, 'POST', scheduledCheckKey);
     assert.equal(Object.hasOwn(check.job, 'model'), false);
     assert.deepEqual(await api('/schedules', scheduledCheck, 'POST', scheduledCheckKey), check);
@@ -56,7 +61,13 @@ test('browser request helper can remove schedules and connections over actual HT
     assert.equal(scheduler.list()[0].job.model, privateModel);
     scheduler.tick(new Date(check.nextAt));
     assert.equal(store.jobs(project.id)[0].model, privateModel);
-    vault.set('openrouter', { key: ['synthetic', 'fixture', 'key'].join('-') });
+    const completed = store.updateJob(store.jobs(project.id)[0].id, { status: 'completed' });
+    const [withHistory] = await api('/schedules');
+    assert.equal(withHistory.lastSuccessfulAt, completed.updatedAt);
+    assert.equal(withHistory.latestStatus, 'completed');
+    assert.equal(JSON.stringify(withHistory).includes(privateModel), false);
+    assert.equal(Object.hasOwn(withHistory, 'connectionId'), false);
+    assert.equal(Object.hasOwn(scheduler.list()[0], 'lastSuccessfulAt'), false);
     await api('/providers/openrouter', undefined, 'DELETE');
     assert.equal(vault.status().openrouter, false);
   } finally { globalThis.fetch = originalFetch; await app.close(); store.close(); process.env.OPENGEO_SECRET_FILE = previous; rmSync(directory, { recursive: true, force: true }); }

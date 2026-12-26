@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, download } from "./api";
 import { Select } from "./Select";
 import { useCloseProtection } from './useCloseProtection';
+import { useConsoleCapabilities } from './useConsoleCapabilities';
+import { useApiResource } from './useApiResource';
 import { FormFeedback, useFormFeedback } from "./FormFeedback";
 import { ProviderIcon, providerOptions, providerLabels } from "./provider-ui";
 import { AnswerCard } from "./DataPresentation";
@@ -10,11 +12,11 @@ import { Disclosure } from "./ui/Primitives";
 import { targetDomain } from "./finding-groups";
 import { CalendarClock, Check, Plus, Trash2, Upload, Download } from "lucide-react";
 import identity from "../brand/identity.json";
-import { dateTime, shortDate } from "./format";
+import { usd, shortDate } from "./format";
 import { markdownHtml, htmlDocument } from "../server/markdown";
 import type { Model, Project, Provider } from "../server/contracts";
 import type { PageEvidence, ManagedSourceEvidence } from "../server/contracts";
-import type { PublicObservation as Observation } from '../server/public-results';
+import type { PublicObservation as Observation, publicSchedule } from '../server/public-results';
 
 export function FindingEvidence({ projectId, findingId }: { projectId: string; findingId: string }) {
   return <FindingEvidenceContent key={projectId + ":" + findingId} projectId={projectId} findingId={findingId} />;
@@ -110,13 +112,18 @@ export function BackupControls({
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (!file) return;
+                setPending(null);
+                setMessage("");
                 void run(async () => {
                   if (file.size > 20_000_000)
                     throw new Error(
                       "This file exceeds the 20 MB import limit.",
                     );
-                  const body = JSON.parse(await file.text()),
-                    backup = body.format === "opengeo-backup";
+                  const contents = await file.text();
+                  let body: unknown;
+                  try { body = JSON.parse(contents); }
+                  catch { throw new Error("This file is not valid JSON. Choose an exported project or backup."); }
+                  const backup = !!body && typeof body === "object" && "format" in body && body.format === "opengeo-backup";
                   const result = await api(
                     backup ? "/backup/preview" : "/import/preview",
                     body,
@@ -126,7 +133,6 @@ export function BackupControls({
                     backup,
                     summary: backup ? result : [result],
                   });
-                  setMessage("");
                 });
                 e.target.value = "";
               }}
@@ -199,12 +205,48 @@ export function ContentEditor({
     [protection, setProtection] = useState("Opening draft..."), [justSaved, setJustSaved] = useState(false);
   const session = useRef(""), sequence = useRef(0), mounted = useRef(true);
   const path = "/projects/" + projectId + "/content/" + content.id;
+  const [preview, setPreview] = useState<string | null>();
+  const [displaced, setDisplaced] = useState(false);
+  const channel = useRef<BroadcastChannel | null>(null);
+  // This notification updates the status immediately. Only the store can authorize writes.
+  useEffect(() => {
+    const updates = new BroadcastChannel("opengeo:draft:" + content.id);
+    channel.current = updates;
+    updates.onmessage = event => {
+      if (session.current && event.data === session.current) setDisplaced(true);
+    };
+    return () => { updates.close(); channel.current = null; };
+  }, [content.id]);
+  const [working, setWorking] = useState(false);
   async function openRecovery() {
-    const result = await api(path + "/recovery", {});
+    const result = await api(path + "/recovery");
     if (!mounted.current) return;
-    session.current = result.session; sequence.current = 0;
+    setPreview(result.revision);
     setRecovery(result.recovery?.markdown !== result.recovery?.baseMarkdown ? result.recovery : null);
     setProtection("");
+  }
+  async function startEdit(mode: "edit" | "restore" | "discard") {
+    if (working || preview === undefined) return;
+    if (session.current) { setEditing(true); return; }
+    setWorking(true); setError("");
+    try {
+      const result = await api(path + "/recovery", { revision: preview });
+      if (!mounted.current) return;
+      if (preview) channel.current?.postMessage(preview.split(":")[0]);
+      if (mode === "discard") {
+        await api(path + "/recovery", { session: result.session }, "DELETE");
+        await openRecovery();
+        return;
+      }
+      setDisplaced(false);
+      session.current = result.session; sequence.current = 0;
+      if (mode === "restore" && recovery) changeDraft(recovery.markdown);
+      setRecovery(null);
+      setEditing(true);
+    } catch (failure) {
+      setPreview(undefined);
+      setError((failure as Error).message);
+    } finally { setWorking(false); }
   }
   useEffect(() => {
     mounted.current = true;
@@ -214,11 +256,7 @@ export function ContentEditor({
   useEffect(() => {
     if (markdown === saved) { setMarkdown(content.markdown); setSaved(content.markdown); }
   }, [content.markdown]);
-  const protectClose = useCloseProtection(markdown !== saved && protection !== "Edits protected locally");
-  useEffect(() => {
-    const unsubscribe = window.opengeoDesktop?.onQuitDeferred(() => setError("Your edits have not finished saving locally. Save or export the draft before quitting."));
-    return () => { unsubscribe?.(); };
-  }, []);
+  const protectClose = useCloseProtection(markdown !== saved && (displaced || protection !== "Edits protected locally"), "draft");
   function changeDraft(value: string) {
     setJustSaved(false);
     protectClose(value !== saved);
@@ -233,32 +271,37 @@ export function ContentEditor({
   }
   return (
     <>
-      {recovery && <section className="draft-recovery" aria-label="Draft recovery"><h3>Recover your unsaved edits</h3><p>{recovery.baseMarkdown !== content.markdown ? "The saved draft has changed. Review your recovered text before saving over it." : "Your edits from the previous session are available on this device."}</p><details><summary>Preview recovered text</summary><div className="document-preview" dangerouslySetInnerHTML={{ __html: markdownHtml(recovery.markdown) }} /></details><div className="button-row"><button className="primary" onClick={() => { changeDraft(recovery.markdown); setRecovery(null); setEditing(true); }}>Restore to editor</button><button className="secondary" onClick={() => void run(async () => { await api(path + "/recovery", undefined, "DELETE"); await openRecovery(); })}>Discard recovered edits</button><button className="secondary" onClick={() => download("opengeo-recovered-content.md", recovery.markdown)}>Export recovered edits</button></div></section>}
-      <div className="workspace-tabs" role="group" aria-label="Draft view"><button aria-pressed={!editing} onClick={() => setEditing(false)}>Read draft</button><button aria-pressed={editing} disabled={!session.current || !!recovery} onClick={() => setEditing(true)}>Edit Markdown</button></div>
+      {recovery && <section className="draft-recovery" aria-label="Draft recovery"><h3>Recover your unsaved edits</h3><p>{recovery.baseMarkdown !== content.markdown ? "The saved draft has changed. Review your recovered text before saving over it." : "Your edits from the previous session are available on this device."}</p><details><summary>Preview recovered text</summary><div className="document-preview" dangerouslySetInnerHTML={{ __html: markdownHtml(recovery.markdown) }} /></details><div className="button-row"><button className="primary" disabled={working || preview === undefined} onClick={() => void startEdit("restore")}>Restore to editor</button><button className="secondary" disabled={working || preview === undefined} onClick={() => void startEdit("discard")}>Discard recovered edits</button><button className="secondary" onClick={() => download("opengeo-recovered-content.md", recovery.markdown)}>Export recovered edits</button></div></section>}
+      <div className="workspace-tabs" role="group" aria-label="Draft view"><button aria-pressed={!editing} onClick={() => setEditing(false)}>Read draft</button><button aria-pressed={editing} disabled={working || preview === undefined || !!recovery} onClick={() => void startEdit("edit")}>Edit Markdown</button></div>
       {!editing ? <div className="document-preview" lang={content.locale} dir="auto" dangerouslySetInnerHTML={{ __html: markdownHtml(markdown) }} /> : <textarea
         className="draft"
+        readOnly={working || !session.current}
         aria-label={"Draft for " + content.topic}
         value={markdown}
         onChange={(e) => changeDraft(e.target.value)}
       />}
       {error && <p className="inline-error" role="alert">{error}</p>}
       {!session.current && error && <button className="secondary" onClick={() => { setError(""); void openRecovery().catch((failure) => setError(failure.message)); }}>Reopen draft</button>}
-      <p className="small draft-status" role="status">{protection || (justSaved ? "Draft saved." : "")}</p>
+      <p className="small draft-status" role="status">{displaced ? "Another window took over this draft. Export your edits before closing." : protection || (justSaved ? "Draft saved." : "")}</p>
       {content.markdown !== saved && <p className="inline-error" role="alert">The saved draft changed elsewhere. Export your edits, then reopen the draft to review both versions.</p>}
       <div className="button-row">
         {/* The button stays mounted when there is nothing to save so keyboard focus is not lost. */}
         <button
           className={markdown === saved ? "secondary" : "primary"}
-          aria-disabled={markdown === saved}
+          aria-disabled={working || markdown === saved}
           onClick={() => {
-            if (markdown === saved) return;
+            if (working || markdown === saved) return;
+            setWorking(true);
             void run(async () => {
               setError(""); try { await api(
                 "/projects/" + projectId + "/content/" + content.id,
                 { markdown, baseMarkdown: saved, recoverySession: session.current },
                 "PATCH",
               );
-              setSaved(markdown); onDraftChange(null); setJustSaved(true); session.current = ""; await openRecovery(); } catch (failure) { setError((failure as Error).message); }
+              setSaved(markdown); onDraftChange(null); setJustSaved(true); session.current = "";
+              setPreview(undefined); setEditing(false); await openRecovery();
+              } catch (failure) { setError((failure as Error).message); }
+              finally { setWorking(false); }
             });
           }}
         >
@@ -318,120 +361,154 @@ export function ModelSelector({ models, value, onChange, loading, validation }: 
   return <label>Model<Select label="Model" {...validation} value={value} onChange={onChange} disabled={loading} placeholder={loading ? "Loading available models..." : "Choose a model"} options={models.map((model, index) => ({ value: model.id, label: model.name, detail: index === 0 ? "Default for this connection" : undefined, icon: <ProviderIcon provider={model.id} size={18} /> }))} /></label>;
 }
 
-export function ScheduleControls({ run, connected }: { run: (f: () => Promise<unknown>) => Promise<void>; connected: Record<string, boolean> }) {
+function ScheduleTiming({ entry }: { entry: ReturnType<typeof publicSchedule> }) {
+  const format = new Intl.DateTimeFormat(undefined, { timeZone: entry.timezone, year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const time = (iso: string) => <time dateTime={iso}>{format.format(new Date(iso))}</time>;
+  const missed = entry.lastMissed;
+  return <>
+    <dl className="schedule-timing">
+      <div><dt>Next run</dt><dd>{entry.enabled ? time(entry.nextAt) : "Schedule disabled"}</dd></div>
+      <div><dt>Last successful run</dt><dd>{entry.historyUnavailable ? "History unavailable" : entry.lastSuccessfulAt ? time(entry.lastSuccessfulAt) : "None yet"}</dd></div>
+      <div><dt>Time zone</dt><dd>{entry.timezone.replaceAll("_", " ")}</dd></div>
+    </dl>
+    {entry.latestStatus && entry.latestStatus !== "completed" && <p className="small">Latest run {entry.latestStatus === "running" ? "in progress" : entry.latestStatus}.</p>}
+    {missed ? <p role="status" className="small">{"caughtUpAt" in missed
+      ? <>Missed runs from {time(missed.dueAt)} were combined into one run queued on {time(missed.caughtUpAt)}.</>
+      : <>Skipped {time(missed.dueAt)}. {missed.reason}</>}</p>
+      : entry.lastError && <p role="status" className="small">{entry.lastError}</p>}
+  </>;
+}
+
+export function ScheduleControls({ run, connected, initialWebsite, onChanged }: { initialWebsite?: string; onChanged: (dirty: boolean) => void; run: (f: () => Promise<unknown>) => Promise<void>; connected: Record<string, boolean> }) {
   const submission = useRef<{ fingerprint: string; key: string } | null>(null);
   const feedback = useFormFeedback(), { setError } = feedback;
-  const [schedules, setSchedules] = useState<any[]>([]), [projects, setProjects] = useState<Project[]>([]),
-    [adding, setAdding] = useState(false), [kind, setKind] = useState("audit"),
+  const [revision, setRevision] = useState(0);
+  const scheduleList = useApiResource<ReturnType<typeof publicSchedule>[]>("/schedules", String(revision));
+  const projectList = useApiResource<Project[]>("/projects", String(revision));
+  const projects = projectList.data ?? [], schedules = scheduleList.data ?? [];
+  const [websiteId, setWebsiteId] = useState("");
+  const website = projects.find(project => project.id === websiteId);
+  const readFailed = !!(scheduleList.error || projectList.error);
+  const ready = !!projectList.data && !!scheduleList.data && !readFailed;
+  const [adding, setAdding] = useState(false), [kind, setKind] = useState("audit"),
     [provider, setProvider] = useState<Provider>("chatgpt"), [platform, setPlatform] = useState("chat_gpt"),
     [models, setModels] = useState<Model[]>([]), [model, setModel] = useState(""), [loading, setLoading] = useState(false),
-    [platforms, setPlatforms] = useState<{ key: string; name: string }[]>([]), [frequency, setFrequency] = useState("weekly"), [saving, setSaving] = useState(false), [message, setMessage] = useState(""),
-    [discoveryError, setDiscoveryError] = useState(""), [discoveryRevision, setDiscoveryRevision] = useState(0),
-    [consoleAvailability, setConsoleAvailability] = useState<{ content: boolean; answers: boolean } | null>(null),
-    [availabilityError, setAvailabilityError] = useState("");
+    [frequency, setFrequency] = useState("weekly"), [saving, setSaving] = useState(false), [message, setMessage] = useState(""),
+    [discoveryError, setDiscoveryError] = useState(""), [discoveryRevision, setDiscoveryRevision] = useState(0);
+  const availability = useConsoleCapabilities(connected.console);
+  const platforms = availability.platforms;
+  function openSchedule() {
+    submission.current = null;
+    setError(""); setMessage("");
+    setKind("audit"); setFrequency("weekly"); setPlatform("chat_gpt");
+    setWebsiteId(projects.find(project => project.id === initialWebsite)?.id ?? projects[0].id);
+    setAdding(true);
+  }
+  function closeSchedule() {
+    onChanged(false); setAdding(false); submission.current = null; setError("");
+  }
   async function mutate(action: () => Promise<unknown>) {
     setSaving(true); setError(""); setMessage("");
     try { await run(async () => { try { await action(); } catch (failure) { setError(failure); } }); }
     finally { setSaving(false); }
   }
-  const availableConnections: Record<string, boolean> = { ...connected, console: connected.console && (kind === "content" ? consoleAvailability?.content : consoleAvailability?.answers) === true },
-    allowed: Provider[] = kind === "content" ? ["chatgpt", "console", "openrouter"] : ["chatgpt", "console", "dataforseo", "openrouter", "deepseek"],
-    choices = providerOptions(availableConnections, allowed), local = kind === "audit",
-    workflows = [{ value: "audit", label: "Website health", detail: "No provider required" },
-      ...(connected.chatgpt || connected.openrouter || connected.dataforseo || connected.deepseek || connected.console && consoleAvailability?.answers ? [{ value: "recheck", label: "Visibility recheck" }] : []),
-      ...(connected.chatgpt || connected.openrouter || connected.console && consoleAvailability?.content ? [{ value: "content", label: "Content draft" }] : [])];
+  const answerChoices = providerOptions({ ...connected, console: platforms.length > 0 });
+  const contentChoices = providerOptions({ ...connected, console: availability.content }, ["chatgpt", "console", "openrouter"]);
+  const choices = kind === "content" ? contentChoices : answerChoices;
+  const local = kind === "audit";
+  const needsPrompts = kind === "recheck" && website?.prompts.length === 0;
+  const workflows = [{ value: "audit", label: "Website health", detail: "No provider required" },
+    ...(answerChoices.length ? [{ value: "recheck", label: "Visibility recheck" }] : []),
+    ...(contentChoices.length ? [{ value: "content", label: "Content draft" }] : [])];
   useEffect(() => {
-    let stopped = false;
-    setConsoleAvailability(null); setAvailabilityError("");
-    if (!connected.console) return;
-    void api("/providers/console/capabilities").then(capabilities => {
-      if (!stopped) setConsoleAvailability({ content: capabilities.content_available === true && capabilities.operations?.includes("content") === true,
-        answers: (capabilities.platforms ?? []).some((entry: any) => entry.enabled) });
-    }).catch(() => { if (!stopped) setAvailabilityError("SurfacedBy availability could not be checked."); });
-    return () => { stopped = true; };
-  }, [connected.console, discoveryRevision]);
-  useEffect(() => {
-    let stopped = false;
-    const refresh = () => void Promise.all([api("/schedules"), api("/projects")]).then(([nextSchedules, nextProjects]) => { if (!stopped) { setSchedules(nextSchedules); setProjects(nextProjects); } }).catch((failure) => { if (!stopped) setError(failure.message); });
-    refresh(); const timer = setInterval(refresh, 15000);
-    return () => { stopped = true; clearInterval(timer); };
+    const timer = setInterval(() => setRevision(value => value + 1), 15000);
+    return () => clearInterval(timer);
   }, []);
   useEffect(() => {
     if (!choices.some((choice) => choice.value === provider) && choices.length) setProvider(choices[0].value as Provider);
-  }, [kind, connected.chatgpt, connected.console, connected.dataforseo, connected.openrouter, consoleAvailability]);
+  }, [kind, connected.chatgpt, connected.console, connected.dataforseo, connected.openrouter, connected.deepseek, availability.content, platforms.length]);
+  const answerPlatform = provider === "deepseek" ? "deepseek"
+    : provider === "console" ? platforms.find(entry => entry.key === platform)?.key ?? platforms[0]?.key ?? ""
+    : provider === "dataforseo" ? platform : "chat_gpt";
+  const needsEstimate = adding && !local && provider === "dataforseo" && connected.dataforseo;
+  const estimate = useApiResource<{ measurementRequestEstimateUsd: number }>(needsEstimate ? "/providers" : null, String(discoveryRevision));
+  const estimateMissing = needsEstimate && (estimate.loading || !!estimate.error || !estimate.data?.measurementRequestEstimateUsd);
   useEffect(() => {
     let stopped = false;
-    setModels([]); setModel(""); setPlatforms([]); setDiscoveryError(""); setError("");
-    if (local || !connected[provider]) { setLoading(false); return; }
+    setModels([]); setModel(""); setDiscoveryError(""); setError("");
+    if (!adding || local || provider === "console" || !connected[provider]) { setLoading(false); return; }
     setLoading(true);
-    const request = provider === "console" ? api("/providers/console/capabilities").then((capabilities) => {
-      if (stopped) return;
-      if (kind === "content") {
-        if (!capabilities.content_available || !capabilities.operations?.includes("content")) setDiscoveryError("Content is unavailable on this SurfacedBy connection. Choose ChatGPT or OpenRouter.");
-        return;
-      }
-      const available = (capabilities.platforms ?? []).filter((entry: any) => entry.enabled);
-      setPlatforms(available); if (!available.some((entry: any) => entry.key === platform)) setPlatform(available[0]?.key ?? "");
-      if (!available.length) setDiscoveryError("This connection has no supported answer platforms available.");
-    }) : api<Model[]>("/providers/" + provider + "/models?platform=" + (provider === "dataforseo" ? platform : "chat_gpt")).then((available) => {
+    const request = api<Model[]>("/providers/" + provider + "/models?platform=" + answerPlatform).then((available) => {
       if (!stopped) { setModels(available); setModel(available[0]?.id ?? ""); if (!available.length) setDiscoveryError("This connection has no supported models available."); }
     });
     void request.catch((failure) => { if (!stopped) setDiscoveryError(failure.message); }).finally(() => { if (!stopped) setLoading(false); });
     return () => { stopped = true; };
-  }, [provider, platform, local, kind, connected[provider], discoveryRevision]);
+  }, [adding, provider, answerPlatform, local, kind, connected[provider], discoveryRevision]);
   return <section className="panel">
-    <div className="panel-heading"><h2>Schedules</h2><button className="secondary" disabled={saving} onClick={() => { submission.current = null; setError(""); setAdding(!adding); }}><Plus size={15} />Add schedule</button></div>
+    <div className="panel-heading"><h2>Schedules</h2><button className="secondary" disabled={saving || !ready || !projects.length || adding} onClick={openSchedule}><Plus size={15} />Add schedule</button></div>
     <p className="small schedule-intro">Runs while {identity.name} is open. Docker can run continuously on your host. Missed runs become one fresh run.</p>
-    {!schedules.length && !adding && <div className="empty"><CalendarClock size={28} /><h3>Keep your workflow moving</h3><p>Choose a website, task and time. Schedule a website health check or an AI visibility check with a connected provider.</p></div>}
+    {readFailed ? <div role="alert" className="inline-error">Couldn’t refresh your saved schedules and websites. {scheduleList.error || projectList.error} <button type="button" className="text-button" onClick={() => { scheduleList.retry(); projectList.retry(); }}>Try again</button></div>
+      : !ready ? <p className="panel-padding" role="status">Loading schedules…</p>
+      : !projects.length ? <p className="panel-padding">Save a website before scheduling a check.</p>
+      : !schedules.length && !adding && <div className="empty"><CalendarClock size={28} /><h3>Schedule your first check</h3><p>Choose a website, task and time. Schedule a website health check or an AI visibility check with a connected provider.</p></div>}
     {schedules.map((entry) => <div className="schedule-row" key={entry.id}>
       <CalendarClock size={18} /><div>
         <strong>{projects.find((project) => project.id === entry.job.projectId)?.domain ?? "Website unavailable"}</strong>
         <p className="small">{entry.job.kind === "audit" ? "Website health" : entry.job.kind === "content" ? "Content draft" : "Visibility recheck"}, {entry.frequency === "daily" ? "daily" : "weekly"}{entry.job.provider ? " with " + providerLabels[entry.job.provider as Provider] : ""}</p>
-        <small>Next run {dateTime(entry.nextAt)} ({entry.timezone.replaceAll("_", " ")})</small>
+        <ScheduleTiming entry={entry} />
+        {entry.job.maxCostUsd > 0 && <small>Limits of {usd(entry.job.maxCostUsd)} per run and {usd(entry.monthlyBudgetUsd)} per month</small>}
         {entry.job.provider && !connected[entry.job.provider] && <p className="small">Reconnect this provider before the next run.</p>}
-        {entry.lastError && <p role="status" className="small">{entry.lastError}</p>}
       </div>
-      <button aria-label={"Remove schedule for " + (projects.find((project) => project.id === entry.job.projectId)?.domain ?? "website")} className="icon-button" disabled={saving} onClick={() => void mutate(async () => {
-        await api("/schedules/" + entry.id, undefined, "DELETE"); setSchedules(await api("/schedules")); setMessage("Schedule removed.");
+      <button aria-label={"Remove schedule for " + (projects.find((project) => project.id === entry.job.projectId)?.domain ?? "website")} className="icon-button" disabled={saving || !ready} onClick={() => void mutate(async () => {
+        await api("/schedules/" + entry.id, undefined, "DELETE"); scheduleList.retry(); setMessage("Schedule removed.");
       })}><Trash2 size={17} /></button>
     </div>)}
     <FormFeedback feedback={feedback} />
     {message && <p className="panel-padding" role="status">{message}</p>}
-    {adding && <form className="settings-form" onSubmit={(event) => {
+    {adding && <form className="settings-form" onChange={event => { if (event.target instanceof HTMLInputElement && event.target.name) onChanged(true); }} onSubmit={(event) => {
       event.preventDefault(); const data = new FormData(event.currentTarget);
       void mutate(async () => {
         const request = {
-          job: { projectId: data.get("project"), kind, ...(!local ? { provider, model: model || undefined, platform: ["chatgpt", "openrouter"].includes(provider) ? "chat_gpt" : platform } : {}),
+          job: { projectId: data.get("project"), kind, ...(!local ? { provider, model: model || undefined, platform: answerPlatform } : {}),
             ...(kind === "content" ? { topic: data.get("topic") } : {}), maxCostUsd: local || provider === "chatgpt" ? 0 : Number(data.get("budget")) },
           frequency, hour: Number(data.get("hour")), weekday: Number(data.get("weekday") ?? 1), timezone: data.get("timezone"),
           monthlyBudgetUsd: local || provider === "chatgpt" ? 0 : Number(data.get("monthly")),
         };
+        if (!ready || !website || needsPrompts || estimateMissing) return;
         const fingerprint = JSON.stringify(request);
         if (submission.current?.fingerprint !== fingerprint) submission.current = { fingerprint, key: crypto.randomUUID() };
         await api("/schedules", request, "POST", submission.current.key);
-        setSchedules(await api("/schedules")); setAdding(false); submission.current = null; setMessage("Schedule saved.");
+        scheduleList.retry(); closeSchedule(); setMessage("Schedule saved.");
       });
     }}>
-      <div className="form-grid">
-        <label>Website<Select label="Scheduled website" name="project" {...feedback.field("projectId")} options={projects.map((project) => ({ value: project.id, label: project.domain, detail: project.brand }))} placeholder="Add a website first" /></label>
-        <label>Workflow<Select label="Scheduled workflow" {...feedback.field("kind")} value={kind} onChange={setKind} searchable={false} options={workflows} /></label>
-        {!local && choices.length > 0 && <><label>Connection<Select label="Schedule connection" {...feedback.field("provider")} value={provider} onChange={(value) => { setProvider(value as Provider); setPlatform("chat_gpt"); }} options={choices} placeholder="Connect a provider first" /></label>
-          {["dataforseo", "console"].includes(provider) && kind !== "content" && <label>Answer platform<Select label="Schedule answer platform" {...feedback.field("platform")} value={platform} onChange={setPlatform} options={(provider === "console" ? platforms : [{ key: "chat_gpt", name: "ChatGPT" }, { key: "gemini", name: "Gemini" }, { key: "perplexity", name: "Perplexity" }]).map((entry) => ({ value: entry.key, label: entry.name, icon: <ProviderIcon provider={entry.key} size={18} /> }))} /></label>}
-          {provider !== "console" && <ModelSelector models={models} value={model} onChange={setModel} loading={loading} validation={feedback.field("model")} />}
-        </>}
-        <label>Frequency<Select label="Schedule frequency" {...feedback.field("frequency")} value={frequency} onChange={setFrequency} searchable={false} options={[{ value: "weekly", label: "Weekly" }, { value: "daily", label: "Daily" }]} /></label>
-        <label>Time<Select label="Schedule time" name="hour" {...feedback.field("hour")} defaultValue="9" options={Array.from({ length: 24 }, (_,hour) => ({ value: String(hour), label: String(hour).padStart(2,"0") + ":00" }))} /></label>
-        {frequency === "weekly" && <label>Day<Select label="Schedule day" name="weekday" {...feedback.field("weekday")} defaultValue="1" searchable={false} options={["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"].map((day,index) => ({ value: String(index), label: day }))} /></label>}
-        <label>Time zone<Select label="Schedule time zone" name="timezone" {...feedback.field("timezone")} defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone} options={[...new Set([Intl.DateTimeFormat().resolvedOptions().timeZone, ...Intl.supportedValuesOf("timeZone")])].map((zone) => ({ value: zone, label: zone.replaceAll("_", " ") }))} /></label>
-        {!local && choices.length > 0 && provider !== "chatgpt" && <><label>Maximum per run (USD)<input name="budget" {...feedback.field("maxCostUsd")} type="number" min="0.01" step="0.01" required placeholder="Your approved maximum" /></label><label>Monthly maximum (USD)<input name="monthly" {...feedback.field("monthlyBudgetUsd")} type="number" min="0.01" step="0.01" required placeholder="Your approved maximum" /></label></>}
-      </div>
-      {kind === "content" && <label>Topic<input name="topic" {...feedback.field("topic")} required placeholder="What should this scheduled content help readers understand?" /></label>}
+      <fieldset className="form-fields" disabled={saving}>
+        <div className="form-grid">
+          <label>Website<Select label="Scheduled website" value={websiteId} onChange={value => { onChanged(true); setWebsiteId(value); }} name="project" {...feedback.field("projectId")} options={projects.map((project) => ({ value: project.id, label: project.domain, detail: project.brand }))} placeholder="Choose a website" /></label>
+          <label>Workflow<Select label="Scheduled workflow" {...feedback.field("kind")} value={kind} onChange={value => { onChanged(true); setKind(value); }} searchable={false} options={workflows} /></label>
+          {!local && choices.length > 0 && <><label>Connection<Select label="Schedule connection" {...feedback.field("provider")} value={provider} onChange={(value) => { onChanged(true); setProvider(value as Provider); setPlatform("chat_gpt"); }} options={choices} placeholder="Connect a provider first" /></label>
+            {["dataforseo", "console"].includes(provider) && kind !== "content" && <label>Answer platform<Select label="Schedule answer platform" {...feedback.field("platform")} value={answerPlatform} onChange={value => { onChanged(true); setPlatform(value); }} options={(provider === "console" ? platforms : [{ key: "chat_gpt", name: "ChatGPT" }, { key: "gemini", name: "Gemini" }, { key: "perplexity", name: "Perplexity" }]).map((entry) => ({ value: entry.key, label: entry.name, icon: <ProviderIcon provider={entry.key} size={18} /> }))} /></label>}
+            {provider !== "console" && <ModelSelector models={models} value={model} onChange={value => { onChanged(true); setModel(value); }} loading={loading} validation={feedback.field("model")} />}
+          </>}
+          <label>Frequency<Select label="Schedule frequency" {...feedback.field("frequency")} value={frequency} onChange={value => { onChanged(true); setFrequency(value); }} searchable={false} options={[{ value: "weekly", label: "Weekly" }, { value: "daily", label: "Daily" }]} /></label>
+          <label>Time<Select label="Schedule time" onChange={() => onChanged(true)} name="hour" {...feedback.field("hour")} defaultValue="9" options={Array.from({ length: 24 }, (_,hour) => ({ value: String(hour), label: String(hour).padStart(2,"0") + ":00" }))} /></label>
+          {frequency === "weekly" && <label>Day<Select label="Schedule day" onChange={() => onChanged(true)} name="weekday" {...feedback.field("weekday")} defaultValue="1" searchable={false} options={["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"].map((day,index) => ({ value: String(index), label: day }))} /></label>}
+          <label>Time zone<Select label="Schedule time zone" onChange={() => onChanged(true)} name="timezone" {...feedback.field("timezone")} defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone} options={[...new Set([Intl.DateTimeFormat().resolvedOptions().timeZone, ...Intl.supportedValuesOf("timeZone")])].map((zone) => ({ value: zone, label: zone.replaceAll("_", " ") }))} /></label>
+          {!local && choices.length > 0 && provider !== "chatgpt" && <><label>Maximum per run (USD)<input name="budget" {...feedback.field("maxCostUsd")} type="number" min="0.01" step="0.01" required placeholder="Your approved maximum" /></label><label>Monthly maximum (USD)<input name="monthly" {...feedback.field("monthlyBudgetUsd")} type="number" min="0.01" step="0.01" required placeholder="Your approved maximum" /></label></>}
+        </div>
+        {kind === "content" && <label>Topic<input name="topic" {...feedback.field("topic")} required placeholder="What should this scheduled content help readers understand?" /></label>}
+      </fieldset>
+      {ready && !website && <p role="alert">The selected website is no longer available. Choose another website before saving.</p>}
+      {ready && needsPrompts && <p role="alert" className="inline-error">Save at least one question in Prompts for {website?.domain} before scheduling a visibility check.</p>}
       {!local && !choices.length && <p role="status">Connect a provider in Connections before scheduling AI work.</p>}
-      {availabilityError && <div><p className="inline-error" role="alert">{availabilityError}</p><button type="button" className="secondary" disabled={saving} onClick={() => setDiscoveryRevision(value => value + 1)}>Retry SurfacedBy availability</button></div>}
+      {availability.loading && <p className="small" role="status">Checking SurfacedBy workflows…</p>}
+      {availability.error && <div><p className="inline-error" role="alert">SurfacedBy availability could not be checked.</p><button type="button" className="secondary" disabled={saving} onClick={availability.retry}>Retry SurfacedBy availability</button></div>}
       {!local && discoveryError && <div><p className="inline-error" role="alert">{discoveryError}</p><button type="button" className="secondary" disabled={loading || saving} onClick={() => setDiscoveryRevision(value => value + 1)}>Retry availability check</button></div>}
       {!local && provider === "chatgpt" && <p className="small">Uses your ChatGPT plan within its limits. Affected work pauses if access is unavailable.</p>}
+      {needsEstimate && <p className="small" role="status">{estimate.error ? <>Couldn’t load the DataForSEO estimate. <button className="text-button" type="button" onClick={estimate.retry}>Retry</button></>
+        : estimate.loading ? "Checking your price per answer…" : !estimate.data?.measurementRequestEstimateUsd ? "Set your price per answer under Connections, then manage DataForSEO."
+        : "DataForSEO estimate of " + usd(estimate.data.measurementRequestEstimateUsd) + " per answer."}</p>}
       {kind === "content" && provider === "console" && <p className="small">Scheduled drafts run automatically only when their estimate fits both approved maximums. Unused credits are returned after completion.</p>}
-      <div className="button-row"><button className="primary" disabled={saving || !projects.length || loading || (!local && (!!discoveryError || !choices.length || !availableConnections[provider] || (provider !== "console" && !model) || (provider === "console" && kind !== "content" && !platform)))}>{saving ? "Saving schedule..." : "Save schedule"}</button><button type="button" disabled={saving} className="secondary" onClick={() => setAdding(false)}>Cancel</button></div>
+      <div className="button-row"><button className="primary" disabled={saving || !ready || estimateMissing || !website || needsPrompts || loading || (!local && (!!discoveryError || !choices.length || !choices.some(choice => choice.value === provider) || (provider !== "console" && !model) || (provider === "console" && kind !== "content" && !answerPlatform)))}>{saving ? "Saving schedule..." : "Save schedule"}</button><button type="button" disabled={saving} className="secondary" onClick={closeSchedule}>Cancel</button></div>
     </form>}
   </section>;
 }

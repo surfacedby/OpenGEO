@@ -5,15 +5,13 @@ import {
   ChevronRight,
   ExternalLink,
   Globe,
+  Layers3,
   Link,
   Search,
   CalendarDays,
   RefreshCw,
 } from "lucide-react";
 import { SiteIcon } from "./SiteIcon";
-import { AnswerSources } from './AnswerSources';
-import { markdownHtml, markdownSummary } from '../server/markdown';
-import { targetDomain } from './finding-groups';
 import { FileText, ListChecks, Braces } from "lucide-react";
 import type { Job } from "../server/contracts";
 import type { PublicObservation as Observation } from '../server/public-results';
@@ -29,9 +27,9 @@ import {
   providerLabels,
 } from "./provider-ui";
 import "./analytics.css";
-import { Dialog } from './ui/Dialog';
-import { Pagination, Tabs } from './ui/Primitives';
 import { EmptyState } from './ui/Primitives';
+import { Select } from './Select';
+import { measures } from './visibility-model';
 
 import { percent, shortDate as date, dateTime, usd } from "./format";
 function languageName(locale: string) {
@@ -53,6 +51,9 @@ export function MeasurementScope({
   missing: number | null;
 }) {
   const latest = observations.at(-1);
+  // A check may have a single default platform even when its saved answers span several.
+  const platforms = [...new Set(observations.map(row => platformLabel(row.platform)))].sort();
+  const singlePlatform = latest?.platform ?? measurement.platform ?? "unknown";
   const collecting = !completedMeasurement(measurement) && ['queued', 'running', 'paused'].includes(measurement.status);
   return (
     <div className="measurement-scope" aria-label="Current measurement scope">
@@ -65,13 +66,11 @@ export function MeasurementScope({
               : providerLabels[measurement.provider]}
           </span>
         )}
-      <span>
-        <ProviderIcon
-          provider={measurement.platform ?? latest?.platform ?? "unknown"}
-          size={16}
-        />
-        {platformLabel(measurement.platform ?? latest?.platform ?? "unknown")}
-      </span>
+      {platforms.length > 1 ? (
+        <span><Layers3 size={16} aria-hidden="true" />{platforms.length} platforms</span>
+      ) : (
+        <span><ProviderIcon provider={singlePlatform} size={16} />{platformLabel(singlePlatform)}</span>
+      )}
       <span>
         <CalendarDays size={14} />
         {dateTime(measurementTime(measurement))}
@@ -87,6 +86,7 @@ export function MeasurementScope({
           About this check <ChevronDown size={13} />
         </summary>
         <div>
+          {platforms.length > 1 && <p>Answers from {new Intl.ListFormat("en").format(platforms)}.</p>}
           {latest?.locale && (
             <p>Answer language: {languageName(latest.locale)}</p>
           )}
@@ -132,6 +132,12 @@ export function VisibilityChart({
     id = useId();
   const [hiddenSeries, setHiddenSeries] = useState<string | null>(null);
   const history = presentation.history;
+  const [preferred, setPreferred] = useState<"mentionRate" | "namedRate" | "recommendationRate">("mentionRate");
+  const options = (["mentionRate", "namedRate", "recommendationRate"] as const)
+    .filter(key => key === "mentionRate" || history.some(point => point[key] != null) &&
+      history.every(point => point.topic || point.missing || point[key] != null));
+  const primary = options.includes(preferred) ? preferred : "mentionRate";
+  const title = measures[primary].name;
   const chartRef = useRef<SVGSVGElement>(null),
     [chartWidth, setChartWidth] = useState(600);
   useEffect(() => {
@@ -160,7 +166,7 @@ export function VisibilityChart({
         ((Date.parse(history[index].at) - start) / span) * (right - left);
   const y = (value: number) => bottom - (value / 100) * (bottom - top);
   const series = [
-    { key: "mentionRate", label: "Brand mentions", color: "var(--mention)" },
+    { key: primary, label: title, color: "var(--mention)" },
     { key: "citationRate", label: "Website citations", color: "var(--citation)" },
   ] as const;
   const visibleSeries = series.filter(s => s.key !== hiddenSeries);
@@ -172,13 +178,13 @@ export function VisibilityChart({
     endLabels[1].position = middle + 13;
   }
   const gapLabel = (point: typeof history[number]) => point.topic ? `Topic check: ${point.topic}. Not comparable with the whole brand.` : 'Incomplete check. No comparable rate.';
-  function segments(key: "mentionRate" | "citationRate") {
+  function segments(key: typeof series[number]["key"]) {
     const paths: { line: string; area: string }[] = [];
     let path = "", first = 0, last = 0;
     const finish = () => { if (path) paths.push({ line: path, area: path + ` L ${last} ${bottom} L ${first} ${bottom} Z` }); path = ""; };
     history.forEach((point, index) => {
       const value = point[key];
-      if (value === null) {
+      if (value == null) {
         finish();
       } else { if (!path) first = x(index); last = x(index); path += (path ? " L " : "M ") + x(index) + " " + y(value); }
     });
@@ -189,6 +195,12 @@ export function VisibilityChart({
     <section className="panel analytics-panel">
       <div className="panel-heading">
         <h2>Visibility over time</h2>
+        {options.length > 1 && <Select compact searchable={false} label="Chart measure" value={primary}
+          options={options.map(key => ({ value: key, label: measures[key].name, detail: measures[key].explanation }))}
+          onChange={value => {
+            const next = options.find(key => key === value);
+            if (next) { setPreferred(next); setHiddenSeries(null); }
+          }} />}
         {openVisibility && (
           <button className="text-button" onClick={openVisibility}>
             View checks <ArrowRight size={14} />
@@ -221,11 +233,11 @@ export function VisibilityChart({
             }}
           >
             <title id={id}>
-              Mention and citation rates in comparable checks. Percentages range
+              {title} and citation rates in comparable checks. Percentages range
               from zero to one hundred. Missing checks are gaps.
             </title>
             <defs>{series.map(s => <linearGradient key={s.key} id={id + s.key} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" style={{ stopColor: s.color }} stopOpacity=".14" /><stop offset="100%" style={{ stopColor: s.color }} stopOpacity=".015" /></linearGradient>)}</defs>
-            {history.map((point, index) => point.mentionRate === null && point.citationRate === null ? <g key={point.jobId} className="chart-missing"><rect x={x(index) - 8} y={top} width="16" height={bottom - top} fill="var(--surface-3)" /><line x1={x(index)} x2={x(index)} y1={top} y2={bottom} stroke="var(--border-strong)" strokeDasharray="3 4" /><title>{dateTime(point.at)}: {gapLabel(point)}</title></g> : null)}
+            {history.map((point, index) => point[primary] == null && point.citationRate === null ? <g key={point.jobId} className="chart-missing"><rect x={x(index) - 8} y={top} width="16" height={bottom - top} fill="var(--surface-3)" /><line x1={x(index)} x2={x(index)} y1={top} y2={bottom} stroke="var(--border-strong)" strokeDasharray="3 4" /><title>{dateTime(point.at)}: {gapLabel(point)}</title></g> : null)}
             {(chartWidth < 480 ? [0, 50, 100] : [0, 25, 50, 75, 100]).map((tick) => (
               <g key={tick}>
                 <line
@@ -248,13 +260,13 @@ export function VisibilityChart({
                     d={path.line}
                     fill="none"
                     style={{ stroke: s.color }}
-                    strokeWidth={s.key === 'mentionRate' ? 3 : 2}
+                    strokeWidth={s.key === primary ? 3 : 2}
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   /></g>
                 ))}
                 {history.map((point, index) =>
-                  point[s.key] === null ? null : (
+                  point[s.key] == null ? null : (
                     <g key={point.jobId}>
                       <circle
                         cx={x(index)}
@@ -278,7 +290,7 @@ export function VisibilityChart({
                           ", " +
                           dateTime(point.at) +
                           ", " +
-                          percent(point[s.key])
+                          percent(point[s.key] ?? null)
                         }
                         onFocus={() => setSelected(point.jobId)}
                         onMouseEnter={() => setSelected(point.jobId)}
@@ -315,24 +327,24 @@ export function VisibilityChart({
             <div className="chart-readout" aria-live="polite">
               <time dateTime={active.at}>{dateTime(active.at)}</time>
               <span>
-                Mentions <strong>{percent(active.mentionRate)}</strong>
+                {title} <strong>{percent(active[primary] ?? null)}</strong>
               </span>
               <span>
                 Citations <strong>{percent(active.citationRate)}</strong>
               </span>
-              <small>{active.mentionRate === null && active.citationRate === null ? gapLabel(active) : `${active.collected} of ${active.requested} answers collected`}</small>
+              <small>{active[primary] == null && active.citationRate === null ? gapLabel(active) : `${active.collected} of ${active.requested} answers collected`}</small>
             </div>
           )}
           {history.length > 1 && <label className="chart-scrubber">
             <span>Explore checks <span>{activeIndex + 1} of {history.length}</span></span>
             <input type="range" min="0" max={history.length - 1} step="1" value={activeIndex}
-              aria-label="Explore visibility checks" aria-valuetext={active ? `${dateTime(active.at)}. Mentions ${percent(active.mentionRate)}. Citations ${percent(active.citationRate)}.` : undefined}
+              aria-label="Explore visibility checks" aria-valuetext={active ? `${dateTime(active.at)}. ${title} ${percent(active[primary] ?? null)}. Citations ${percent(active.citationRate)}.` : undefined}
               onChange={event => setSelected(history[Number(event.target.value)].jobId)} />
           </label>}
           <p className="chart-note">
             {history.length === 1
               ? "One check so far; recheck to see a trend."
-              : history.some(point => point.mentionRate === null || point.citationRate === null) ? "Gaps mark incomplete or differently scoped checks, not a fall to zero." : "Comparable checks only. Point to the chart or use the slider to explore."}
+              : history.some(point => point[primary] == null || point.citationRate === null) ? "Gaps mark incomplete or differently scoped checks, not a fall to zero." : "Comparable checks only. Point to the chart or use the slider to explore."}
           </p>
           <details className="chart-data">
             <summary>
@@ -346,7 +358,7 @@ export function VisibilityChart({
                 <thead>
                   <tr>
                     <th>Check</th>
-                    <th>Mentions</th>
+                    <th>{title}</th>
                     <th>Citations</th>
                     <th>Coverage</th>
                   </tr>
@@ -355,7 +367,7 @@ export function VisibilityChart({
                   {history.map((point) => (
                     <tr key={point.jobId}>
                       <td>{dateTime(point.at)}{point.topic && <small>Topic check: {point.topic}</small>}</td>
-                      <td>{percent(point.mentionRate)}</td>
+                      <td>{percent(point[primary] ?? null)}</td>
                       <td>{percent(point.citationRate)}</td>
                       <td>
                         {point.collected} / {point.requested}
@@ -461,7 +473,7 @@ export function SourcesTable({
       {shown.length ? (
         <SourceRows rows={shown} collected={collected} mode={mode} compact={compact} evidence={evidence} projectId={projectId} ownDomain={ownDomain} />
       ) : (
-        <EmptyState icon={Link} title={search ? 'No matching sources' : collected ? 'These answers did not include source links' : 'See which websites AI cites'} action={search ? <button className="secondary" onClick={() => setSearch('')}>Clear search</button> : !collected && startCheck ? <button className="primary" onClick={startCheck}>Set up a visibility check</button> : undefined}>{search ? 'Search by website name or page address.' : collected ? 'The collected answers are still available in Responses. An answer without links does not establish that a website was never used.' : 'Collect answers to your customer questions. This view groups their source links by website and page, with a route back to each answer.'}</EmptyState>
+        <EmptyState icon={Link} title={search ? 'No matching sources' : collected ? 'These answers did not include source links' : 'See which websites AI cites'} action={search ? <button className="secondary" onClick={() => setSearch('')}>Clear search</button> : !collected && startCheck ? <button className="primary" onClick={startCheck}>Set up a visibility check</button> : undefined}>{search ? 'Search by website name or page address.' : collected ? 'The collected answers are still available in Answers. An answer without links does not establish that a website was never used.' : 'Collect answers to your customer questions. This view groups their source links by website and page, with a route back to each answer.'}</EmptyState>
       )}
       {shown.length > 0 && (
         <p className="chart-note table-note">
@@ -523,7 +535,7 @@ function SourceTableRow({
       <td>
         <RateBar value={row.answerRate} measure="source" />
         <small>
-          {row.answers} / {collected} answers
+          {row.answers} / {collected} {collected === 1 ? "answer" : "answers"}
         </small>
       </td>
       {!compact && mode === "domains" && (
@@ -570,7 +582,7 @@ export function PromptTable({
   const line = (row: PromptRow) => (
     <tr key={row.prompt}>
       <td>{row.prompt}</td>
-      <td data-label="Mentions">
+      <td data-label="Presence">
         <RateBar value={row.mentionRate} measure="mention" />
       </td>
       <td data-label="Citations">
@@ -621,7 +633,7 @@ export function PromptTable({
             <thead>
               <tr>
                 <th>Question</th>
-                <th>Mentions</th>
+                <th>Presence</th>
                 <th>Citations</th>
                 <th>Collected</th>
                 <th>
@@ -633,7 +645,7 @@ export function PromptTable({
               <tbody key={section.name}>
                 <tr className="prompt-group">
                   <th scope="rowgroup">{section.name}</th>
-                  <td data-label="Mentions"><RateBar value={subtotal(section.rows, "mentionRate")} measure="mention" /></td>
+                  <td data-label="Presence"><RateBar value={subtotal(section.rows, "mentionRate")} measure="mention" /></td>
                   <td data-label="Citations"><RateBar value={subtotal(section.rows, "citationRate")} measure="citation" /></td>
                   <td data-label="Collected">{section.rows.reduce((sum, row) => sum + row.collected, 0)}{section.rows.every((row) => row.requested !== null) ? " / " + section.rows.reduce((sum, row) => sum + (row.requested ?? 0), 0) : ""}</td>
                   <td />
@@ -683,7 +695,7 @@ export function CheckHistory({ jobs, currentId, recheck, note, topics = {} }: {
         <div className="table-wrap">
           <table className="analytics-table check-history responsive-evidence-table">
             <caption className="visually-hidden">Saved visibility checks, newest first</caption>
-            <thead><tr><th>Check</th><th>Brand mentions</th><th>Website citations</th><th>Answers</th></tr></thead>
+            <thead><tr><th>Check</th><th>Brand presence</th><th>Website citations</th><th>Answers</th></tr></thead>
             <tbody>
               {checks.map(({ job, result }) => (
                 <tr key={job.id} className={job.id === currentId ? "current" : undefined}>
@@ -691,7 +703,7 @@ export function CheckHistory({ jobs, currentId, recheck, note, topics = {} }: {
                     <span className="check-date"><ProviderIcon provider={job.platform ?? "chat_gpt"} size={14} />{dateTime(measurementTime(job))}</span>
                     {job.id === currentId ? <small>Shown above</small> : job.topicId ? <small>Topic: {topics[job.topicId] ?? "Removed topic"}</small> : current && result.comparisonKey !== current ? <small>Different questions or settings</small> : null}
                   </td>
-                  <td data-label="Brand mentions"><RateBar value={result.metrics.mentionRate} measure="mention" /></td>
+                  <td data-label="Brand presence"><RateBar value={result.metrics.mentionRate} measure="mention" /></td>
                   <td data-label="Website citations"><RateBar value={result.metrics.citationRate} measure="citation" /></td>
                   <td data-label="Answers">{result.metrics.completed} / {result.metrics.requested}{result.metrics.missing > 0 && <small className="scope-missing">{result.metrics.missing} missing</small>}</td>
                 </tr>
@@ -707,59 +719,7 @@ export function CheckHistory({ jobs, currentId, recheck, note, topics = {} }: {
   );
 }
 
-export function AnswerList({ observations }: { observations: Observation[] }) {
-  const [page, setPage] = useState(0);
-  const list = useRef<HTMLDivElement>(null);
-  const current = Math.min(page, Math.max(0, Math.ceil(observations.length / 10) - 1));
-  return <div ref={list}>
-    {observations.slice(current * 10, (current + 1) * 10).map(answer => <AnswerCard key={answer.id} observation={answer} />)}
-    <Pagination page={current} total={observations.length} pageSize={10} label="Collected" unit="answers" onChange={next => { setPage(next); list.current?.scrollIntoView({ block: 'start' }); }} />
-  </div>;
-}
-
-function AnswerDate({ answer }: { answer: Observation }) {
-  if (answer.cached && !answer.capturedAt) return <span>Reused answer, original date unknown</span>;
-  const date = answer.capturedAt ?? answer.observedAt;
-  return <time dateTime={date}>{answer.cached ? 'Reused from ' : ''}{dateTime(date)}</time>;
-}
-
-export function AnswerCard({ observation: o }: { observation: Observation }) {
-  const [open, setOpen] = useState(false);
-  const [detailTab, setDetailTab] = useState<'answer' | 'sources' | 'searches'>('answer');
-  const detailId = useId();
-  const sources = o.citations.filter((c) => targetDomain(c.url));
-  const searches = o.searchQueries ?? [];
-  const domains = [...new Set(sources.map((c) => targetDomain(c.url)!))];
-  return (
-    <article className="answer compact-answer">
-      <div className="answer-heading">
-        <h3>{o.prompt}</h3>
-        <div className="answer-outcomes">
-          {o.cited && <span className="outcome cited"><Link size={12} />Website cited</span>}
-          <span className={"outcome " + (o.mentioned ? "named" : "absent")}>{o.mentioned ? "Brand mentioned" : o.ambiguousName ? "Name unconfirmed" : "Brand not detected"}</span>
-          {!o.cited && <span className="visually-hidden">Website not cited</span>}
-        </div>
-      </div>
-      <div className="answer-preview" dangerouslySetInnerHTML={{ __html: markdownHtml(markdownSummary(o.answer)) }} />
-      <div className="answer-meta">
-        <span><ProviderIcon provider={o.platform} size={14} />{platformLabel(o.platform)}</span>
-        <AnswerDate answer={o} />
-        {domains.length > 0 && <span className="source-stack" aria-label={sources.length + " source links"}>{domains.slice(0, 4).map((domain) => <SiteIcon key={domain} projectId={o.projectId} domain={domain} size={18} />)}<span>{sources.length} {sources.length === 1 ? "source" : "sources"}</span></span>}
-        {!domains.length && <span>No source links</span>}
-      </div>
-      <button className="text-button answer-open" onClick={() => { setDetailTab('answer'); setOpen(true); }}>Read full answer and sources <ArrowRight size={14} /></button>
-      {open && <Dialog title="Answer and sources" close={() => setOpen(false)} variant="drawer"><div className="answer-reader">
-        <div className="answer-reader-heading"><span><ProviderIcon provider={o.platform} size={20} />{platformLabel(o.platform)}<AnswerDate answer={o} /></span><h3>{o.prompt}</h3><p>{o.cited ? 'This answer links to your website.' : o.mentioned ? 'This answer names your brand without linking to your website.' : o.ambiguousName ? 'The name appears, but the answer gives too little context to identify your business. It is excluded from your mention rate.' : 'Your brand was not detected in this answer.'}</p></div>
-        <Tabs label="Answer details" panelId={detailId} value={detailTab} onChange={setDetailTab} items={[{ value: 'answer', label: 'Answer', icon: FileText }, { value: 'sources', label: 'Sources', icon: Link, count: sources.length + (o.retrievedSources?.length ?? 0) }, { value: 'searches', label: 'Searches', icon: Search, count: searches.length || undefined }]} />
-        <div className="answer-detail-panel" id={detailId} role="tabpanel" aria-label={detailTab === 'answer' ? 'Answer' : detailTab === 'sources' ? 'Sources' : 'Searches'}>
-        {detailTab === 'answer' ? <div className="document-preview answer-document" lang={o.locale} dir={['ar', 'fa', 'he', 'ur'].includes(o.locale.split('-')[0]) ? 'rtl' : 'ltr'} dangerouslySetInnerHTML={{ __html: markdownHtml(o.answer) }} /> : detailTab === 'sources' ? <>
-        <AnswerSources projectId={o.projectId} citations={sources} retrieved={o.retrievedSources} />
-        </> : <>{searches.length ? <ul className="answer-searches">{searches.map((query, index) => <li key={index}><Search size={15} aria-hidden="true" /><span>{query}</span></li>)}</ul> : <p>{o.webSearchConfirmed ? 'This answer used web search, but no queries were reported.' : 'No search queries were reported for this answer.'}</p>}</>}
-        </div>
-      </div></Dialog>}
-    </article>
-  );
-}
+export { AnswerList, AnswerCard } from './Answers';
 
 export function AnswerDistribution({
   presentation,

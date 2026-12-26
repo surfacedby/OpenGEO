@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { ProviderError, jobInput, type Job, type Observation, type Project, type ProjectInput } from "./contracts.js";
 import { consoleCapabilities } from "./console-capabilities.js";
+import { appendPrompts, promptKey } from "./prompt-origins.js";
 import { completedMeasurement } from "./portable-results.js";
 import type { Providers } from "./providers.js";
 import type { Store } from "./storage.js";
@@ -32,8 +33,7 @@ export type AskDeps = {
 };
 
 /** Questions match when only spacing or capitals differ. */
-export const sameQuestion = (a: string, b: string) =>
-  a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
+export const sameQuestion = (a: string, b: string) => promptKey(a) === promptKey(b);
 
 export function engineOf(job: Pick<Job, "provider" | "platform">): string | undefined {
   if (job.provider === 'console') return 'surfacedby-' + consolePlatformKey(job.platform);
@@ -278,13 +278,13 @@ export function trackAsk(deps: AskDeps, projectId: string, askId: string, body: 
   if (!job) throw new Error("Ask not found");
   const project = deps.store.project(projectId), text = job.question!;
   if (input.topicId && !project.topics.some(topic => topic.id === input.topicId && topic.status === 'active')) throw new Error("Active topic not found");
-  const add = (list: string[]) => list.some(prompt => sameQuestion(prompt, text)) ? list : [...list, text];
-  const prompts = add(project.prompts);
-  const tracked = prompts.find(prompt => sameQuestion(prompt, text))!;
+  const { id: _id, createdAt: _createdAt, ...current } = project;
+  const updated = appendPrompts(current, [text], "ask");
+  const tracked = updated.prompts.find(prompt => sameQuestion(prompt, text))!;
   const topics = project.topics.map(topic => topic.id === input.topicId
     ? { ...topic, prompts: topic.prompts.some(prompt => sameQuestion(prompt, text)) ? topic.prompts : [...topic.prompts, tracked] } : topic);
-  const { id: _id, createdAt: _createdAt, ...current } = project;
-  return deps.store.updateProject(projectId, deps.parseProject({ ...current, prompts, topics }));
+  if (updated === current && topics.every((topic, index) => topic.prompts === project.topics[index].prompts)) return project;
+  return deps.store.updateProject(projectId, deps.parseProject({ ...updated, topics }));
 }
 
 export function registerAsks(app: FastifyInstance, deps: AskDeps) {

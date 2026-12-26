@@ -5,28 +5,15 @@ import { consoleCapabilities } from "./console-capabilities.js";
 import { scheduledBudgetCeiling } from "./scheduler.js";
 import type { Runner } from "./workflows.js";
 import { creditsUsd, creditsWithinBudget, quotedCreditUsd, usdString } from './console-pricing.js';
+import { usd } from "./usd.js";
+import { credits, managedJob, matchesApproval, validateManagedResult } from "./console-receipt.js";
+export { managedJob, validateManagedResult } from "./console-receipt.js";
 
-const credits = z.number().int().nonnegative();
-const receipt = z.object({ charged_credits: credits, refunded_credits: credits,
-  status: z.enum(["completed", "cancelled", "failed", "expired"]) });
-export const managedJob = z.object({
-  id: z.string().uuid(),
-  status: z.enum(["queued", "running", "cancelling", "waiting_reconciliation", "completed", "cancelled", "failed", "expired"]),
-  estimated_credits: credits, approved_credits: credits, receipt: receipt.nullable(),
-  cancel_requested: z.boolean(), progress: z.string().max(500).nullable().optional(),
-});
-const recoveredJob = managedJob.extend({ estimate_id: z.string().uuid(), request_key: z.string().uuid() });
+export const expiredResultMessage = "SurfacedBy no longer stores this result. Your final charge is saved. Check your local exports for a copy.";
+
+const recoveredJob = managedJob.safeExtend({ estimate_id: z.string().uuid(), request_key: z.string().uuid() });
 const submission = z.object({ estimate_id: z.string().uuid(), request_key: z.string().uuid(), approved_credits: credits.positive() });
 const recoveryPage = z.object({ data: z.array(recoveredJob).max(1), meta: z.object({ has_more: z.literal(false) }) });
-
-/** Result reads must repeat the settled receipt, not replace it with a different balanced charge. */
-export function validateManagedResult(remote: z.infer<typeof managedJob>, result: z.infer<typeof managedJob>) {
-  if (result.id !== remote.id || result.status !== remote.status || result.estimated_credits !== remote.estimated_credits ||
-      result.approved_credits !== remote.approved_credits || !remote.receipt || !result.receipt ||
-      result.receipt.status !== remote.receipt.status || result.receipt.charged_credits !== remote.receipt.charged_credits ||
-      result.receipt.refunded_credits !== remote.receipt.refunded_credits)
-    throw new ProviderError("invalid_response", "The result does not match this run's final charge. Resume to check the saved run; no replacement will be submitted.");
-}
 
 const contracts = {
   content: { prefix: "console-content", collection: "/content/jobs", reserve: "/content/jobs", result: "/content/jobs",
@@ -51,24 +38,42 @@ const quoteSchema = (operation: Operation) => z.object({ id: z.string().uuid(), 
   estimated_usd: usdString.optional(),
   operation: z.literal(operation), domain_id: z.string().uuid(), expires_at: z.string().datetime({ offset: true }) });
 
-function savedUnitPrice(runner: Runner, job: Job): number {
-  const saved = runner.store.step(job.id, managedStep(job, 'estimate'));
-  if (!saved?.body) throw new ProviderError('estimate', 'The original price is missing. No replacement was submitted.');
-  const quote = quoteSchema(managedOperation(job)).parse(JSON.parse(saved.body));
+type Quote = z.infer<ReturnType<typeof quoteSchema>>;
+function quoteUnitPrice(quote: Quote) {
   // Installed versions before quote valuation retention saved only credits under the fixed 2026-09-30 contract.
   // This historical recovery rule is never used for a new server quote.
   return quote.estimated_usd === undefined ? 0.1 : quotedCreditUsd({ ...quote, estimated_usd: quote.estimated_usd });
+}
+
+function savedUnitPrice(runner: Runner, job: Job): number {
+  const saved = runner.store.step(job.id, managedStep(job, 'estimate'));
+  if (!saved?.body) throw new ProviderError('estimate', 'The original price is missing. No replacement was submitted.');
+  return quoteUnitPrice(quoteSchema(managedOperation(job)).parse(JSON.parse(saved.body)));
+}
+
+/** Review the frozen provider estimate, never infer an amount from the progress message. */
+export function pendingEstimate(runner: Runner, job: Job) {
+  if (job.provider !== 'console' || job.error !== 'approval') return undefined;
+  const saved = runner.store.step(job.id, managedStep(job, 'estimate'));
+  if (saved?.state !== 'done' || !saved.body) return null;
+  const parsed = quoteSchema(managedOperation(job)).safeParse(JSON.parse(saved.body));
+  if (!parsed.success || !parsed.data.estimated_credits) return null;
+  const quote = parsed.data;
+  const maximumUsd = creditsUsd(quote.estimated_credits, quoteUnitPrice(quote));
+  return { maximumUsd, expiresAt: quote.expires_at };
 }
 
 /** Held spend remains the full reservation until one balanced final receipt arrives. */
 function recordReceipt(runner: Runner, job: Job, remote: z.infer<typeof managedJob>, expected: { estimated: number; approved: number }) {
   if (remote.estimated_credits !== expected.estimated || remote.approved_credits !== expected.approved)
     throw new ProviderError("invalid_response", "The returned reservation does not match this run. Review SurfacedBy before continuing.");
-  if (remote.receipt && (remote.receipt.charged_credits + remote.receipt.refunded_credits !== remote.approved_credits ||
-    remote.receipt.charged_credits > remote.approved_credits || remote.status !== remote.receipt.status))
-    throw new ProviderError("invalid_response", "The final charge does not match this run's reservation. Review SurfacedBy before continuing.");
-  runner.store.updateJob(job.id, { spentUsd: creditsUsd(remote.receipt?.charged_credits ?? remote.approved_credits, savedUnitPrice(runner, job)),
-    costBasis: remote.receipt ? "reported" : "includes_estimates" });
+  // A failed result download must not restore the initial hold on restart.
+  // Commit the validated state and its valuation together, even on cancellation.
+  runner.store.db.transaction(() => {
+    runner.store.setStep(job.id, managedStep(job, "job"), "done", managedJob.parse(remote));
+    runner.store.updateJob(job.id, { spentUsd: creditsUsd(remote.receipt?.charged_credits ?? remote.approved_credits, savedUnitPrice(runner, job)),
+      costBasis: remote.receipt ? "reported" : "includes_estimates" });
+  })();
 }
 
 /** A lost acknowledgement is recovered by its approval, never by buying a replacement. */
@@ -90,10 +95,9 @@ async function recoverSubmission(runner: Runner, job: Job, signal: AbortSignal) 
   const remote = page.data.data[0];
   if (!remote)
     throw new ProviderError("waiting", "The earlier submission is not confirmed yet. Resume later to check again; no replacement will be submitted.", true);
-  if (remote.request_key !== request.request_key || remote.estimate_id !== request.estimate_id || remote.approved_credits !== request.approved_credits)
+  if (!matchesApproval({ ...request, domain_id: estimate.domain_id, operation: estimate.operation }, remote) || remote.approved_credits !== request.approved_credits)
     throw new ProviderError("invalid_response", "The returned run does not match its saved approval. Check SurfacedBy before continuing.", true);
   recordReceipt(runner, job, remote, { estimated: estimate.estimated_credits, approved: request.approved_credits });
-  runner.store.setStep(job.id, managedStep(job, "job"), "done", managedJob.parse(remote));
 }
 
 export async function cancelConsoleManaged(runner: Runner, job: Job) {
@@ -111,10 +115,9 @@ export async function cancelConsoleManaged(runner: Runner, job: Job) {
   }
   const remote = managedJob.parse(JSON.parse(saved.body!));
   try {
-    const cancelled = managedJob.parse((await runner.providers.console(contracts[managedOperation(job)].collection + "/" + remote.id + "/cancel", {}, job.id + ":cancel", AbortSignal.timeout(20000))).data);
-    if (cancelled.id !== remote.id) throw new Error("Unrelated cancellation receipt");
+    const cancelled = remote.receipt ? remote : managedJob.parse((await runner.providers.console(contracts[managedOperation(job)].collection + "/" + remote.id + "/cancel", {}, job.id + ":cancel", AbortSignal.timeout(20000))).data);
+    if (cancelled.id !== remote.id || !matchesApproval(remote, cancelled)) throw new Error("Unrelated cancellation receipt");
     recordReceipt(runner, job, cancelled, { estimated: remote.estimated_credits, approved: remote.approved_credits });
-    runner.store.setStep(job.id, managedStep(job, "job"), "done", cancelled);
     runner.store.updateJob(job.id, { error: cancelled.receipt ? null : "cancel_remote", progress: cancelled.receipt
       ? cancelled.status === "completed" ? "Work finished before cancellation. Its final charge is saved."
         : "Cancelled. Completed work is charged and unused credits returned."
@@ -145,8 +148,17 @@ export async function consoleManaged<I, O extends { job: z.infer<typeof managedJ
   const { id: domainId } = await runner.consoleDomain(job, project.domain, signal);
   const input: I = await runner.once(job, step("input"), async () => prepareInput());
   const quote = quoteSchema(operation).parse(await runner.once(job, step("estimate"), async () => {
-    const fresh = quoteSchema(operation).extend({ estimated_usd: usdString }).parse(
-      (await runner.providers.console(contract.quote(domainId), input, job.id + ':estimate', signal)).data);
+    const response = await runner.providers.console(contract.quote(domainId), input, job.id + ':estimate', signal)
+      .catch((error: unknown) => {
+        if (operation === 'content' && job.findingId && error instanceof ProviderError &&
+            error.httpStatus === 409 && error.remoteCode === 'validation_error')
+          throw new ProviderError("recommendation_changed", "SurfacedBy could not confirm this recommendation. Open the latest check and request a new estimate. No work was submitted.");
+        throw error;
+      });
+    const parsed = quoteSchema(operation).extend({ estimated_usd: usdString }).safeParse(response.data);
+    if (!parsed.success || parsed.data.domain_id !== domainId)
+      throw new ProviderError("invalid_response", "SurfacedBy did not confirm the estimate for this website. No work was submitted.");
+    const fresh = parsed.data;
     quotedCreditUsd(fresh);
     return fresh;
   }));
@@ -158,7 +170,7 @@ export async function consoleManaged<I, O extends { job: z.infer<typeof managedJ
     if (Date.parse(quote.expires_at) <= Date.now())
       throw new ProviderError("estimate_expired", "This estimate has expired. Start a new run for a current price; no work was submitted.");
     if (!quote.estimated_credits || quote.estimated_credits > approvedCredits)
-      throw new ProviderError("budget", "Estimated maximum: $" + creditUsd(quote.estimated_credits).toFixed(2) + ". Increase your approved maximum or choose another connection.");
+      throw new ProviderError("budget", "Estimated maximum: " + usd(creditUsd(quote.estimated_credits)) + ". Increase your approved maximum or choose another connection.");
     const recurringCeiling = scheduledBudgetCeiling(runner.store, job);
     if (recurringCeiling !== undefined) {
       if (quote.estimated_credits > creditsWithinBudget(recurringCeiling, unitUsd))
@@ -168,7 +180,7 @@ export async function consoleManaged<I, O extends { job: z.infer<typeof managedJ
     // An ask's spending limit is approved in the ask itself, before the run exists; the quote above already fits it.
     if (job.kind === "ask") runner.store.setStep(job.id, step("approval"), "done", quote.id);
     if (runner.store.step(job.id, step("approval"))?.body !== JSON.stringify(quote.id))
-      throw new ProviderError("approval", "Estimated maximum: $" + creditUsd(quote.estimated_credits).toFixed(2) + ". Approve to start. Completed work is charged and unused credits returned.");
+      throw new ProviderError("approval", "Estimated maximum: " + usd(creditUsd(quote.estimated_credits)) + ". Approve to start. Completed work is charged and unused credits returned.");
   }
   const savedSubmission = runner.store.step(job.id, step("submission"));
   // The spending limit is permission, not a wallet hold. Reserve the quote's
@@ -179,15 +191,26 @@ export async function consoleManaged<I, O extends { job: z.infer<typeof managedJ
   if (request.estimate_id !== quote.id || request.request_key !== job.id || request.approved_credits > approvedCredits)
     throw new ProviderError("invalid_response", "The saved approval does not match this budget. No new request was submitted.");
   if (!savedSubmission) runner.store.setStep(job.id, step("submission"), "done", request);
-  let remote = managedJob.parse(await runner.once(job, step("job"), async () =>
-    managedJob.parse((await runner.providers.console(contract.reserve, request, job.id, signal)).data)));
+  const binding = { request_key: request.request_key, estimate_id: quote.id, domain_id: domainId, operation };
+  const confirmed = (data: unknown) => {
+    const parsed = managedJob.safeParse(data);
+    if (!parsed.success || !matchesApproval(binding, parsed.data) ||
+        parsed.data.estimated_credits !== quote.estimated_credits || parsed.data.approved_credits !== request.approved_credits)
+      throw new ProviderError("invalid_response", "SurfacedBy did not confirm the approved run. Resume to look it up without submitting new work.", true);
+    return parsed.data;
+  };
+  // A mismatched acknowledgement is uncertain. Leave it recoverable by the
+  // original request key instead of caching an unrelated job as completed.
+  let remote = confirmed(await runner.once(job, step("job"), async () =>
+    confirmed((await runner.providers.console(contract.reserve, request, job.id, signal)).data)));
   const remoteId = remote.id, expected = { estimated: quote.estimated_credits, approved: request.approved_credits };
   recordReceipt(runner, job, remote, expected);
-  for (let attempt = 0; attempt < 180; attempt++) {
+  for (let attempt = 0; !remote.receipt && attempt < 180; attempt++) {
     signal.throwIfAborted();
-    remote = managedJob.parse((await runner.providers.console(contract.collection + "/" + remoteId, undefined, undefined, signal)).data);
-    if (remote.id !== remoteId)
+    const status = managedJob.safeParse((await runner.providers.console(contract.collection + "/" + remoteId, undefined, undefined, signal)).data);
+    if (!status.success || status.data.id !== remoteId || !matchesApproval(binding, status.data))
       throw new ProviderError("invalid_response", "The returned run does not match this request. Check SurfacedBy before continuing.");
+    remote = status.data;
     recordReceipt(runner, job, remote, expected);
     if (remote.receipt) break;
     if (remote.status === "waiting_reconciliation")
@@ -198,11 +221,16 @@ export async function consoleManaged<I, O extends { job: z.infer<typeof managedJ
   if (!remote.receipt) throw new ProviderError("waiting", "Your run is still being prepared. Resume later to collect it.");
   if (remote.receipt.status !== "completed" && !collectTerminal)
     throw new ProviderError("provider", "This run did not complete. Its final charge is saved. Review it in SurfacedBy.");
-  const parsed = resultSchema.safeParse((await runner.providers.console(contract.result + "/" + remoteId + "/results", undefined, undefined, signal)).data);
+  const result = await runner.providers.console(contract.result + "/" + remoteId + "/results", undefined, undefined, signal)
+    .catch((error: unknown) => {
+      if (error instanceof ProviderError && error.httpStatus === 410)
+        throw new ProviderError("retention_expired", expiredResultMessage);
+      throw error;
+    });
+  const parsed = resultSchema.safeParse(result.data);
   if (!parsed.success)
     throw new ProviderError("invalid_response", "SurfacedBy returned an incomplete result. Resume to check this saved run again; no replacement will be submitted.");
   const output = parsed.data;
-  validateManagedResult(remote, output.job);
-  recordReceipt(runner, job, output.job, expected);
+  validateManagedResult({ ...remote, ...binding }, output.job);
   return { output, input, capability };
 }

@@ -150,17 +150,12 @@
 .outcome.cited { color: var(--citation); background: var(--teal-50); }
 .outcome.named { color: var(--primary-text); background: var(--primary-50); }
 .outcome.absent { color: var(--muted); background: var(--surface-3); }
-.answer-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text); line-height: 1.6; font-size: 13px; margin: 0 0 10px; overflow-wrap: anywhere; max-width: 920px; }
-.answer-preview p, .answer-preview h1, .answer-preview h2, .answer-preview h3, .answer-preview h4, .answer-preview li, .answer-preview blockquote { font: inherit; margin: 0; padding: 0; border: 0; color: inherit; }
-.answer-preview ul, .answer-preview ol { margin: 0; padding-left: 18px; }
-.answer-preview a { color: inherit; }
 .answer-meta { display: flex; align-items: center; gap: 6px 16px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
-.answer-meta > span { display: inline-flex; align-items: center; gap: 6px; }
+.answer-meta > span:first-child { display: inline-flex; align-items: center; gap: 6px; }
 .source-stack { display: inline-flex; align-items: center; }
 .source-stack .site-icon { border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); }
 .source-stack .site-icon + .site-icon { margin-left: -5px; }
 .source-stack > span { margin-left: 7px; }
-.answer-open { margin-top: var(--space-3); }
 .answer-reader { overflow-wrap: anywhere; }
 .answer-reader-heading { display: grid; gap: var(--space-3); margin-bottom: var(--space-5); }
 .answer-reader-heading > span { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); font-size: var(--text-caption); color: var(--muted); }

@@ -17,3 +17,13 @@ test('prompt results preserve exact question identity, deduplicate answers and d
   assert.equal(results.has('New question?'), false);
   assert.equal(promptResults([]).size, 0);
 });
+
+test('a citation alone does not count as a name mention on classified answers', () => {
+  const answers = [
+    { id: 'one', prompt: 'Who?', mentioned: true, namedInAnswer: false, cited: true },
+    { id: 'two', prompt: 'Who?', mentioned: true, namedInAnswer: true, cited: true },
+  ] as Observation[];
+  assert.deepEqual(promptResults(answers).get('Who?'), { ids: ['one', 'two'], mentions: 1, citations: 2 });
+  const mixed = [answers[0], { ...answers[1], namedInAnswer: undefined }];
+  assert.deepEqual(promptResults(mixed).get('Who?'), { ids: ['one', 'two'], mentions: 2, citations: 2 });
+});

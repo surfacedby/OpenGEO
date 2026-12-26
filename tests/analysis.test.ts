@@ -19,6 +19,20 @@ test('local brand mentions use the visible label and actual host of an address',
   const job = { provider: row.provider, platform: row.platform } as Job;
   assert.notEqual(comparisonKey(project, job, [row]), comparisonKey(project, job, [{ ...row, mentionMethod: 'visible_prose' }]));
 });
+
+test('missing requests remain in the matching series without borrowing incompatible evidence', () => {
+  const project = {domain:'example.com',brand:'Example',locale:'en-US',aliases:[],prompts:['First?', 'First?', 'Second?']} as unknown as Project;
+  const job = {kind:'measure',provider:'chatgpt',platform:'chat_gpt'} as Job;
+  const rows = project.prompts.map(prompt => ({prompt,provider:job.provider,platform:job.platform,
+    locale:project.locale,model:'a',webSearchConfirmed:true,mentionMethod:'contextual_prose',namedInAnswer:true,explicitRecommendation:false})) as Observation[];
+  const key = (input:Observation[]) => comparisonKey(project,job,input);
+  assert.equal(key(rows),key([rows[0],rows[2]]));
+  assert.equal(key(rows),key([rows[0]]));
+  assert.notEqual(key(rows),key([rows[2],rows[2]]));
+  assert.notEqual(key(rows),key([{...rows[0],prompt:'Other?'}]));
+  assert.notEqual(key(rows),key([{...rows[0],model:'b'}]));
+  assert.notEqual(key(rows),key([rows[0],{...rows[1],explicitRecommendation:undefined}]));
+});
 test('common names need an identified business, visible own link, distinctive alias or citation', () => {
   const project = { brand: 'Art', domain: 'art.example', aliases: ['Artivelo'] } as Project;
   for (const answer of ['We teach art.', 'Art is taught here.', '[Art](https://unrelated.example/) is on the syllabus.',

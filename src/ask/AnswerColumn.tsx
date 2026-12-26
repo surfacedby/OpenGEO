@@ -3,6 +3,7 @@ import { LoaderCircle, Search } from 'lucide-react';
 import { markdownHtml } from '../../server/markdown';
 import type { Runner } from '../../server/workflows';
 import { api } from '../api';
+import { ConnectionConsent } from '../RunActivity';
 import { targetDomain } from '../finding-groups';
 import { usd } from '../format';
 import { ProviderIcon } from '../provider-ui';
@@ -26,16 +27,18 @@ export function AnswerColumn({ row, projectId, brand, domain, reload, askAgain }
   const reviewOrResume = async () => {
     // A saved request can require review even when the visible pause reason is a connection error.
     const preview = await api<ResumePreview>(resumePath + '-preview');
-    if (preview.uncertainRequests || preview.reason === 'approval') { setReview(preview); return; }
+    if (preview.uncertainRequests || preview.reason === 'approval' || preview.connectionChange !== undefined) { setReview(preview); return; }
     await api(resumePath, {});
   };
   const answer = row.answer;
+  const expired = !answer && row.provider === 'console' && row.error === 'retention_expired' && row.costBasis === 'reported';
   const sources = answer?.citations.filter(citation => targetDomain(citation.url)) ?? [];
   const recordedCost = row.costBasis === 'includes_estimates' ? 'Estimated ' + usd(row.spentUsd)
     : row.spentUsd > 0 ? 'Recorded charge ' + usd(row.spentUsd) : 'No charge recorded';
   const status = row.state === 'answered' ? { tone: 'completed', text: row.provider === 'chatgpt' ? 'Answered' : 'Answered, ' + usd(row.spentUsd) + (row.costBasis === 'includes_estimates' ? ' est.' : '') }
     : row.state === 'collecting' ? { tone: 'running', text: 'Collecting' }
     : row.state === 'paused' ? { tone: 'paused', text: 'Paused' }
+    : expired ? { tone: 'cancelled', text: 'Result expired' }
     : row.state === 'skipped' ? { tone: 'cancelled', text: 'Skipped' }
     : { tone: 'failed', text: 'No answer collected' };
   return <article className={'ask-column state-' + row.state} aria-busy={row.state === 'collecting'}>
@@ -78,18 +81,27 @@ export function AnswerColumn({ row, projectId, brand, domain, reload, askAgain }
       {row.error === 'budget'
         ? <button type="button" className="secondary ask-column-action" onClick={() => askAgain(row.engine!)}>Ask again with a higher limit</button>
         : review
-          ? <div className="ask-review"><p>{review.uncertainRequests
-              ? `Check your ${via(row.provider)} usage before resuming. The earlier request may already have run.`
-              : `Confirm the original ${usd(review.maxCostUsd)} spending limit for this answer.`}</p>
-              <button type="button" className="primary" disabled={busy} onClick={() => void act(async () => {
-                await api(resumePath, { reviewed: true });
+          ? <form className="ask-review" onSubmit={event => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              void act(async () => {
+                await api(resumePath, { reviewed: true, ...(data.has('confirmedConnection') && { confirmedConnection: data.get('confirmedConnection') }) });
                 setReview(null);
-              })}>Resume after review</button></div>
+              });
+            }}>
+              <ConnectionConsent review={review} />
+              {(review.uncertainRequests > 0 || review.reason === 'approval') && <p>{review.uncertainRequests
+              ? `Check your ${via(row.provider)} usage before resuming. The earlier request may already have run.`
+              : `Confirm the original ${usd(review.maxCostUsd)} spending limit for this answer.`}</p>}
+              <button type="submit" className="primary" disabled={busy || review.connectionChange === null}>Resume after review</button>
+              <button type="button" className="secondary" disabled={busy} onClick={() => setReview(null)}>Keep paused</button>
+            </form>
           : <button type="button" className="secondary ask-column-action" disabled={busy} onClick={() => void act(reviewOrResume)}>Resume</button>}
     </>}
 
-    {row.state === 'no_answer' && <p className="ask-note">{via(row.provider)} did not return an answer. A missing answer is not counted as an absent mention. {row.provider === 'chatgpt' ? 'Your ChatGPT plan limits apply.' : recordedCost + '. Check provider usage for any unresolved requests.'}</p>}
-    {row.state === 'skipped' && <p className="ask-note">Stopped. {row.provider === 'chatgpt' ? 'Your ChatGPT plan limits apply.' : recordedCost + '. Completed work may still be billable.'}</p>}
+    {expired && <p className="ask-note">SurfacedBy no longer stores this result. Your final charge was {usd(row.spentUsd)}. Check your local exports for a copy.</p>}
+    {!expired && row.state === 'no_answer' && <p className="ask-note">{via(row.provider)} did not return an answer. A missing answer is not counted as an absent mention. {row.provider === 'chatgpt' ? 'Your ChatGPT plan limits apply.' : recordedCost + '. Check provider usage for any unresolved requests.'}</p>}
+    {!expired && row.state === 'skipped' && <p className="ask-note">Stopped. {row.provider === 'chatgpt' ? 'Your ChatGPT plan limits apply.' : recordedCost + '. Completed work may still be billable.'}</p>}
     {row.error === 'cancel_remote' && <div className="ask-review"><p>{row.progress}</p><button className="secondary" disabled={busy} onClick={() => void act(() => api('/jobs/' + row.jobId + '/cancel', {}))}>Check cancellation</button></div>}
     {error && <p className="inline-error" role="alert">{error}</p>}
   </article>;

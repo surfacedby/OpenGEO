@@ -161,6 +161,7 @@ else {
   app.on("before-quit", (event) => {
     if (draftProtectionPending && window && !window.isDestroyed()) {
       event.preventDefault(); quitting = false;
+      if (window.isMinimized()) window.restore();
       window.show(); window.focus(); window.webContents.send('opengeo:quit-deferred');
       return;
     }

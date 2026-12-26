@@ -2,6 +2,7 @@ import {
   createCipheriv,
   createDecipheriv,
   randomBytes,
+  randomUUID,
   createHash,
 } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
@@ -56,11 +57,29 @@ export class Vault {
     return structuredClone(this.values[provider]);
   }
   set(provider: Provider, value: unknown) {
-    this.save({ ...this.values, [provider]: structuredClone(value) });
+    const next = { ...this.values, [provider]: structuredClone(value) };
+    if (provider !== "chatgpt") {
+      const before = this.values[provider], after = next[provider];
+      if (!before || ["key", "login", "password"].some(field => before[field] !== after?.[field]))
+        next.connectionIds = { ...this.values.connectionIds, [provider]: randomUUID() };
+    }
+    this.save(next);
+  }
+  /** A queue approval follows the selected account through refresh. API keys
+   * have no public account identifier, so rotate an opaque tag on replacement.
+   * Older sealed credentials keep their initial tag until first replacement. */
+  connectionId(provider: Provider): string | undefined {
+    if (!this.values[provider]) return undefined;
+    if (provider === "chatgpt") return this.values.chatgpt.active ?? undefined;
+    return this.values.connectionIds?.[provider] ?? "original";
   }
   remove(provider: Provider) {
     const next = { ...this.values };
     delete next[provider];
+    if (next.connectionIds) {
+      next.connectionIds = { ...next.connectionIds };
+      delete next.connectionIds[provider];
+    }
     this.save(next);
   }
   private save(next: Record<string, any>) {

@@ -12,6 +12,7 @@
 .opportunity-symbol.high { color: var(--warning); background: var(--warning-50); }
 .opportunity-symbol.low { color: var(--muted); background: var(--surface-3); }
 .opportunity-heading { display: grid; gap: 5px; min-width: 0; flex: 1; }
+.improvement-group[open] > summary .opportunity-description { display:block; overflow:visible; overflow-wrap:anywhere; }
 .opportunity-description { color: var(--muted); font-size: 13px; line-height: 1.55; max-width: 860px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .opportunity-meta { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .opportunity-kind { font-weight: 500; color: var(--text); }
@@ -71,3 +72,10 @@
   .improvement-item-heading { flex-wrap: wrap; }
   .improvement-item-heading > .choice { width: 100%; }
 }
+.action-question { border-left:3px solid var(--primary); margin:12px 0; padding:4px 12px; overflow-wrap:anywhere; }
+.action-citations { display:flex; padding-left:7px; }
+.action-citations .site-icon { margin-left:-7px; border-radius:50%; }
+.action-drafts>button { display:flex; align-items:center; gap:12px; width:100%; padding:18px var(--panel-space); border-top:1px solid var(--border); text-align:left; }
+.action-drafts>button:hover { background:var(--surface-2); }
+.action-drafts>button svg:last-child { margin-left:auto; }
+@media(max-width:700px) { .action-citations { display:none; } }

@@ -37,7 +37,9 @@ test('draft recovery survives restarts, orders delayed writes and cannot overwri
     assert.equal(store.openContentRecovery(project.id, 'draft').recovery, null);
     const active = store.openContentRecovery(project.id, 'draft');
     store.protectContentEdit(project.id, 'draft', { ...edit, session: active.session, sequence: 1 });
-    store.discardContentRecovery(project.id, 'draft');
+    assert.throws(() => store.discardContentRecovery(project.id, 'draft', editor.session), /different window/);
+    assert.equal(store.previewContentRecovery(project.id, 'draft').recovery.markdown, 'Latest edit');
+    store.discardContentRecovery(project.id, 'draft', active.session);
     assert.throws(() => store.protectContentEdit(project.id, 'draft', { ...edit, session: active.session, sequence: 2 }));
     assert.equal(store.openContentRecovery(project.id, 'draft').recovery, null);
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
@@ -57,10 +59,17 @@ test('recovery endpoints require a local session, validate edits and enforce pro
     const path = '/api/projects/' + project.id + '/content/draft/recovery';
     const headers = { host: '127.0.0.1:4318', authorization: 'Bearer local-recovery-test' };
     assert.equal((await app.inject({ method: 'POST', url: path, headers: { host: headers.host }, payload: {} })).statusCode, 401);
-    const opened = await app.inject({ method: 'POST', url: path, headers, payload: {} });
+    const preview = await app.inject({ url: path, headers });
+    assert.deepEqual(preview.json(), { revision: null, recovery: null });
+    const opened = await app.inject({ method: 'POST', url: path, headers, payload: { revision: null } });
     assert.equal(opened.statusCode, 200);
     const payload = { session: opened.json().session, sequence: 1, baseMarkdown: 'Saved', markdown: 'Protected' };
     assert.equal((await app.inject({ method: 'PUT', url: path, headers, payload })).statusCode, 200);
+    const reader = (await app.inject({ url: path, headers })).json();
+    assert.equal(reader.recovery.markdown, payload.markdown);
+    assert.equal((await app.inject({ method: 'PUT', url: path, headers, payload: { ...payload, sequence: 2 } })).statusCode, 200);
+    assert.equal((await app.inject({ method: 'POST', url: path, headers, payload: { revision: reader.revision } })).statusCode, 409);
+    assert.equal((await app.inject({ method: 'DELETE', url: path, headers, payload: {} })).statusCode, 422);
     assert.equal((await app.inject({ method: 'PUT', url: path, headers, payload: { ...payload, sequence: -1 } })).statusCode, 422);
     assert.equal((await app.inject({ method: 'PUT', url: path.replace(project.id, other.id), headers, payload })).statusCode, 404);
     assert.equal((await app.inject({ method: 'PATCH', url: path.replace('/recovery', ''), headers, payload: { markdown: 'Wrong', baseMarkdown: 'Old' } })).statusCode, 409);

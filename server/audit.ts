@@ -1,4 +1,6 @@
-import { load } from "cheerio";
+import { isTag, isText, type Document, type Element } from 'domhandler';
+import { findAll, nextElementSibling } from 'domutils';
+import { appendSpace, attr, elements, firstElement, matches, parseHtml, removeElement, textContent } from './markup.js';
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { CrawlBackoff, crawlFetch, publicUrl, sameSiteHost } from "./network.js";
@@ -12,101 +14,150 @@ export type CrawlCheckpoint = {
   savedResponses?: [string, number][];
 };
 export type CrawlPolicies = Map<string, { expiresAt: number; policy: ReturnType<typeof loadRobots> }>;
+
+function hasAncestor(node: Element, candidates: Set<Element>) {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (isTag(parent) && candidates.has(parent)) return true;
+  }
+  return false;
+}
+
+function outermost(nodes: Element[]) {
+  if (nodes.length < 2) return nodes;
+  const candidates = new Set(nodes);
+  return nodes.filter(node => !hasAncestor(node, candidates));
+}
+
+const furniture = new Set(['script', 'style', 'nav', 'footer', 'aside', 'noscript', 'template', 'form', 'button',
+  'input', 'select', 'textarea', 'iframe', 'svg', 'dialog']);
+const interfaceRoles = new Set(['banner', 'navigation', 'complementary', 'contentinfo', 'dialog', 'alertdialog', 'menu', 'menubar']);
+
+/** Discover links and structured data before removing navigation, invisible text and site-wide banners. */
+function pageSources(document: Document, url: string) {
+  const links = new Set<string>(), structuredBlocks: string[] = [];
+  const exclude: Element[] = [];
+  for (const node of elements(document, '*')) {
+    if (node.name === 'script' && attr(node, 'type')?.trim().toLowerCase() === 'application/ld+json') {
+      structuredBlocks.push(textContent(node));
+    }
+    if (node.name === 'a') {
+      const href = attr(node, 'href');
+      if (href !== undefined) {
+        try { links.add(publicUrl(new URL(href, url).href).href); }
+        catch { /* Skip malformed or non-public destinations. */ }
+      }
+    }
+    if (furniture.has(node.name) || attr(node, 'hidden') !== undefined ||
+      attr(node, 'aria-hidden')?.toLowerCase() === 'true' ||
+      attr(node, 'role')?.toLowerCase().split(/\s+/).some(role => interfaceRoles.has(role)) ||
+      /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)/i.test(attr(node, 'style') ?? '')) {
+      exclude.push(node);
+    }
+  }
+  for (const node of exclude.reverse()) removeElement(node);
+  return { links: [...links], structured: structuredTypes(structuredBlocks) };
+}
+
+function contentRegions(document: Document) {
+  const regions = elements(document, 'main, [role="main"], article, body');
+  const mains = regions.filter(node => node.name === 'main' || attr(node, 'role') === 'main');
+  if (mains.length) return outermost(mains);
+  const articles = outermost(regions.filter(node => node.name === 'article'));
+  return articles.length === 1 ? articles : regions.filter(node => node.name === 'body');
+}
+
+const teaser = 'article,.post,.post-card,.wp-block-post,.loop-item';
+
+/** Only discard a complete group of links to other pages. A guide can have a real list of instructions here. */
+function teaserGroup(group: Element, explicitPosts: boolean, url: string) {
+  const siblings = matches(group, teaser);
+  const children = siblings ? [] : group.children.filter(isTag);
+  const cards = siblings ? [group] : children.filter(child => matches(child, teaser));
+  if (siblings) {
+    for (let next = nextElementSibling(group); next && matches(next, teaser); next = nextElementSibling(next)) cards.push(next);
+  }
+  if (!explicitPosts && !cards.length) return;
+  const itemSelector = matches(group, 'ul,ol') ? 'li' : 'a[href]';
+  const items = cards.length ? cards : children.filter(child => matches(child, itemSelector));
+  if (items.length < 2) return;
+  if (!siblings && (children.length !== items.length || group.children.some(child => isText(child) && child.data.trim()))) return;
+  for (const item of items) {
+    const link = matches(item, 'a[href]') ? item : firstElement(item, 'a[href]');
+    const href = attr(link, 'href');
+    if (!link || !href || (!cards.length && textContent(item).trim() !== textContent(link).trim())) return;
+    try {
+      if (publicUrl(new URL(href, url).href).href === publicUrl(url).href) return;
+    } catch { return; }
+  }
+  const list = siblings ? cards : [group];
+  if (!list.some(node => firstElement(node, 'h1'))) return list;
+}
+
+function removeRelatedReading(region: Element, url: string) {
+  let paragraphs: Set<Element> | undefined;
+  for (const heading of elements(region, 'h2,h3,h4,h5,h6')) {
+    const label = textContent(heading).trim();
+    const explicitPosts = /^(?:related|recent|latest|more)\s+(?:posts|articles|stories)(?:\s+from our blog)?$/i.test(label);
+    if (!explicitPosts && !/^(?:you may also like|read next|further reading)$/i.test(label)) continue;
+    const group = nextElementSibling(heading);
+    if (!group || /^h[1-6]$/.test(group.name)) continue;
+    const list = teaserGroup(group, explicitPosts, url);
+    if (!list) continue;
+    // Keep actual index pages where the list itself supplies all the substantive text.
+    paragraphs ??= new Set(elements(region, 'p').filter(p => textContent(p).trim() && !firstElement(p, 'a')));
+    const eligible = paragraphs;
+    const inside = findAll(node => eligible.has(node), list);
+    if (inside.length === paragraphs.size) continue;
+    for (const p of inside) paragraphs.delete(p);
+    const more = nextElementSibling(list[list.length - 1]);
+    if (more && /^(?:view|see|browse) all (?:posts|articles|stories)$/i.test(textContent(more).trim())) {
+      const links = elements(more, 'a[href]');
+      if (matches(more, 'a[href]') || (links.length === 1 && textContent(links[0]).trim() === textContent(more).trim())) removeElement(more);
+    }
+    for (const node of list.reverse()) removeElement(node);
+    removeElement(heading);
+  }
+}
+
+const blocks = new Set(['p', 'div', 'section', 'article', 'header', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'td', 'th',
+  'br', 'dt', 'dd', 'summary', 'details', 'blockquote', 'pre', 'figcaption']);
+
 export function parsePage(
   url: string,
   status: number,
   html: string,
   robotsHeader = '',
 ): PageEvidence {
-  const $ = load(html);
-  const structured = structuredTypes($('script[type]').toArray()
-    .filter(element => $(element).attr('type')?.trim().toLowerCase() === 'application/ld+json')
-    .map(element => $(element).text()));
-  // Navigation links belong to crawl discovery even when navigation text is
-  // excluded from the page's content evidence.
-  const links = [
-    ...new Set(
-      $("a[href]")
-        .map((_, e) => {
-          try {
-            return publicUrl(new URL($(e).attr("href")!, url).href).href;
-          } catch {
-            return "";
-          }
-        })
-        .get()
-        .filter(Boolean),
-    ),
-  ];
-  $(
-    'script,style,nav,footer,aside,noscript,template,form,button,input,select,textarea,iframe,svg,dialog,[hidden]',
-  ).remove();
-  $('[role], [aria-hidden]').each((_, element) => {
-    const roles = ($(element).attr('role') ?? '').toLowerCase().split(/\s+/);
-    if (roles.some(role => ['banner', 'navigation', 'complementary', 'contentinfo', 'dialog', 'alertdialog', 'menu', 'menubar'].includes(role))
-      || $(element).attr('aria-hidden')?.toLowerCase() === 'true') $(element).remove();
-  });
-  $('[style]').each((_, element) => {
-    if (/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)/i.test($(element).attr('style') ?? '')) $(element).remove();
-  });
-  // Use the page's declared main region when present. Menus and shared banners
-  // must not become evidence that the page itself answers a customer's question.
-  const mains = $('main, [role="main"]').filter((_, element) => !$(element).parents('main, [role="main"]').length);
-  const articles = $('article').filter((_, element) => !$(element).parents('article').length);
-  const content = mains.length ? mains : articles.length === 1 ? articles : $('body');
-  // A related-reading list points the crawler to other pages. Its teasers cannot establish what this article covers.
-  content.each((_, region) => {
-    const headings = $(region).find('h2,h3,h4,h5,h6');
-    for (const heading of headings.toArray()) {
-      const label = $(heading).text().trim();
-      const explicitPosts = /^(?:related|recent|latest|more)\s+(?:posts|articles|stories)(?:\s+from our blog)?$/i.test(label);
-      if (!explicitPosts && !/^(?:you may also like|read next|further reading)$/i.test(label)) continue;
-      const siblings = $(heading).nextUntil('h1,h2,h3,h4,h5,h6');
-      const teaser = 'article,.post,.post-card,.wp-block-post,.loop-item';
-      const group = siblings.first();
-      if (!group.length) continue;
-      const cards = group.is(teaser) ? group.add(group.nextUntil(':not(' + teaser + ')')) : group.children(teaser);
-      const items = cards.length ? cards : explicitPosts && group.is('ul,ol') ? group.children('li') : group.children('a[href]');
-      if (items.length < 2 || (!explicitPosts && !cards.length)) continue;
-      if (items.toArray().some(item => {
-        const link = $(item).is('a[href]') ? $(item) : $(item).find('a[href]').first();
-        if (!cards.length && $(item).text().trim() !== link.text().trim()) return true;
-        try {
-          const href = link.attr('href');
-          return !href || publicUrl(new URL(href, url).href).href === publicUrl(url).href;
-        } catch { return true; }
-      })) continue;
-      const list = group.is(teaser) ? cards : group;
-      if (!group.is(teaser) && (group.children().toArray().some(child => !items.is(child)) ||
-          group.contents().toArray().some(child => child.type === 'text' && child.data.trim()))) continue;
-      if (list.find('h1').length || !$(region).find('p').toArray().some(p =>
-        !list.is(p) && !$(p).parents().is(list) && $(p).text().trim() && !$(p).find('a').length)) continue;
-      const more = list.last().next();
-      if (/^(?:view|see|browse) all (?:posts|articles|stories)$/i.test(more.text().trim()) &&
-          (more.is('a[href]') || (more.find('a[href]').length === 1 && more.find('a[href]').text().trim() === more.text().trim()))) more.remove();
-      list.remove();
-      $(heading).remove();
+  const document = parseHtml(html);
+  const { links, structured } = pageSources(document, url);
+  const content = contentRegions(document);
+  const headings: Element[] = [];
+  for (const region of content) {
+    removeRelatedReading(region, url);
+    // Article headers can carry the actual page heading; generic site headers cannot.
+    for (const header of elements(region, 'header')) if (!firstElement(header, 'h1')) removeElement(header);
+    // Block boundaries need spaces, while inline words (e.g. "Woo<strong>Commerce</strong>") stay intact.
+    for (const node of findAll(node => blocks.has(node.name), region.children)) {
+      appendSpace(node);
+      if (node.name === 'h1') headings.push(node);
     }
-  });
-  // Article headers can carry the actual page heading; generic site headers cannot.
-  content.find('header').filter((_, element) => !$(element).find('h1').length).remove();
-  // Block boundaries need spaces, while inline words (e.g. "Woo<strong>Commerce</strong>") stay intact.
-  content.find('p,div,section,article,header,h1,h2,h3,h4,h5,h6,li,td,th,br,dt,dd,summary,details,blockquote,pre,figcaption').append(' ');
+  }
+  const metadata = elements(document, 'head > title, meta[name], link[rel="canonical"]');
+  const title = metadata.find(node => node.name === 'title');
   return {
     id: randomUUID(),
     url,
     fetchedAt: new Date().toISOString(),
     status,
-    title: $('head > title').first().text().trim(),
-    description: $('meta[name="description"]').attr("content")?.trim() ?? "",
-    h1: content.find('h1')
-      .map((_, e) => $(e).text().trim())
-      .get(),
-    canonical: $('link[rel="canonical"]').attr("href") ?? "",
-    noindex: /(?:^|[\s,:])(?:noindex|none)(?:$|[\s,])/i.test(robotsHeader) || $('meta[name]').toArray().some(element => /^(robots|googlebot)$/i.test($(element).attr('name') ?? '') && /(?:^|[\s,])(?:noindex|none)(?:$|[\s,])/i.test($(element).attr('content') ?? '')),
+    title: title ? textContent(title).trim() : '',
+    description: attr(metadata.find(node => attr(node, 'name')?.toLowerCase() === 'description' && node.name === 'meta'), 'content')?.trim() ?? '',
+    h1: headings.map(node => textContent(node).trim()),
+    canonical: attr(metadata.find(node => node.name === 'link'), 'href') ?? '',
+    noindex: /(?:^|[\s,:])(?:noindex|none)(?:$|[\s,])/i.test(robotsHeader) || metadata.some(element => element.name === 'meta' &&
+      /^(robots|googlebot)$/i.test(attr(element, 'name') ?? '') && /(?:^|[\s,])(?:noindex|none)(?:$|[\s,])/i.test(attr(element, 'content') ?? '')),
     schemaTypes: structured.types,
     structuredDataLimitations: structured.limitations,
-    text: content.text().replace(/\s+/g, " ").trim().slice(0, 30000),
+    text: content.map(region => textContent(region)).join(' ').replace(/\s+/g, " ").trim().slice(0, 30000),
     links,
   };
 }

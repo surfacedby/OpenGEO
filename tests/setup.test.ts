@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +11,7 @@ import { jobInput, projectInput } from "../server/contracts.js";
 import { Runner } from "../server/workflows.js";
 import { Providers } from "../server/providers.js";
 import { Connections } from "../server/oauth.js";
+import { promptSnapshot } from "../src/prompt-edit.js";
 
 async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "opengeo-setup-test-")), store = new Store(directory);
@@ -44,6 +46,92 @@ test("setup survives lost responses; completion atomically creates one free loca
     assert.equal(f.store.jobs()[0].maxCostUsd, 0);
     assert.deepEqual((await f.app.inject({ url: "/api/onboarding", headers: f.headers })).json(), { completed: true, draft: null });
   } finally { await f.close(); }
+});
+
+test("website-first setup can finish without a connection, crawl or purchase, and an older tab cannot overwrite another site", async () => {
+  const f = await fixture();
+  try {
+    const save = (domain: string) => f.app.inject({ method: "POST", url: "/api/onboarding/website", headers: f.headers, payload: {
+      project: { domain, brand: "Example" }, draft: { step: 2, provider: "chatgpt", localOnly: false },
+    } });
+    const finishLater = (draft: object) => f.app.inject({ method: "POST", url: "/api/onboarding/start", headers: f.headers,
+      payload: { ...draft, finishLater: true, backgroundCrawl: true } });
+    await f.app.inject({ url: "/api/onboarding", headers: f.headers });
+    const first = (await save("https://www.example.com/products")).json();
+    assert.equal(first.project.domain, "example.com");
+    assert.equal((await save("other.example")).statusCode, 409);
+    assert.equal((await finishLater(first.draft)).json().job, null);
+    assert.equal((await save("example.com")).statusCode, 409);
+    assert.equal((await save("https://www.example.com./pricing")).statusCode, 409);
+    const second = (await save("other.example")).json();
+    assert.notEqual(first.project.id, second.project.id);
+    assert.equal((await finishLater(first.draft)).statusCode, 409);
+    assert.equal((await f.app.inject({ method: "PUT", url: "/api/onboarding/draft", headers: f.headers, payload: first.draft })).statusCode, 409);
+    assert.equal((await f.app.inject({ method: "PUT", url: "/api/onboarding/draft", headers: { ...f.headers, "content-type": "application/json" }, payload: "null" })).statusCode, 409);
+    assert.equal((await f.app.inject({ url: "/api/onboarding", headers: f.headers })).json().draft.projectId, second.project.id);
+    assert.equal((await finishLater(second.draft)).statusCode, 200);
+    assert.equal(f.store.projects().length, 2);
+    assert.equal(f.store.jobs().length, 0);
+  } finally { await f.close(); }
+});
+
+test("a late setup autosave or approval cannot replace or run another window's questions", async () => {
+  const f = await fixture();
+  try {
+    f.vault.set("chatgpt", { active: "test-account", profiles: [{ id: "test-account", access_token: "synthetic-access", expiresAt: Date.now() + 3600000, scopes: ["chatgpt.tokens.use.direct"] }] });
+    const write = (action: string, payload: object) => f.app.inject({
+      method: action === "draft" ? "PUT" : "POST", url: "/api/onboarding/" + action, headers: f.headers, payload,
+    });
+    const identity = { domain: "example.com", brand: "Example" };
+    const initial = (await write("website", {
+      project: identity, draft: { step: 2, localOnly: false, provider: "chatgpt" },
+    })).json();
+    const row = { id: randomUUID(), text: "Which workshops run on Saturday?", source: "manual", selected: true };
+    const stale = { ...initial.draft, questionRows: [row], expectedPrompts: promptSnapshot(initial.project) };
+    assert.equal((await write("draft", stale)).statusCode, 200);
+    const current = { ...row, text: "Which workshops run on Sunday?", source: "suggestion" };
+    const review = await write("website", {
+      project: { ...identity, prompts: [current.text], promptOrigins: [{ text: current.text, source: current.source }] },
+      draft: { ...initial.draft, step: 3, questionRows: [current] }, expectedPrompts: stale.expectedPrompts,
+    });
+    assert.equal(review.statusCode, 200, review.body);
+    const { project, draft } = review.json();
+    const snapshot = promptSnapshot(project);
+    const verifyDraft = async () => (await f.app.inject({ url: "/api/onboarding", headers: f.headers })).json().draft;
+    for (const action of ["draft", "start", "check"]) {
+      const result = await write(action, action === "check" ? { projectId: project.id, expectedPrompts: stale.expectedPrompts } : stale);
+      assert.equal(result.statusCode, 409, result.body);
+      assert.match(result.json().error, /prompts or topics changed/);
+      assert.deepEqual(await verifyDraft(), draft);
+      assert.equal(f.store.jobs().length, 0);
+    }
+    assert.equal((await write("draft", draft)).statusCode, 409);
+    assert.equal((await write("check", { projectId: project.id })).statusCode, 422);
+    assert.equal((await write("draft", { ...draft, expectedPrompts: snapshot })).statusCode, 200);
+    assert.deepEqual(await verifyDraft(), draft, "The request guard does not become part of the restored draft");
+    const checked = await write("check", { projectId: project.id, expectedPrompts: snapshot });
+    assert.equal(checked.statusCode, 200, checked.body);
+    assert.deepEqual(JSON.parse(f.store.step(checked.json().id, "project")!.body!).prompts, [current.text]);
+    assert.equal((await write("draft", { ...draft, expectedPrompts: snapshot })).statusCode, 409);
+    assert.equal((await verifyDraft()).checkJobId, checked.json().id);
+    assert.equal(f.store.jobs().length, 1);
+  } finally { await f.close(); }
+});
+
+test("standalone measurement requires the selected connection and approval remains separate", async () => {
+  for (const provider of ["openrouter", "dataforseo", "deepseek"] as const) {
+    const f = await fixture();
+    try {
+      const request = { project: { domain: "example.com", brand: "Example", prompts: ["Which tools can help?"] }, draft: { step: 3, provider, localOnly: false } };
+      const website = await f.app.inject({ method: "POST", url: "/api/onboarding/website", headers: f.headers, payload: request });
+      const start = () => f.app.inject({ method: "POST", url: "/api/onboarding/start", headers: f.headers, payload: { ...website.json().draft, measurementOnly: true } });
+      assert.equal((await start()).statusCode, 409);
+      if (provider === "dataforseo") f.vault.set(provider, { login: "synthetic-user", password: "synthetic-password" });
+      else f.vault.set(provider, { key: "synthetic-test-key" });
+      assert.equal((await start()).statusCode, 200);
+      assert.equal(f.store.jobs().length, 0);
+    } finally { await f.close(); }
+  }
 });
 
 test("read-only provider verification preserves a working key on rejection and blocks active-account changes", async () => {
@@ -102,6 +190,7 @@ test("custom setup preserves consent and opens visibility setup without forcing 
 test("resume requires review only for uncertain requests and changes budgets only with explicit approval", async () => {
   const f = await fixture(), connections = new Connections(f.store, f.vault), runner = new Runner(f.store, new Providers(f.vault, connections));
   try {
+    f.vault.set("openrouter", { key: "synthetic-openrouter-key" });
     const project = f.store.createProject(projectInput.parse({ domain: "example.com", brand: "Example" }));
     const job = f.store.enqueue(jobInput.parse({ projectId: project.id, kind: "measure", provider: "openrouter", maxCostUsd: 1 }), "resume-review-test");
     f.store.updateJob(job.id, { status: "paused", error: "budget", spentUsd: 0.5 });
@@ -124,6 +213,7 @@ test("resume requires review only for uncertain requests and changes budgets onl
 test("queued competitor discovery retains collected answers while an unstarted check preserves the prior scope", async () => {
   const f = await fixture(), connections = new Connections(f.store, f.vault), runner = new Runner(f.store, new Providers(f.vault, connections));
   try {
+    f.vault.set("chatgpt", { active: "test-account", profiles: [{ id: "test-account", access_token: "synthetic-access", expiresAt: Date.now() + 3600000, scopes: ["chatgpt.tokens.use.direct"] }] });
     const project = f.store.createProject(projectInput.parse({ domain: "example.com", brand: "Example", prompts: ["What can help our team?"] }));
     const job = f.store.enqueue(jobInput.parse({ projectId: project.id, kind: "measure", provider: "chatgpt", discoverCompetitors: true }), "saved-answers");
     const collectedAt = "2026-10-01T10:00:00Z";

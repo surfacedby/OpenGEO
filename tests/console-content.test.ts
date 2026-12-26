@@ -233,7 +233,9 @@ test("managed page improvements send their task and target, and revisions send t
   store.updateJob(audit.id, { status: "completed" });
   const finding = { id: randomUUID(), projectId: project.id, jobId: audit.id, title: "Explain report sharing", description: "Answers ask how reports are shared.",
     priority: "medium" as const, targetUrl: "https://example.com/reports", evidenceIds: [], steps: ["Add a sharing section."], confidence: "inferred" as const,
-    status: "open" as const, kind: "console", remoteId: randomUUID(), opportunity: { type: "page_update" as const, pageLabel: "Reports", pageTitle: "Shared reports", benefit: "Answer the sharing question." } };
+    status: "open" as const, kind: "console", remoteId: randomUUID(), remoteScanId: randomUUID(),
+    consoleEvidence: { kind: 'opportunity', prompt: 'How do I share reports?', action: 'content_update' },
+    opportunity: { type: "page_update" as const, pageLabel: "Reports", pageTitle: "Shared reports", benefit: "Answer the sharing question." } };
   store.put("finding", project.id, audit.id, finding);
   const domainId = randomUUID(), estimates: any[] = [];
   let quote = 0, remoteId = "";
@@ -262,6 +264,8 @@ test("managed page improvements send their task and target, and revisions send t
     assert.equal(estimates[0].target_url, finding.targetUrl);
     assert.equal(estimates[0].source_urls[0], finding.targetUrl, "the page to improve is always a source");
     assert.equal(estimates[0].opportunity_id, finding.remoteId);
+    assert.equal(estimates[0].opportunity_scan_id, finding.remoteScanId);
+    assert.equal(estimates[0].question, finding.consoleEvidence.prompt);
     assert.equal(estimates[0].original_draft, undefined);
     const draft = store.artifacts<any>(project.id, "content")[0];
     assert.equal(draft.task.targetUrl, finding.targetUrl);

@@ -1,0 +1,16 @@
+@media (max-width: 610px) {
+  .section-tabs[role="tablist"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--space-3);
+  }
+  .section-tabs[role="tablist"] > button {
+    font-size: 13px;
+    min-height: 44px;
+    padding-block: 8px;
+    white-space: normal;
+    text-align: left;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+  }
+}

@@ -3,7 +3,8 @@ import { USD_SCALE, usdMicros } from "./usd.js";
 
 /** An ask freezes the website's identity with one question and no topics, so it is scored like a check and stored apart from one. */
 export function askScope(project: Project, question: string): Project {
-  return { ...project, prompts: [question], topics: [] };
+  const { promptOrigins: _origins, ...scope } = project;
+  return { ...scope, prompts: [question], topics: [] };
 }
 
 /** Reserve each estimate first, then share unused approval without exceeding the total.

@@ -97,3 +97,20 @@
 .draft-review section li p { margin-top: 4px; color: var(--text); }
 .draft-library-summary { padding: 0 var(--panel-space) var(--space-4); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .draft-library-summary p { max-width: 550px; font-size: var(--text-body); color: var(--muted); }
+.page-edit-plan { display: grid; grid-template-columns: minmax(0, 1fr); padding-block: var(--space-4); overflow-wrap: anywhere; color: var(--text); line-height: 1.6; }
+.page-edit-note { display: flex; align-items: flex-start; gap: 12px; color: var(--primary-text); background: var(--primary-50); padding: 16px; border-radius: var(--radius-md); }
+.page-edit-note svg { margin-top: 2px; flex-shrink: 0; }
+.page-edit-note.caution { color: var(--warning); background: var(--warning-50); }
+.page-edit-plan p { font-size: var(--text-body); margin: 0; }
+.page-edit-note p { color: var(--text); margin-top: 3px; }
+.page-edit-change { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding-block: 24px; border-bottom: 1px solid var(--divider); }
+.page-edit-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); }
+.page-edit-meta strong { color: var(--primary-text); }
+.page-edit-change h4 { margin: 0; color: var(--ink); font-size: 18px; line-height: 1.35; }
+.page-edit-change .page-edit-risk { color: var(--warning); }
+.page-edit-change blockquote { margin: 6px 0; padding-left: 16px; border-left: 3px solid var(--border-strong); white-space: pre-wrap; }
+.page-edit-change blockquote strong { font-size: 12px; color: var(--muted); }
+.page-edit-change .page-edit-proposed { border-left-color: var(--primary); }
+.page-edit-change .page-edit-proposed strong { color: var(--primary-text); }
+.page-edit-change .button-row { margin-top: 10px; }
+.page-edit-plan details section { display: grid; gap: 10px; }

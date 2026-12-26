@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, ExternalLink, Flag, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronRight, ExternalLink, Flag, Search } from 'lucide-react';
 import type { Topic, Project, Job } from '../server/contracts';
 import type { TopicSummary, TopicView } from '../server/topics';
 import { completedMeasurement } from '../server/portable-results';
@@ -50,11 +50,11 @@ export function Topics({ project, topics, openId, view, error, open, edit, evide
 }) {
   const [tab, setTab] = useState<'active' | 'closed'>('active'), [query, setQuery] = useState('');
   if (openId) return view ? <TopicDetail project={project} view={view} open={open} edit={edit} evidence={evidence(view.topic)} openCompetitors={openCompetitors} opportunities={opportunities} activeCheck={activeCheck} />
-    : <Section>{error ? <p role="alert">{error}</p> : <div className="workspace-loading" role="status"><span className="visually-hidden">Loading this topic</span><div className="panel skeleton tall" aria-hidden="true" /></div>}</Section>;
-  if (!topics.length) return <Section><EmptyState icon={Flag} title="Group your questions into topics" action={<button className="primary" onClick={() => edit(null)}>Create a topic</button>}>
-    A topic follows a few questions toward one goal: their mentions, citations and target pages, checked together. Your {project.prompts.length} questions keep working as they do today.
+    : <Section>{error ? <><p role="alert">{error}</p><button className="text-button" onClick={() => open(null)}>Back to topics</button></> : <div className="workspace-loading" role="status"><span className="visually-hidden">Loading this topic</span><div className="panel skeleton tall" aria-hidden="true" /></div>}</Section>;
+  if (!topics.length) return <Section><EmptyState icon={Flag} title="Group your questions into topics" action={project.prompts.length ? <button className="primary" onClick={() => edit(null)}>Create a topic</button> : <button className="primary" onClick={openPrompts}>Add questions</button>}>
+    Track a set of questions together to see which brands come up and whether AI answers cite your target pages.
   </EmptyState></Section>;
-  const grouped = new Set(project.topics.flatMap(topic => topic.prompts));
+  const grouped = new Set(project.topics.filter(topic => topic.status === 'active').flatMap(topic => topic.prompts));
   const loose = project.prompts.filter(prompt => !grouped.has(prompt)).length;
   const shown = topics.filter(topic => topic.status === tab && (topic.name + ' ' + topic.goal).toLowerCase().includes(query.trim().toLowerCase()));
   const byId = new Map(project.topics.map(topic => [topic.id, topic]));
@@ -64,18 +64,18 @@ export function Topics({ project, topics, openId, view, error, open, edit, evide
       <div className="panel-heading"><h2>{tab === 'active' ? 'Active topics' : 'Closed topics'}</h2><label className="search"><Search size={15} /><input aria-label="Find a topic" placeholder="Find a topic" value={query} onChange={event => setQuery(event.target.value)} /></label></div>
       {shown.length ? <div className="table-wrap"><table className="analytics-table topic-table responsive-evidence-table">
         <caption className="visually-hidden">Topics and their latest readings</caption>
-        <thead><tr><th>Topic</th><th>Questions</th><th>Mentions</th><th>Citations</th><th>Target pages cited</th><th>Last check</th><th>Review by</th></tr></thead>
+        <thead><tr><th>Topic</th><th>Questions</th><th>Presence</th><th>Citations</th><th>Target pages cited</th><th>Last check</th><th>Review by</th></tr></thead>
         <tbody>{shown.map(topic => <tr key={topic.id}>
           <td><button className="text-button topic-name" onClick={() => open(topic.id)}>{topic.name}<ArrowRight size={14} /></button>{topic.goal && <small>{topic.goal}</small>}</td>
           <td data-label="Questions">{topic.questions}</td>
-          <td data-label="Mentions">{topic.metrics ? <RateBar value={topic.metrics.mentionRate} measure="mention" /> : <span className="topic-pending">Not checked yet</span>}</td>
+          <td data-label="Presence">{topic.metrics ? <RateBar value={topic.metrics.mentionRate} measure="mention" /> : <span className="topic-pending">Not checked yet</span>}</td>
           <td data-label="Citations">{topic.metrics ? <RateBar value={topic.metrics.citationRate} measure="citation" /> : <span className="topic-pending">Not checked yet</span>}</td>
           <td data-label="Target pages cited">{!topic.targets ? <span className="topic-pending">Not set</span> : topic.targetsCited === null ? <span className="topic-pending">Not checked yet</span> : topic.targetsCited + ' of ' + topic.targets}</td>
           <td data-label="Last check">{topic.lastCheckAt ? shortDate(topic.lastCheckAt) : 'None'}</td>
           <td data-label="Review by"><ReviewBy date={topic.reviewBy} edit={() => edit(byId.get(topic.id) ?? null)} /></td>
         </tr>)}</tbody>
       </table></div> : <div className="analytics-empty"><p>{query ? 'No matching topics' : tab === 'active' ? 'No active topics' : 'No closed topics'}</p></div>}
-      <p className="chart-note table-note">{loose} of {project.prompts.length} questions are in no topic. They still count in Visibility and Responses. <button className="text-button" onClick={openPrompts}>Review them in Prompts</button></p>
+      <p className="chart-note table-note">{loose} of {project.prompts.length} questions have no active topic. They still count in Visibility and Answers. <button className="text-button" onClick={openPrompts}>Review them in Prompts</button></p>
     </section>
   </>;
 }
@@ -114,16 +114,16 @@ function TopicDetail({ project, view, open, edit, evidence, openCompetitors, opp
       </Section>
         : tab === 'results' ? <>
           <div className="metrics">
-            <MetricCard title="Brand mentions" value={percent(metrics.mentionRate)} detail="Answers naming your brand" />
+            <MetricCard title="Brand presence" value={percent(metrics.mentionRate)} detail="Answers that name you or reference your website" />
             <MetricCard title="Website citations" value={percent(metrics.citationRate)} detail="Answers linking to your site" tone="citation" />
-            <MetricCard title="Target pages cited" value={targets.length ? cited + ' of ' + targets.length : 'Not set'} detail={targets.length ? 'Pages linked at least once' : 'Add the pages this topic should earn'} tone="citation" />
+            <MetricCard title="Target pages cited" value={targets.length ? cited + ' of ' + targets.length : 'Not set'} detail={targets.length ? 'Pages linked at least once' : 'Add pages you want AI to cite'} tone="citation" />
             <MetricCard title="Answers collected" value={String(metrics.completed)} detail={collectedDetail(metrics)} />
           </div>
           <VisibilityChart presentation={presentation} />
           <SourcesTable presentation={presentation} collected={metrics.completed} evidence={evidence} projectId={project.id} ownDomain={project.domain} compact />
         </>
         : tab === 'questions' ? <PromptTable rows={presentation.prompts} evidence={evidence} collecting={!!measurement && !completedMeasurement(measurement)} />
-        : tab === 'targets' ? <Section title="Target pages" description={measurement ? 'Pages this topic should earn, with the latest website audit.' : 'Pages this topic should earn. Citations appear after its first check.'} action={<button className="secondary" onClick={() => edit(topic)}>Edit pages</button>}>
+        : tab === 'targets' ? <Section title="Target pages" description={measurement ? 'The pages you want AI to cite and what the latest website check found.' : 'The pages you want AI to cite. Check this topic to see which ones appear.'} action={<button className="secondary" onClick={() => edit(topic)}>Edit pages</button>}>
           {targets.length ? <ul className="topic-targets">{targets.map(target => <li key={target.url}>
             <a href={target.url} target="_blank" rel="noreferrer">{target.url.replace(/^https?:\/\//, '')}<ExternalLink size={12} /></a>
             {measurement ? <button className="text-button" disabled={!target.answersCiting} onClick={() => evidence(target.observationIds, target.url)}>Cited in {target.answersCiting} of {target.answersCollected} answers</button> : <span className="topic-pending">Not checked yet</span>}
@@ -133,10 +133,10 @@ function TopicDetail({ project, view, open, edit, evidence, openCompetitors, opp
         : tab === 'competitors' ? <CitationComparison rows={[{ domain: project.domain, citationRate: metrics.citationRate, answersCiting: own?.count ?? 0, answersCollected: metrics.completed, observationIds: own?.observationIds ?? [] }, ...view.competitors]} projectId={project.id} ownDomain={project.domain} evidence={evidence} openCompetitors={openCompetitors} />
         : <section className="panel analytics-panel"><div className="panel-heading"><h2>Checks that read this topic</h2></div><div className="table-wrap"><table className="analytics-table check-history responsive-evidence-table">
           <caption className="visually-hidden">Checks that asked every question in this topic, newest first</caption>
-          <thead><tr><th>Check</th><th>Brand mentions</th><th>Website citations</th><th>Answers</th></tr></thead>
+          <thead><tr><th>Check</th><th>Brand presence</th><th>Website citations</th><th>Answers</th></tr></thead>
           <tbody>{view.checks.map(check => <tr key={check.jobId} className={check.jobId === measurement?.id ? 'current' : undefined}>
             <td><span className="check-date">{dateTime(check.at)}</span><small>{check.topicCheck ? 'This topic only' : 'Broader check'}{check.comparable ? '' : ', outside this trend'}</small></td>
-            <td data-label="Brand mentions"><RateBar value={check.metrics.mentionRate} measure="mention" /></td>
+            <td data-label="Brand presence"><RateBar value={check.metrics.mentionRate} measure="mention" /></td>
             <td data-label="Website citations"><RateBar value={check.metrics.citationRate} measure="citation" /></td>
             <td data-label="Answers">{check.metrics.completed}{check.metrics.requested === null ? ' collected' : ' / ' + check.metrics.requested}{!!check.metrics.missing && <small className="scope-missing">{check.metrics.missing} missing</small>}</td>
           </tr>)}</tbody>
@@ -152,7 +152,7 @@ export function TopicVisibility({ view, total, evidence, open, awaitingFirstAnsw
     <div className="measurement-scope topic-scope"><span>Showing {topic.prompts.length} of {total} questions</span><button className="text-button" onClick={open}>Open topic<ArrowRight size={14} /></button></div>
     {!measurement ? awaitingFirstAnswers ? null : <Section><EmptyState icon={Flag} title="Not checked yet">Check these questions to see this topic's mentions and citations. A check of all your questions counts here too.</EmptyState></Section> : <>
       <div className="metrics three">
-        <MetricCard title="Brand mentions" value={percent(metrics.mentionRate)} detail="Answers naming your brand" />
+        <MetricCard title="Brand presence" value={percent(metrics.mentionRate)} detail="Answers that name you or reference your website" />
         <MetricCard title="Website citations" value={percent(metrics.citationRate)} detail="Answers linking to your site" tone="citation" />
         <MetricCard title="Answers collected" value={String(metrics.completed)} detail={collectedDetail(metrics)} />
       </div>
@@ -162,26 +162,39 @@ export function TopicVisibility({ view, total, evidence, open, awaitingFirstAnsw
   </>;
 }
 
-/** Grouping is a reading aid: a question in two topics appears under both, and editing the list stays in one place. */
-export function PromptGroups({ project, topics, prompts, topicCheckAction, edit, create, renderPrompts }: {
-  project: Project; topics: TopicSummary[]; prompts: string[];
-  topicCheckAction: (topic: Topic) => TopicCheckAction | null; edit: (topic: Topic) => void; create: (prompts: string[]) => void;
-  renderPrompts: (prompts: string[]) => ReactNode;
+/** A topic filter narrows the list without duplicating prompts that belong to more than one topic. */
+export function PromptGroups({ project, topics, topicCheckAction, edit, create, filter, select }: {
+  project: Project; topics: TopicSummary[]; topicCheckAction: (topic: Topic) => TopicCheckAction | null;
+  edit: (topic: Topic) => void; create: (prompts: string[]) => void; filter: string | null; select: (id: string | null) => void;
 }) {
-  const [collapsed, setCollapsed] = useState<string[]>([]);
   const active = project.topics.filter(topic => topic.status === 'active');
-  const groups = [...active.map(topic => ({ id: topic.id, name: topic.name, prompts: [...new Set(prompts)].filter(prompt => topic.prompts.includes(prompt)), topic, summary: topics.find(item => item.id === topic.id) })),
-    { id: '', name: 'No topic', prompts: [...new Set(prompts)].filter(prompt => !active.some(topic => topic.prompts.includes(prompt))), topic: null, summary: undefined }].filter(group => group.prompts.length);
-  return <div className="prompt-groups">{groups.map(group => {
-    const open = !collapsed.includes(group.id);
-    const check = group.topic ? topicCheckAction(group.topic) : null;
-    return <section className="prompt-group-card" key={group.id || 'none'} aria-label={group.name}>
-      <div className="prompt-group-head">
-        <button type="button" className="prompt-group-toggle" aria-expanded={open} onClick={() => setCollapsed(open ? [...collapsed, group.id] : collapsed.filter(id => id !== group.id))}><ChevronDown size={16} aria-hidden="true" /><strong>{group.name}</strong><span>{group.prompts.length} {group.prompts.length === 1 ? 'question' : 'questions'}</span></button>
-        {group.summary && (group.summary.metrics ? <span className="prompt-group-rates"><span>Mentions {percent(group.summary.metrics.mentionRate)}</span><span>Citations {percent(group.summary.metrics.citationRate)}</span></span> : <span className="topic-pending">Not checked yet</span>)}
-        <div className="button-row">{group.topic ? <>{check && <button className="text-button" onClick={check.action}>{check.label}</button>}<button className="text-button" onClick={() => edit(group.topic!)}>Edit</button></> : <button className="text-button" onClick={() => create(group.prompts)}>Start a topic with these</button>}</div>
-      </div>
-      {open && renderPrompts(group.prompts)}
-    </section>;
-  })}</div>;
+  const grouped = new Set(active.flatMap(topic => topic.prompts));
+  const loose = project.prompts.filter(prompt => !grouped.has(prompt));
+  const [expanded, setExpanded] = useState(false);
+  const groups = active.map(topic => ({
+    id: topic.id, name: topic.name, prompts: topic.prompts, topic: topic as Topic | null, summary: topics.find(item => item.id === topic.id),
+  }));
+  if (loose.length) groups.push({ id: 'loose', name: 'No topic', prompts: loose, topic: null, summary: undefined });
+  const visibleGroups = expanded ? groups : groups.filter((group, index) => index < 4 || group.id === filter || group.id === 'loose');
+  return <Section className="prompt-groups" title="Topics" action={<div className="button-row">
+    {filter && <button className="text-button" onClick={() => select(null)}>Show all questions</button>}
+    {(expanded || visibleGroups.length < groups.length) && <button className="text-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show fewer topics' : 'Show all ' + active.length + ' topics'}</button>}
+  </div>}>
+    {visibleGroups.map(group => {
+      const check = group.topic ? topicCheckAction(group.topic) : null;
+      const metrics = group.summary?.metrics;
+      return <div className="prompt-group-head" key={group.id}>
+        <button className="prompt-group-toggle" aria-pressed={filter === group.id} onClick={() => select(filter === group.id ? null : group.id)}>
+          <span className="topic-art"><Flag size={19} /></span>
+          <span><strong>{group.name}</strong><small>{group.prompts.length} {group.prompts.length === 1 ? 'question' : 'questions'}{metrics && ' · ' + metrics.completed + (metrics.completed === 1 ? ' answer' : ' answers')}</small></span>
+          {metrics?.completed ? <span className="prompt-group-rates">
+            <RateBar value={metrics.recommendationRate ?? metrics.namedRate ?? metrics.mentionRate} measure="mention" />
+            <span>{metrics.recommendationRate != null ? 'recommend you' : metrics.namedRate != null ? 'name you' : 'brand presence'}<small>{percent(metrics.citationRate)} cite you</small></span>
+          </span> : group.topic && <span className="topic-pending">{metrics ? 'Waiting for answers' : 'Not checked yet'}</span>}
+          <ChevronRight size={16} aria-hidden="true" />
+        </button>
+        <div className="button-row">{group.topic ? <>{check && <button className="text-button" onClick={check.action}>{check.label}</button>}<button className="text-button" onClick={() => edit(group.topic!)}>Edit</button></> : <button className="text-button" onClick={() => create(group.prompts)}>Create topic</button>}</div>
+      </div>;
+    })}
+  </Section>;
 }

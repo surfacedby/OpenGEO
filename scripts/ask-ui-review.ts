@@ -53,6 +53,8 @@ async function check(page: Page, name: string, width: number) {
 try {
   await runtime.runner.stop();
   runtime.scheduler.stop();
+  runtime.usage.setEnabled(false);
+  runtime.store.set('cachedWebsiteIcons', false);
   const question = "Synthetic review: which example tools publish free reports?";
   const project = runtime.store.createProject(projectInput.parse({ domain: "example.com", brand: "UX test data", prompts: [question],
     topics: [{ id: randomUUID(), name: "Documentation examples", prompts: [], createdAt: "2026-10-01T10:00:00.000Z" }] }));
@@ -97,7 +99,9 @@ try {
     await page.setViewportSize({ width, height: width === 390 ? 780 : 900 });
     await page.locator(width > 900 ? '.ask-settings-button' : '.ask-mobile-trigger').first().click();
     const drawer = page.locator('#ask-settings');
-    await drawer.getByText('Up to $0.10 per answer', { exact: true }).first().waitFor();
+    const menuPrice = drawer.getByText('Up to 1 credit ($0.10) per answer', { exact: true });
+    await menuPrice.first().waitFor();
+    assert.equal(await menuPrice.count(), 2);
     assert.equal(await drawer.getByRole('textbox', { name: 'Question', exact: true }).inputValue(), '');
     assert.equal(quoteRequests, 0);
     await check(page, 'ask-price-menu', width);
@@ -154,12 +158,12 @@ try {
   quoteLifetime = -1000;
   // The expired-price button can appear during the request debounce; observe the automatic response before judging refresh.
   await page.waitForResponse(response => response.url().endsWith('/asks/estimate') && response.request().postDataJSON()?.question === pricingQuestion);
-  await modal.getByRole('button', { name: 'Refresh prices', exact: true }).waitFor();
+  await modal.getByRole('button', { name: 'Refresh engines and prices', exact: true }).waitFor();
   await modal.getByRole('status').filter({ hasText: "couldn't confirm a price" }).waitFor();
   assert.ok(await modal.getByRole('button', { name: 'Ask 3 engines', exact: true }).isDisabled());
   assert.ok(quoteRequests > beforeRefresh, 'Expired estimates refresh without editing the question');
   quoteLifetime = 3600000;
-  await modal.getByRole('button', { name: 'Refresh prices', exact: true }).click();
+  await modal.getByRole('button', { name: 'Refresh engines and prices', exact: true }).click();
   await modal.getByText('est. $0.10').first().waitFor();
   geminiCredits = 3;
   await modal.getByRole('textbox', { name: 'Question', exact: true }).fill(question + ' Different engine prices.');
@@ -271,11 +275,16 @@ try {
   // The approval screen displays the saved dollar limit without inventing a credit conversion.
   const pending = runtime.store.enqueue(jobInput.parse({ projectId: project.id, kind: 'content', provider: 'console',
     topic: 'Synthetic price approval', maxCostUsd: 0.75 }), randomUUID());
+  runtime.store.setStep(pending.id, 'console-content-estimate', 'done', { id: randomUUID(), operation: 'content',
+    domain_id: '00000000-0000-4000-8000-000000000001', estimated_credits: 5, estimated_usd: '0.50',
+    expires_at: new Date(Date.now() + quoteLifetime).toISOString() });
   runtime.store.updateJob(pending.id, { status: 'paused', error: 'approval', progress: 'Estimated maximum: $0.50. Approve to start.' });
   await navigate(page, 'Content');
   await page.getByRole('button', { name: 'Review price', exact: true }).click();
   const approval = page.locator('.resume-review');
   await approval.getByText('Your spending limit is $0.75.', { exact: false }).waitFor();
+  await approval.getByText('Estimated maximum: $0.50.', { exact: true }).waitFor();
+  assert.ok(await approval.getByRole('button', { name: 'Approve and start', exact: true }).isEnabled());
   for (const width of [1360, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 780 : 900 });
     await approval.scrollIntoViewIfNeeded();

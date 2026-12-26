@@ -118,7 +118,7 @@ for (const scenario of ["lost_ack", "changed_receipt", "foreign_question", "canc
       assert.equal(observations[0].webSearchConfirmed, scenario === 'changed_receipt' ? false : scenario === 'lost_ack' ? true : undefined);
       assert.deepEqual(observations[0].searchQueries, ['report sharing', 'report sharing', 'q'.repeat(501), ...Array.from({ length: 21 }, (_, i) => 'report tool ' + i)]);
       assert.deepEqual((store.job(job.id).result as any).metrics,
-        { requested: 2, completed: 1, missing: 1, mentionRate: 100, citationRate: 100, citations: 1 });
+        { requested: 2, completed: 1, missing: 1, namedRate: 0, recommendationRate: 0, mentionRate: 100, citationRate: 100, citations: 1 });
       assert.equal(store.findings(project.id).length, 0);
       assert.deepEqual(observations[0].retrievedSources, scenario === 'lost_ack' ? undefined :
         [{ url: "https://research.example.org/tools", title: "Research tools" }]);

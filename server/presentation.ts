@@ -27,6 +27,9 @@ export type HistoryPoint = {
   missing: number;
   mentionRate: number | null;
   citationRate: number | null;
+  namedRate?: number | null;
+  recommendationRate?: number | null;
+  otherChoices?: { name: string; answers: number }[];
   /** Set on a topic check, which asks only part of the brand's questions. */
   topic?: string;
 };
@@ -206,6 +209,18 @@ export function promptCoverage(
   });
 }
 
+/** Topic and whole-site charts must apply the same gaps, without inventing classifications for past checks. */
+export function historyPoint(jobId: string, at: string, metrics: NonNullable<ReturnType<typeof portableJobResult>>["metrics"]): HistoryPoint {
+  return {
+    jobId, at, collected: metrics.completed, requested: metrics.requested, missing: metrics.missing,
+    mentionRate: metrics.missing ? null : metrics.mentionRate,
+    citationRate: metrics.missing ? null : metrics.citationRate,
+    ...(metrics.namedRate !== undefined && { namedRate: metrics.missing ? null : metrics.namedRate }),
+    ...(metrics.recommendationRate !== undefined && { recommendationRate: metrics.missing ? null : metrics.recommendationRate }),
+    ...(!metrics.missing && metrics.otherChoices && { otherChoices: metrics.otherChoices }),
+  };
+}
+
 /** A trend includes only saved checks with the current comparison key; incomplete checks remain gaps. */
 export function comparableHistory(jobs: Job[], measurement?: Job) {
   const current = measurement ? portableJobResult(measurement) : null;
@@ -221,21 +236,7 @@ export function comparableHistory(jobs: Job[], measurement?: Job) {
         !Number.isFinite(Date.parse(result.collectionCompletedAt ?? job.updatedAt))
       )
         return [];
-      return [
-        {
-          jobId: job.id,
-          at: result.collectionCompletedAt ?? job.updatedAt,
-          collected: result.metrics.completed,
-          requested: result.metrics.requested,
-          missing: result.metrics.missing,
-          mentionRate: result.metrics.missing
-            ? null
-            : result.metrics.mentionRate,
-          citationRate: result.metrics.missing
-            ? null
-            : result.metrics.citationRate,
-        },
-      ];
+      return [historyPoint(job.id, result.collectionCompletedAt ?? job.updatedAt, result.metrics)];
     })
     .sort(
       (a, b) =>

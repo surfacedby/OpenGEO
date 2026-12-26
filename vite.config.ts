@@ -8,5 +8,10 @@ export default defineConfig({
     port: 4317,
     proxy: { "/api": { target: "http://127.0.0.1:4318", changeOrigin: false } },
   },
-  build: { sourcemap: false },
+  build: {
+    sourcemap: false,
+    rollupOptions: {
+      output: { manualChunks: { react: ["react", "react-dom/client"] } },
+    },
+  },
 });

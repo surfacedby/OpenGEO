@@ -1,5 +1,5 @@
 import type { Job, Observation } from './contracts.js';
-import type { Schedule } from './scheduler.js';
+import type { ScheduleWithHistory } from './scheduler.js';
 export type PublicObservation = Omit<Observation, 'model' | 'surface'>;
 
 /** Keep collection details in local evidence for comparison integrity, outside the presentation contract. */
@@ -20,7 +20,8 @@ export function publicJob({ model: _model, ...job }: Job) {
 }
 
 /** Keep the execution choice in the scheduler without echoing it to the client. */
-export function publicSchedule(schedule: Schedule) {
+export function publicSchedule(schedule: ScheduleWithHistory) {
   const { model: _model, ...job } = schedule.job;
-  return { ...schedule, job };
+  const { connectionId: _connectionId, ...publicFields } = schedule;
+  return { ...publicFields, job };
 }

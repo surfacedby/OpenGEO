@@ -187,7 +187,7 @@ test("restore preserves run order, current drafts, comparable checks and artifac
     const comparison = recheckComparison(restoredJobs);
     assert.equal(comparison?.status, "comparable");
     assert.equal(comparison && "mentionPoints" in comparison ? comparison.mentionPoints : null, 100);
-    assert.match(reportMarkdown(store, restored.id), /Brand mentions: 100\.0%/);
+    assert.match(reportMarkdown(store, restored.id), /Brand presence: 100\.0%/);
     assert.equal(restoredJobs.filter((job) => ["queued", "running", "paused"].includes(job.status)).length, 0);
     const before = store.projects().length;
     const changedPlan = source.jobs.map(job => job.kind === 'measure'

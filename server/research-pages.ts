@@ -29,10 +29,12 @@ function editions(store: Store, projectId: string, originals: PageEvidence[], re
 
 /** A new draft uses the page that informed its recommendation. Historical draft revisions pin their own sources. */
 export function draftPages(store: Store, projectId: string, auditId?: string, evidenceIds: string[] = []) {
-  const originals = [...(auditId ? store.pages(projectId, auditId) : []), ...store.evidenceRecords(projectId, evidenceIds).pages];
+  const pinned = store.evidenceRecords(projectId, evidenceIds);
+  const originals = [...(auditId ? store.pages(projectId, auditId) : []), ...pinned.pages];
   const base = publicUrl(store.project(projectId).domain);
-  return editions(store, projectId, originals, !!(auditId && store.job(auditId).render), Date.now())
+  const local = editions(store, projectId, originals, !!(auditId && store.job(auditId).render), Date.now())
     .flatMap(({ page }) => page && sameSiteHost(publicUrl(page.url), base) ? [page] : []);
+  return [...local, ...pinned.sources];
 }
 
 export function researchInventory(store: Store, projectId: string, originals: PageEvidence[], render: boolean, now = Date.now()) {

@@ -12,5 +12,5 @@ export async function navigate(page: Page, view: string) {
   if (await menu.isVisible()) {
     await menu.click();
     await page.getByRole('dialog', { name: 'Navigate workspace' }).getByRole('button', { name: view, exact: true }).click();
-  } else await page.getByRole('button', { name: view, exact: true }).click();
+  } else await page.locator('.sidebar').getByRole('button', { name: view, exact: true }).click();
 }

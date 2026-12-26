@@ -177,6 +177,7 @@ export async function providerJson(
   url: string,
   init: RequestInit = {},
   timeout = 150000,
+  onRetryAt?: (time: number) => void,
 ): Promise<any> {
   let response: Response;
   try {
@@ -224,5 +225,9 @@ export async function providerJson(
       "Provider returned an unreadable response.",
       true,
     );
+  if (onRetryAt) {
+    const retryAt = crawlRetryAt(response.headers.get("retry-after"));
+    if (retryAt !== undefined) onRetryAt(retryAt);
+  }
   return body;
 }

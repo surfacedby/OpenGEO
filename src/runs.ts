@@ -24,10 +24,10 @@ function target(job: Job) {
  * Runs the user can act on or should wait for. Completed work is shown through its results
  * (checks, pages, drafts), so a list of finished runs would only repeat the same titles. A
  * failure stays visible until the user dismisses it or a later run of the same work completes.
- * Question suggestions belong to setup, which shows their progress itself.
+ * Discovery has dedicated controls in setup and Prompts. Only the latter explicitly requests it.
  */
 export function runsNeedingAttention(jobs: Job[], kinds?: Job["kind"][]) {
-  const scoped = (kinds ? jobs.filter((job) => kinds.includes(job.kind)) : jobs).filter((job) => job.kind !== "discover");
+  const scoped = jobs.filter(job => kinds ? kinds.includes(job.kind) : job.kind !== 'discover');
   return scoped.filter((job) => {
     if (["queued", "running", "paused"].includes(job.status)) return true;
     if (job.status === "cancelled") return job.error === "cancel_remote";

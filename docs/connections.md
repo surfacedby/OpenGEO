@@ -1,17 +1,22 @@
 # Connections and costs
 
-Start with the connection you already have. You can also use local audits and project storage without connecting any service.
+You can save a website, organize prompts and check public pages without an AI account. To collect answers, choose an **Answer connection** during setup or open **App settings > Connections**. A connection is available to every website on this installation. Choose which one to use each time you run a check.
 
 | Connection | What it adds | What you need |
 | --- | --- | --- |
 | ChatGPT | Answer checks, analysis, question suggestions and content | An eligible subscription and the required account permissions. No separate API key; plan limits apply. |
-| OpenRouter | Answer checks, analysis and content with a choice of models | An OpenRouter account with available credit. Connect with OAuth or an existing key. Model usage is billed by OpenRouter. |
-| DataForSEO + OpenRouter | Answer collection, followed by AI analysis and content | Both accounts for the full workflow. Each provider charges for its usage. |
+| OpenRouter | Answers without live web search, question suggestions, analysis and content | An OpenRouter account with available credit. Connect with OAuth or an existing key. Model usage is billed by OpenRouter. |
+| DataForSEO | Answer collection with web search requested | A login, API password and saved cost estimate per answer. Add OpenRouter for analysis and content. |
+| DeepSeek | Visibility checks, scheduled checks and one-off answers with optional web searches by DeepSeek | An API key and sufficient balance for the planned requests. |
 | SurfacedBy | Managed checks and insights; suggestions, reviews and drafts when supported | An account with credit and a server that supports the requested operation. Availability is checked before it is offered. |
 
-![OpenGEO connection choices, with no accounts connected](../assets/provider-preview.webp)
+![App settings showing ChatGPT, SurfacedBy, DataForSEO, OpenRouter and DeepSeek before sign-in](../assets/provider-preview.webp)
 
-Open **Settings > Connections** to connect a service. Credentials are encrypted on your installation and excluded from project exports.
+*This workspace has only a local website check for example.com. All five connections are optional.*
+
+Credentials are encrypted on your installation and excluded from project exports. After restoring a backup on a new device, reconnect the services you need before requesting new answers.
+
+Use **Ask** for a one-off comparison. Use **Visibility** for a check you want to track over time. In **Prompts > Topics**, open a topic and choose **Check this topic** to limit the check to that group of questions.
 
 ## ChatGPT
 
@@ -27,9 +32,9 @@ Choose a model after connecting. This connection answers without live web search
 
 OpenRouter bills for the selected model. OpenGEO bounds output and estimates cost using model rates; rates can change. Review the approved ceiling before running work.
 
-## DataForSEO with OpenRouter
+## DataForSEO
 
-DataForSEO collects answers with web search requested; OpenRouter handles analysis and content. Results can differ from a conversation in a chat app. OpenGEO keeps the original settings privately so trends only compare matching checks.
+After connecting, choose **Manage** on the DataForSEO card, enter your **Spending estimate per answer (USD)** and choose **Save estimate**. This estimate applies to all websites. You can collect answers with DataForSEO alone. Connect OpenRouter as well for analysis and content. Results can differ from a conversation in a chat app. OpenGEO keeps the original settings privately so trends only compare matching checks.
 
 A direct DataForSEO request has no per-request dollar cap. Its actual charge can exceed an estimate. Use conservative estimates in OpenGEO and spending controls in the provider account.
 
@@ -59,7 +64,7 @@ A DeepSeek check is a reading of its own. The brand view shows the newest check 
 
 ## Google Search Console
 
-Use [Google search queries to discover prompts](search-console.md) with a CSV export or a read-only connection.
+Open **Prompts > Search Console** to [turn Google search queries into prompts](search-console.md) with a CSV export or a read-only connection. The **AI searches** tab shows searches reported by AI services while answering your prompts.
 
 ## Spending, pauses and cancellation
 

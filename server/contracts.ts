@@ -21,6 +21,8 @@ export const topicInput = z
   })
   .strict();
 export type Topic = z.infer<typeof topicInput>;
+export const promptSource = z.enum(["manual", "suggestion", "search_console", "ai_search", "ask"]);
+export type PromptSource = z.infer<typeof promptSource>;
 export const projectInput = z
   .object({
     domain: z.string().max(253),
@@ -29,6 +31,7 @@ export const projectInput = z
     strictBrandMatching: z.boolean().optional(),
     competitors: z.array(z.string().trim().min(2).max(253)).default([]),
     prompts: z.array(z.string().trim().min(3).max(500)).default([]),
+    promptOrigins: z.array(z.object({ text: z.string().trim().min(3).max(500), source: promptSource }).strict()).optional(),
     locale: z
       .string()
       .max(40)
@@ -53,9 +56,10 @@ export const setupDraft = z.object({
   projectId: z.string().uuid().optional(),
   provider: z.enum(providers),
   localOnly: z.boolean(),
+  backgroundCrawl: z.boolean().optional(),
   discoveryJobId: z.string().uuid().optional(),
   checkJobId: z.string().uuid().optional(),
-  questionRows: z.array(z.object({ id: z.string().uuid(), text: z.string().max(500), selected: z.boolean() }).strict()).max(200).optional(),
+  questionRows: z.array(z.object({ id: z.string().uuid(), text: z.string().max(500), selected: z.boolean(), source: promptSource.optional() }).strict()).max(200).optional(),
 }).strict();
 export type SetupDraft = z.infer<typeof setupDraft>;
 export type Citation = { url: string; title?: string; viewerUrl?: string };
@@ -88,7 +92,11 @@ export type Observation = {
   retrieval?: "web_search" | "model_only" | "provider_managed";
   webSearchConfirmed?: boolean;
   searchQueries?: string[];
+  /** Presence includes a citation or the displayed domain. Older checks only have this combined result. */
   mentioned: boolean;
+  namedInAnswer?: boolean;
+  explicitRecommendation?: boolean;
+  otherChoices?: string[];
   mentionMethod?: 'visible_prose' | 'contextual_prose';
   ambiguousName?: true;
   cited: boolean;
@@ -138,6 +146,14 @@ export const opportunityDetails = z.object({
   benefit: z.string().trim().min(1).max(600),
   topic: z.string().trim().min(1).max(500).optional(),
 }).strict();
+/** A shared change can address several questions. A site diagnosis never grants draft authority. */
+export const consoleFindingEvidence = z.object({
+  kind: z.enum(["diagnosis", "opportunity"]),
+  prompt: z.string().min(1).optional(),
+  action: z.string().min(1).optional(),
+  change: z.object({ id: z.string().min(1), lead: z.boolean(), prompts: z.number().int().positive() }).strict().optional(),
+  unresolvedAnswers: z.number().int().positive().optional(),
+}).strict();
 export type Finding = {
   id: string;
   projectId: string;
@@ -154,10 +170,14 @@ export type Finding = {
   kind: string;
   /** The reviewed action plan's page order, independent of database insertion or export order. */
   planOrder?: number;
+  /** Within a local analysis, the primary candidate for this action and its related tasks. */
+  planGroup?: number;
   /** SurfacedBy's identifier for an opportunity it produced. */
   remoteId?: string;
   /** The check that published this advice, even after the opportunity is measured again. */
   remoteScanId?: string;
+  evidenceAsOf?: string | null;
+  consoleEvidence?: z.infer<typeof consoleFindingEvidence>;
   opportunity?: z.infer<typeof opportunityDetails>;
 };
 export const contentTask = z.object({
@@ -170,8 +190,8 @@ export const contentTask = z.object({
     steps: z.array(z.string().max(2000)),
   }).strict().optional(),
 }).strict()
-  .refine(task => Boolean(task.findingId) === Boolean(task.targetUrl) && Boolean(task.findingId) === Boolean(task.recommendation), 'Keep the opportunity and target page together')
-  .refine(task => task.mode !== 'page_update' || Boolean(task.findingId), 'A page update requires its source opportunity');
+  .refine(task => Boolean(task.findingId) === Boolean(task.recommendation) && (!task.targetUrl || Boolean(task.findingId)), 'Keep the opportunity and target page together')
+  .refine(task => task.mode !== 'page_update' || Boolean(task.findingId && task.targetUrl), 'A page update requires its source opportunity and target page');
 export type ContentTask = z.infer<typeof contentTask>;
 export const jobKinds = ["audit", "discover", "competitors", "measure", "diagnose", "content", "revise", "recheck", "ask"] as const;
 export const jobInput = z

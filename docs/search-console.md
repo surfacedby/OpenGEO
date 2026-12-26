@@ -1,12 +1,14 @@
 # Find prompts in Google Search Console
 
-Open **Prompts → Search Console** to see searches that brought your website into Google results. Impressions tell you how often your pages appeared. Clicks tell you how often people opened them. Neither measures how often people ask an AI the same question.
+In **Prompts**, open **Search Console** to see searches that brought your website into Google results. Impressions tell you how often your pages appeared. Clicks tell you how often people opened them. Neither measures how often people ask an AI the same question.
 
 ## Use a report from Google
 
-1. Choose the correct website in Google Search Console. Open **Performance → Search results**, choose your dates and open **Queries**.
+1. Choose the correct website in Google Search Console. Under **Performance**, open **Search results**, choose your dates and open **Queries**.
 2. Export the report as CSV, unzip it and choose **Queries.csv** in OpenGEO. The importer currently reads the English export headers. The file stays on your computer. Google exports up to 1,000 representative rows and carries the report filters into the export.
 3. Select a query to use as written or edit it into the question you want to test. For example, “sleeping bag child temperature” might become “What temperature rating should I choose for a child's sleeping bag?” Select **Track selected prompts** to save your choices. Starting a visibility check is a separate action.
+
+Open **Tracked prompts** to find your saved questions. Each new one shows **From Search Console**, even after you edit it. OpenGEO saves the wording you chose and its source. The original query, click count and impressions from the report are never attached as extra fields. If you already track the same question, it keeps its original source.
 
 ## Read queries directly from Google
 

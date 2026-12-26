@@ -1,50 +1,62 @@
 # Get started with OpenGEO
 
-Find out whether AI answers mention your brand, which sources they cite, and what to improve next. Connect an AI service to begin, or try a website health scan without an account.
+Find out whether AI answers mention your brand, which sources they cite, and what to improve next. Start with your website. You can save questions and check public pages before connecting an AI service.
 
 ## 1. Install and add your website
 
 [Download the app for Windows or Mac](https://github.com/surfacedby/OpenGEO/releases), then follow the [installation guide](distribution.md). Source and Docker users can open their local instance at <http://localhost:4318>.
 
-In setup, enter your website and brand name, then connect an eligible service. OpenGEO can read your public pages and suggest relevant prompts. Review the suggestions and choose what to track. Paid services require a spending limit and any applicable price approval. Review the optional usage-sharing choice before finishing setup.
+Enter your domain and choose **Save website**. Expand **Brand name and language** if you want to change the suggested name or set the language and region for answers. If ChatGPT is already connected, uncheck **Use my ChatGPT plan to suggest questions from public pages** to skip that request.
 
-You can also choose website health without an AI connection. OpenGEO follows robots.txt when reading public pages and sitemaps. A partial crawl is shown as partial coverage.
+To add another site, choose **Add website**. If the domain is already saved, choose **Open existing website** to return to it. To bring in an exported project or backup, choose **Restore saved work**, select the file and review the contents before importing.
 
-## 2. Run a visibility check
+## 2. Choose questions and run a check
 
-Open **Prompts** to edit your tracked questions or discover more suggestions. These should be questions your customers ask when looking for a business like yours. Start a visibility check from **Scans** or **Visibility**. If the brand has no prompts yet, OpenGEO takes you to prompt selection first.
+Write the questions your customers ask when choosing a product or service. For example, a bike shop might track “Where can I rent a cargo bike in Portland?” You can also ask a supported connection for suggestions based on your site. Review the selected questions and the optional usage-sharing setting.
 
-Normal visibility checks search the web. Your connected model and account must support web search; OpenGEO does not silently substitute model-only answers. Review the model, language and spending approval before starting.
+- **Review check** appears when a service is connected and you have selected a question. With ChatGPT, choose **Check my questions** to use your plan. With a paid connection, **Review visibility check** opens the pricing and approval step.
+- **Review website health** lets you check public pages without an AI account. The review screen includes an optional background crawl. This uses your internet connection while OpenGEO is running.
+- **Finish later** saves your selected questions and opens the workspace without starting a visibility check or background crawl. It does not cancel a suggestion request already underway.
 
-In **Visibility**, inspect mention and citation rates. Use **Responses** to read full answers and **Sources** to see the pages cited. A failed check is a missing observation; it does not count as an answer that failed to mention you.
+Open **Prompts** to edit your questions. Group them in **Topics** to check a subset, review **Suggested by AI**, or [find prompts in Google Search Console](search-console.md).
 
-## 3. Check your website's health
+**AI searches** shows what an engine searched for while answering your questions. If a search looks useful, choose **Review prompt**, rewrite it the way a customer would ask and choose **Track prompt**. Saving a prompt never starts a check.
 
-In **Scans**, choose **Website health**. Review the pages fetched and findings for titles, descriptions, headings, canonical URLs, indexing instructions and structured data. A missing description is a concrete finding, not proof that an AI service is ignoring your business. This scan is optional and does not block visibility checks.
+In **Tracked prompts**, look below a question to see where you added it. When the list has several sources, use **All sources** to filter it. Editing a question keeps its original source. Older prompts may have no recorded source.
 
-The [connection guide](connections.md) explains service choices, costs and what each check measures.
+To run a check from the workspace, choose **Run check** in **Overview** after connecting a service and saving prompts. Check the selected engine and any spending limit. Web search depends on the [connection](connections.md). OpenRouter answers without live search.
 
-## Manage brands and the app
+## 3. Read your results
 
-**Brand** contains the selected website's name, other names, language, competitors and business context. You can export a backup before deleting a brand; deletion removes its local work, not your other brands or shared connections.
+In **Visibility**, compare how often answers mention your brand and how often they cite your site. **Answers** shows the full text. **Sources** shows which sites and pages appeared in citations. A missing answer does not count as a negative result.
 
-**Settings** is app-wide. Connections, schedules, data preferences and updates apply across brands and remain available even before you add a website.
+In **Pages**, choose **Check website health** to inspect titles, descriptions, headings, canonical URLs, indexing instructions and structured data. For a larger site, use **Start discovery** to check pages in the background. **Stop discovery** keeps the pages already checked. OpenGEO respects robots.txt and reports partial coverage when it cannot read every page.
 
 ## 4. Decide what to work on
 
-Review evidence-supported competitors before adding them to a comparison. In **Opportunities**, look at suggested existing-page updates, new resources and website changes. Read the supporting answers and pages before deciding what belongs on your site.
+Review the businesses that came up in answers before adding them as competitors. In **Actions**, read the supporting answers and pages for each suggestion. If an answer cites another shop's rental guide, for example, compare its prices, pickup instructions and availability details with yours.
 
-In **Content**, turn a useful idea into a brief and draft. Add your own expertise, check factual claims and review the sources. OpenGEO retains the draft's research and review notes; you decide whether to publish it.
+In **Content**, turn a useful idea into a brief or draft with a supported connection. Check the sources and factual claims before publishing. Use **Save draft** to keep manual edits before requesting an AI revision. Revisions preserve the original.
 
-Save manual edits before requesting an AI revision. Revisions preserve the original draft. After a restart, unsaved local edits can be restored, exported or discarded. Save recovered edits before exporting a project.
+If you reopen a draft with unsaved edits, preview them first. Choose **Restore to editor** and then **Save draft** to keep the changes, or **Export recovered edits** to save a separate copy. Save recovered edits before exporting a project.
 
 ## 5. Recheck and keep a backup
 
-After updating your website, recheck the same questions, model and locale. AI answers vary, so a change is useful evidence rather than proof that your edit caused it. See [how comparisons work](methodology.md#compare-checks-fairly).
+After updating your site, repeat the same questions with the same engine and locale. Answers vary even when nothing changes. See [how comparisons work](methodology.md#compare-checks-fairly).
 
-Use Settings to export a backup. Project exports contain saved work and evidence, but no provider credentials. Keep backups private because they can still contain sensitive research.
+Open **App settings > Schedules** for daily or weekly checks. Confirm the website, time zone and any spending limits before saving. The desktop app must stay running. Closing the window leaves it in the tray, while **Quit** stops it. Docker can keep running on your host.
 
-Daily and weekly schedules survive restarts. The desktop app must remain running for scheduled work; closing its window leaves it in the tray, while **Quit** stops it. A Docker instance can keep running on your host. Selected paid services can charge for scheduled calls, so set a spending ceiling you are comfortable with.
+Choose **App settings > Data & privacy > Download backup** to keep a copy of saved work. Backups exclude provider credentials and can contain private research. Keep them somewhere secure.
+
+## Manage websites and connections
+
+**Brand** controls the selected website's name, aliases, language, competitors and business context.
+
+- **Archive a website** to hide it while keeping its prompts, checks and drafts. First remove its schedules, finish or stop pending checks and resolve any outstanding cancellations. Open **Brand**, choose **Archive website**, then **Confirm archive**.
+- **Restore a website** by choosing **Add website**, expanding **Archived websites** and choosing **Restore** next to the domain. Backups include archived websites. Importing a backup on a new device restores them as active websites.
+- **Delete brand** removes that website's local work. Back up anything you want to keep first. Other websites and shared connections stay in place.
+
+**App settings** manages shared connections, privacy preferences and updates across websites. Each schedule runs for the website you selected when creating it.
 
 ## If something stops
 

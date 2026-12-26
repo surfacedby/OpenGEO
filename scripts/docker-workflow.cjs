@@ -29,12 +29,13 @@ let server;
   try {
     const page = await browser.newPage();
     await page.goto('http://127.0.0.1:4318');
-    await page.getByRole('heading', { name: 'Power your AI visibility workspace', exact: true }).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Continue', exact: true }).isDisabled(), true);
-    await page.getByRole('button', { name: 'Continue without AI', exact: true }).click();
+    await page.getByRole('heading', { name: 'Add your website', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Save website', exact: true }).isDisabled(), true);
+    await page.getByText('Brand name and language', { exact: true }).click();
     await page.getByRole('textbox', { name: 'Website', exact: true }).fill('example.com');
     await page.getByRole('textbox', { name: 'Brand name', exact: true }).fill('Example Domain');
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('button', { name: 'Save website', exact: true }).click();
+    await page.getByRole('button', { name: 'Review website health', exact: true }).click();
     await page.getByRole('button', { name: 'Check website health', exact: true }).click();
     await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
     const projects = await api('/projects'); assert.equal(projects.length, 1);

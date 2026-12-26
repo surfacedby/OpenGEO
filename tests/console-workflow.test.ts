@@ -74,7 +74,7 @@ test('an unconfirmed full-check submission cannot be resubmitted or discarded by
     store.updateJob(previouslyStopped.id, { status: 'cancelled', error: null });
     assert.throws(() => store.deleteProject(previousBrand.id, previousBrand.domain), /unfinished/);
     assert.equal((await runtime.runner.cancel(previouslyStopped.id)).error, 'cancel_remote');
-    assert.deepEqual(requests, ['/capabilities', '/domains', `/domains/${domain.id}/brand`, '/scans/preview', '/scans']);
+    assert.deepEqual(requests, ['/capabilities', '/scans/preview', '/domains', `/domains/${domain.id}/brand`, '/scans']);
 
     receipt = { request_key: newJob.id, domain_id: randomUUID(), scan_id: scanId, credits_charged: 2 };
     await assert.rejects(() => runtime.runner.recoverConsoleSubmission(newJob.id), /submission is still unconfirmed/i);
@@ -191,7 +191,7 @@ test('a full check that finishes before cancellation keeps its original charge a
     assert.equal(settled.spentUsd, .5);
     assert.equal(completedMeasurement(settled), true);
     assert.deepEqual((settled.result as { metrics: unknown }).metrics,
-      { requested: 2, completed: 1, missing: 1, mentionRate: 0, citationRate: 0, citations: 0 });
+      { requested: 2, completed: 1, missing: 1, namedRate: 0, recommendationRate: 0, mentionRate: 0, citationRate: 0, citations: 0 });
     assert.equal(store.observations(project.id, job.id).length, 1);
     const workspace = await runtime.app.inject({ url: `/api/projects/${project.id}/workspace`,
       headers: { host: '127.0.0.1:4318', authorization: 'Bearer synthetic-local-session' } });
@@ -217,7 +217,7 @@ test("Console check totals and public citations survive project edits, dashboard
   const runtime = await createApp(store, vault, "synthetic-local-session");
   const original = globalThis.fetch;
   let submitted = 0, evidenceReads = 0, previewCount: unknown = 3, finalCount = 3, hasRecommendation = true;
-  let analysis = async () => json({ scan_id: "fixture-scan", analysis_status: "available" });
+  let analysis = async () => "available";
   // Supplier HTTP fixtures exercise the production adapter, queue, projections and SQLite writes.
   globalThis.fetch = (async (url, init) => {
     const path = new URL(String(url)).pathname.replace("/api/v1/console", "");
@@ -232,8 +232,8 @@ test("Console check totals and public citations survive project edits, dashboard
       return json({ scan_id: "fixture-scan", credits_charged: 2 });
     }
     if (path === "/scans/fixture-scan") return json({ id: 'fixture-scan', domain_id: 'd373ba88-779f-41ce-926e-28a40103c97e', status: "completed", answers_total: finalCount,
+      report: { analysis: { scan_id: 'fixture-scan', measurement_status: 'completed', analysis_status: await analysis() } },
       visibility_score: 75, completed_at: "2026-10-01T10:00:00+00:00" });
-    if (path.endsWith("/analysis")) return analysis();
     if (path.endsWith("/observations")) {
       evidenceReads++;
       return json([
@@ -248,7 +248,7 @@ test("Console check totals and public citations survive project edits, dashboard
       ]);
     }
     if (path.endsWith("/insights/opportunities")) {
-      assert.equal(new URL(String(url)).searchParams.get('published_recommendations'), 'true');
+      assert.deepEqual([...new URL(String(url)).searchParams], [['scan_id', 'fixture-scan']]);
       return json([
       {
         id: "historical-gap", scan_id: "fixture-scan", title: "AI answers without citing you", description: "No page action is decided for this question yet.",
@@ -271,7 +271,7 @@ test("Console check totals and public citations survive project edits, dashboard
     const job = enqueue("console-scope-check");
     await runtime.runner.tick();
     assert.equal(store.job(job.id).status, "completed");
-    assert.deepEqual((store.job(job.id).result as any).metrics, { requested: 3, completed: 2, missing: 1, mentionRate: 50, citationRate: 50, citations: 1 });
+    assert.deepEqual((store.job(job.id).result as any).metrics, { requested: 3, completed: 2, missing: 1, namedRate: 0, recommendationRate: 0, mentionRate: 50, citationRate: 50, citations: 1 });
     assert.equal(store.job(job.id).spentUsd, 0.2);
     store.updateProject(project.id, projectInput.parse({ domain: project.domain, brand: project.brand,
       prompts: ["Changed question?", "Another question?", "Fourth?", "Fifth?"] }));
@@ -351,10 +351,12 @@ test("Console check totals and public citations survive project edits, dashboard
     let arrived!: () => void, release!: () => void;
     const arrivedAtAnalysis = new Promise<void>(resolve => { arrived = resolve; });
     const holdAnalysis = new Promise<void>(resolve => { release = resolve; });
+    let firstReport = true;
     analysis = async () => {
+      if (firstReport) { firstReport = false; return 'pending'; }
       arrived();
       await holdAnalysis;
-      return json({ scan_id: "fixture-scan", analysis_status: "unavailable" });
+      return 'unavailable';
     };
     const waiting = enqueue("console-answers-before-analysis");
     const tick = runtime.runner.tick();
@@ -365,7 +367,7 @@ test("Console check totals and public citations survive project edits, dashboard
       assert.equal(running.measurement.status, "running");
       assert.equal(completedMeasurement(running.measurement), true);
       assert.equal(analysisInProgress(running.measurement), true);
-      assert.deepEqual(running.metrics, { requested: 3, completed: 2, missing: 1, mentionRate: 50, citationRate: 50, citations: 1 });
+      assert.deepEqual(running.metrics, { requested: 3, completed: 2, missing: 1, namedRate: 0, recommendationRate: 0, mentionRate: 50, citationRate: 50, citations: 1 });
       assert.equal(running.measurement.result.collectionCompletedAt, "2026-10-01T10:00:00.000Z");
       assert.equal(running.observations.length, 2);
       assert.throws(() => enqueue("console-cannot-submit-a-second-check"), /already in progress/);
@@ -377,7 +379,7 @@ test("Console check totals and public citations survive project edits, dashboard
     assert.equal(runtime.runner.resumePreview(waiting.id).uncertainRequests, 0);
     const gathered = store.observations(project.id, waiting.id);
     const readsBeforeResume = evidenceReads;
-    analysis = async () => json({ scan_id: "fixture-scan", analysis_status: "available" });
+    analysis = async () => "available";
     runtime.runner.resume(waiting.id, false);
     await runtime.runner.tick();
     assert.equal(submitted, 4);
@@ -386,7 +388,7 @@ test("Console check totals and public citations survive project edits, dashboard
     const [recommendation] = store.artifacts<{ evidenceIds: string[] }>(project.id, "finding", waiting.id);
     assert.deepEqual(recommendation.evidenceIds, [gathered.find(answer => answer.prompt === "First question?")?.id]);
 
-    analysis = async () => json({ scan_id: "fixture-scan", analysis_status: "unavailable" });
+    analysis = async () => "unavailable";
     const stopped = enqueue("console-stop-waiting-for-analysis");
     await runtime.runner.tick();
     await runtime.runner.cancel(stopped.id);
@@ -423,9 +425,9 @@ test('a Console check rejects mixed scopes and duplicate answers without replaci
     if (path.endsWith('/brand')) return json({});
     if (path === '/scans/preview') return json({ credits_required: 2, query_count: 2 });
     if (path === '/scans') { submissions++; return json({ scan_id: scanId, credits_charged: 2 }); }
-    if (path === `/scans/${scanId}`) return json(check);
+    if (path === `/scans/${scanId}`) return json({ ...check,
+      report: { analysis: { scan_id: analysisScan, measurement_status: 'completed', analysis_status: 'available' } } });
     if (path === `/scans/${scanId}/observations`) { evidenceReads++; return json(observations); }
-    if (path === `/scans/${scanId}/analysis`) return json({ scan_id: analysisScan, analysis_status: 'available' });
     if (path.endsWith('/insights/diagnoses')) return json([]);
     if (path.endsWith('/insights/opportunities')) return json(findings);
     throw new Error('Unexpected external request ' + path);

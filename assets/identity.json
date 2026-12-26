@@ -3,9 +3,13 @@
   "slug": "opengeo",
   "appId": "org.opengeo.desktop",
   "storageName": "OpenGEO",
-  "primary": "#0d6cf2",
-  "ink": "#0f172a",
-  "tagline": "See where AI mentions you. Know what to improve.",
+  "primary": "#603bdf",
+  "ink": "#181928",
+  "tagline": "See when AI recommends you and who it picks instead.",
   "headline": "Open-source generative engine optimization (GEO) for your website",
-  "symbolPath": "M9 34C9 19 21 7 36 7C47 7 55 16 55 27L62 33L55 39C52 51 42 57 28 57H6L17 45H6ZM40 21A3 3 0 1 0 46 21A3 3 0 1 0 40 21ZM18 33L25 41L20 47C29 47 36 42 39 33Z"
+  "symbolPaths": [
+    "M5 83A64 64 0 0 1 122 55L118 93 58 118Q15 110 5 83M31 65a33 33 0 1 0 66 0 33 33 0 1 0-66 0",
+    "M5 83C-12 24 63-33 113 26C61 29 11 45 5 83Z",
+    "M15 105C57 106 89 89 101 63L127 53C119 115 58 151 15 105Z"
+  ]
 }

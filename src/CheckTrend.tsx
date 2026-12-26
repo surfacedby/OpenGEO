@@ -1,0 +1,127 @@
+import { useId, useState, useRef, useLayoutEffect } from 'react';
+import { ArrowDown, ArrowUp, ChevronRight, Info } from 'lucide-react';
+import type { PublicObservation as Answer } from '../server/public-results';
+import type { HistoryPoint } from '../server/presentation';
+import { availableMeasures, matching, measures, previousCheck, peerRate, type Measure } from './visibility-model';
+import { dateTime, shortDate } from './format';
+import { useApiResource } from './useApiResource';
+import { Dialog } from './ui/Dialog';
+import { AnswerList } from './DataPresentation';
+
+const rate = (n: number) => Math.round(n) + '%';
+function HistoryAnswers({ projectId, point, close }: { projectId: string; point: HistoryPoint; close(): void }) {
+  const {data, error, retry} = useApiResource<Answer[]>('/projects/' + projectId + '/checks/' + point.jobId + '/answers', point.at);
+  return <Dialog variant="drawer" title={dateTime(point.at)} close={close}>
+    {error ? <div role="alert">{error} <button className="secondary" onClick={retry}>Try again</button></div>
+      : !data ? <p role="status">Opening answers…</p> : !data.length ? <p>No answers were saved for this check.</p> : <AnswerList observations={data} />}
+  </Dialog>;
+}
+
+/** Checks are discrete observations. Missing measurements break both the line and its fill. */
+function series(points: HistoryPoint[], metric: Measure) {
+  let line = '', fill = '', start: number | undefined;
+  const values = points.map(p => p[metric]);
+  values.forEach((value, i) => {
+    if (value == null) return;
+    const x = i * 100 / (points.length - 1), y = 100 - value;
+    if (start === undefined) {
+      start = x;
+      line += 'M' + x + ' ' + y;
+      fill += 'M' + x + ' 100L' + x + ' ' + y;
+    } else {
+      const half = x - 50 / (points.length - 1);
+      const curve = 'C' + half + ' ' + (100 - values[i - 1]!) + ' ' + half + ' ' + y + ' ' + x + ' ' + y;
+      line += curve;
+      fill += curve;
+    }
+    if (values[i + 1] == null) { fill += 'L' + x + ' 100Z'; start = undefined; }
+  });
+  return {line, fill};
+}
+
+export function CheckTrend({ rows, history, projectId, measurementId, selected, select, open }: {
+  rows: Answer[]; history: HistoryPoint[]; projectId: string; measurementId?: string;
+  selected: Measure; select(key: Measure): void; open(rows: Answer[], label: string): void;
+}) {
+  const id = useId();
+  const [compare, setCompare] = useState(false);
+  const [limit, setLimit] = useState(16);
+  const [highlight, setHighlight] = useState<string>();
+  const [detail, setDetail] = useState<HistoryPoint>();
+  const options = availableMeasures(rows);
+  const second = selected === 'citationRate' ? options[0] : 'citationRate';
+  const end = history.findIndex(point => point.jobId === measurementId);
+  const points = history.slice(0, end + 1).slice(-limit);
+  const chart = useRef<HTMLDivElement>(null);
+  const peer = selected === 'recommendationRate' ? points.at(-1)?.otherChoices?.[0]?.name : undefined;
+  const compared = peer ? points.map(row => ({...row, [second]: peerRate(row,peer)})) : points;
+  const secondName = peer || measures[second].name;
+  const previous = previousCheck(history, measurementId);
+  const trend = points.length >= 2 && points.filter(p => p[selected] != null).length >= 2;
+  useLayoutEffect(() => {
+    const viewport = chart.current;
+    if (viewport) viewport.scrollLeft = viewport.scrollWidth;
+  }, [measurementId, limit, trend]);
+  const active = compared.find(p => p.jobId === highlight);
+  const hits = matching(rows, selected);
+  const label = measures[selected].name;
+  const lines = trend ? series(points, selected) : null;
+  return <section className="studio-panel check-trend" aria-label="Your visibility at a glance">
+    <div className="measure-select">
+      {options.map(key => {
+        const count = matching(rows, key).length;
+        const delta = previous?.[key] != null && previous.collected === rows.length ?
+          count - Math.round(previous[key] * previous.collected / 100) : null;
+        return <button key={key} aria-pressed={selected === key} onClick={() => select(key)}>
+          <span>{measures[key].name}</span>
+          <strong>{rate(count * 100 / rows.length)}
+            {delta !== null && delta !== 0 && <small className={delta > 0 ? 'positive' : 'negative'}>
+              {delta > 0 ? <ArrowUp size={13} /> : <ArrowDown size={13} />}{Math.abs(delta)} {Math.abs(delta) === 1 ? 'answer' : 'answers'}
+            </small>}
+          </strong>
+          <span>{count} of {rows.length} answers</span>
+        </button>;
+      })}
+    </div>
+    <div className="trend-tools">
+      <span><i />{label}</span>
+      {compare && trend && <span><i className="secondary-key" />{secondName}</span>}
+      {trend && <button className="secondary" aria-pressed={compare} onClick={() => setCompare(!compare)}>{compare ? 'Hide comparison' : peer ? 'Compare with ' + peer : second === 'citationRate' ? 'Compare with citations' : 'Compare with brand presence'}</button>}
+      {points.length > 8 || end >= 8 ? <select aria-label="Check history length" value={limit === 32 && end < 16 ? 16 : limit} onChange={e => setLimit(Number(e.target.value))}>
+        {[8,16,32].filter(n => n === 8 || end >= n/2).map(n => <option key={n} value={n}>Last {Math.min(n, end+1)} checks</option>)}
+      </select> : null}
+    </div>
+    {lines ? <div className="trend-window" ref={chart}><div className="trend-plot" style={{ minWidth: (points.length - 1) * 28 }} onMouseLeave={() => setHighlight(undefined)}>
+      {[0,25,50,75,100].map(n => <span className="trend-grid" key={n} style={{bottom:n+'%'}}><span>{n}%</span></span>)}
+      <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop stopColor="currentColor" stopOpacity=".22"/><stop offset="1" stopColor="currentColor" stopOpacity=".015"/></linearGradient></defs>
+        <path d={lines.fill} fill={'url(#'+id+')'} />
+        {compare && <path d={series(compared,second).line} stroke="var(--teal)" strokeWidth="2" vectorEffect="non-scaling-stroke" fill="none" />}
+        <path d={lines.line} stroke="currentColor" strokeWidth="2.8" vectorEffect="non-scaling-stroke" fill="none" />
+      </svg>
+      {points.map((p,i) => {
+        const left = 100*i/(points.length - 1) + '%';
+        const value = p[selected], other = compared[i][second];
+        const reading = value == null ? 'Incomplete check' : rate(value);
+        return <div key={p.jobId} className="trend-column" style={{left}}>
+          {compare && other != null && <i style={{bottom: other + '%'}} />}
+          <button style={{bottom: value == null ? '50%' : value + '%'}} aria-label={dateTime(p.at) + ', ' + label + ' · ' + reading + '. Read answers'}
+            onMouseEnter={() => setHighlight(p.jobId)} onFocus={() => setHighlight(p.jobId)} onBlur={() => setHighlight(undefined)}
+            onClick={() => setDetail(p)}>{value == null ? <Info size={15}/> : <i />}</button>
+          {(i === points.length - 1 || (i % Math.ceil((points.length - 1) / 4) === 0 && points.length - 1 - i >= (points.length - 1)/6)) && <span>{shortDate(p.at)}</span>}
+        </div>;
+      })}
+    </div>
+      {active && <output>{dateTime(active.at)} · {label} {active[selected] == null ? 'unavailable' : rate(active[selected])}
+        {compare && active[second] != null && ' · ' + secondName + ' ' + rate(active[second])}</output>}
+    </div> : <div className="trend-breakdown">
+      {rows.slice(0,6).map((row, i) => <button key={row.id} onClick={() => open([row], row.prompt)}>
+        <span>{i + 1}</span><span>{row.prompt}</span><strong className={row[measures[selected].field] ? 'hit' : ''}>{row[measures[selected].field] ? 'Yes' : 'No'}</strong><ChevronRight size={14} />
+      </button>)}
+    </div>}
+    <div className="trend-foot"><span>{measures[selected].explanation}</span>
+      <button className="text-button" onClick={() => open(hits.length ? hits : rows, hits.length ? label : 'All answers')}>Read {hits.length || rows.length} {(hits.length || rows.length) === 1 ? 'answer' : 'answers'} <ChevronRight size={14} /></button>
+    </div>
+    {detail && <HistoryAnswers point={detail} projectId={projectId} close={() => setDetail(undefined)} />}
+  </section>;
+}

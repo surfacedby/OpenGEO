@@ -1,6 +1,11 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, CalendarClock, Check, Database, KeyRound, Link, Plus, Settings, ShieldCheck, X, LogOut, RefreshCw } from "lucide-react";
 import { api } from "./api";
+import { useConsoleCapabilities } from "./useConsoleCapabilities";
+import { Dialog } from "./ui/Dialog";
+import type { EditState } from "./useCloseProtection";
+import { useApiResource } from "./useApiResource";
+import { usd } from "./format";
 import { BackupControls, ScheduleControls } from "./WorkflowControls";
 import { Select } from "./Select";
 import { FormFeedback, useFormFeedback } from "./FormFeedback";
@@ -21,20 +26,37 @@ const descriptions = {
   chatgpt: "Connect your ChatGPT subscription to track AI visibility, find improvements and create content.",
   console: "See your visibility across AI search, understand what holds you back and get prioritized improvements through one connection.",
   dataforseo: "Collect AI answers and citations. Pair with OpenRouter to turn your results into analysis and content.",
-  openrouter: "Analyze your DataForSEO results and create content with your choice of AI model.",
+  openrouter: "Check questions with your choice of model, analyze answers or draft content.",
   deepseek: "Check your visibility in DeepSeek and ask it one-off questions. It answers with DeepSeek's own web search, using your DeepSeek API key.",
 };
-export function ConnectionSettings({ connected, profiles, run: execute, variant = "settings", provider = "chatgpt", connectionsRequest = 0, beforeConnect }: { connected: Record<string, boolean>; profiles: ChatGPTProfiles; run: Run; variant?: "settings" | "onboarding"; provider?: Provider; connectionsRequest?: number; beforeConnect?: () => Promise<void> }) {
+export function ConnectionSettings({ connected, profiles, run: execute, variant = "settings", provider = "chatgpt", connectionsRequest = 0, beforeConnect, onEditState, initialWebsite }: { connected: Record<string, boolean>; profiles: ChatGPTProfiles; run: Run; variant?: "settings" | "onboarding"; provider?: Provider; connectionsRequest?: number; initialWebsite?: string; onEditState?: (state: EditState) => void; beforeConnect?: () => Promise<void> }) {
   const [tab, setTab] = useState<string>('Connections'), [expanded, setExpanded] = useState<Provider | null>(null),
     [pending, setPending] = useState<any>(null), [notice, setNotice] = useState(""),
-    [consolePlatforms, setConsolePlatforms] = useState<{ key: string; name: string }[]>([]), [capabilityError, setCapabilityError] = useState(""),
-    [loadingCapabilities, setLoadingCapabilities] = useState(false), [capabilityRevision, setCapabilityRevision] = useState(0), [busy, setBusy] = useState(false),
-    [openingProvider, setOpeningProvider] = useState<Provider | null>(null),
-    [consoleContent, setConsoleContent] = useState(false);
+    [busy, setBusy] = useState(false),
+    [openingProvider, setOpeningProvider] = useState<Provider | null>(null);
+  const { platforms: consolePlatforms, content: consoleContent, loading: loadingCapabilities, error: capabilityError, retry: retryPlatforms } =
+    useConsoleCapabilities(tab === "Connections" && connected.console);
   const mutationPending = useRef(false);
-  const [remote, setRemote] = useState(false);
-  useEffect(() => { void api("/access").then(result => setRemote(result.remote === true)).catch(() => {}); }, []);
+  const access = useApiResource<{ remote: boolean }>("/access", "");
   const feedback = useFormFeedback();
+  const section = useRef<HTMLDivElement>(null);
+  const [credentialsChanged, setCredentialsChanged] = useState(false);
+  const [scheduleChanged, setScheduleChanged] = useState(false);
+  const [discard, setDiscard] = useState<(() => void) | null>(null);
+  const dirty = credentialsChanged || scheduleChanged;
+  function guard(action: () => void) {
+    if (busy) return;
+    if (dirty) setDiscard(() => action);
+    else action();
+  }
+  // Observe whether fields have changed without copying credentials into React state.
+  function syncCredentials() {
+    const fields = section.current?.querySelectorAll<HTMLInputElement>('form input:not([type="hidden"])');
+    setCredentialsChanged(tab === "Connections" && !!fields && [...fields].some(field => field.value !== field.defaultValue));
+  }
+  useEffect(syncCredentials, [expanded, pending, connected, tab, busy]);
+  useEffect(() => { onEditState?.({ dirty, busy }); }, [onEditState, dirty, busy]);
+  useEffect(() => () => onEditState?.({ dirty: false, busy: false }), [onEditState]);
   useEffect(() => { if (connectionsRequest) setTab("Connections"); }, [connectionsRequest]);
   async function run(action: () => Promise<unknown>) {
     if (mutationPending.current) return;
@@ -45,16 +67,6 @@ export function ConnectionSettings({ connected, profiles, run: execute, variant 
       catch (error) { feedback.setError(error); }
     }); } finally { mutationPending.current = false; setBusy(false); }
   }
-  useEffect(() => {
-    setConsolePlatforms([]); setConsoleContent(false); setCapabilityError("");
-    if (!connected.console) { setLoadingCapabilities(false); return; }
-    let stopped = false;
-    setLoadingCapabilities(true);
-    void api("/providers/console/capabilities").then((result) => {
-      if (!stopped) { setConsolePlatforms((result.platforms ?? []).filter((platform: any) => platform.enabled)); setConsoleContent(result.content_available === true && result.operations?.includes("content")); setCapabilityError(""); }
-    }).catch(() => { if (!stopped) setCapabilityError("Platform availability could not be checked."); }).finally(() => { if (!stopped) setLoadingCapabilities(false); });
-    return () => { stopped = true; };
-  }, [connected.console, capabilityRevision]);
   function connect(provider: "chatgpt" | "openrouter", addAccount = false, headless = false) {
     void run(async () => {
       setOpeningProvider(provider);
@@ -69,28 +81,37 @@ export function ConnectionSettings({ connected, profiles, run: execute, variant 
   useEffect(() => {
     if (!pending) return;
     let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
     const check = async () => {
       try {
         const result = await api("/connections/" + pending.provider + "/status?state=" + encodeURIComponent(pending.state));
-        if (stopped || result.status === "pending") return;
+        if (stopped) return;
+        if (result.status === "pending") {
+          timer = setTimeout(check, 1500);
+          return;
+        }
         setPending(null);
         setNotice(result.status === "connected" ? providerLabels[pending.provider as Provider] + " connected." : result.status === "identity" ? "Signed in, but ChatGPT plan access was not enabled. Reconnect and review the permissions." : result.status === "expired" ? "This sign-in expired. Start a new connection." : "Sign-in did not complete. Your previous connection was kept; try again.");
         if (result.status === "connected" || result.status === "identity") await execute(async () => {});
-      } catch { /* A temporary local connection failure must not close a pending sign-in. */ }
+      } catch {
+        if (!stopped) {
+          setNotice("Can’t check sign-in yet. Retrying automatically.");
+          timer = setTimeout(check, 1500);
+        }
+      }
     };
     void check();
-    const timer = setInterval(() => void check(), 1500);
-    return () => { stopped = true; clearInterval(timer); };
+    return () => { stopped = true; clearTimeout(timer); };
   }, [pending]);
   return <>
-    {variant === 'settings' && <Tabs label="Settings sections" panelId="settings-content" value={tab} onChange={setTab} items={tabs.map(([label, icon]) => ({ value: label, label, icon }))} />}
-    <div id="settings-content" role={variant === "settings" ? "tabpanel" : undefined} aria-label={variant === "settings" ? tab : undefined} className={variant === "onboarding" ? "setup-connections" : undefined}>
+    {variant === 'settings' && <Tabs label="Settings sections" panelId="settings-content" value={tab} onChange={value => { if (tab !== value) guard(() => { feedback.setError(""); setTab(value); }); }} items={tabs.map(([label, icon]) => ({ value: label, label, icon }))} />}
+    <div ref={section} onChangeCapture={syncCredentials} id="settings-content" role={variant === "settings" ? "tabpanel" : undefined} aria-label={variant === "settings" ? tab : undefined} className={variant === "onboarding" ? "setup-connections" : undefined}>
+      <FormFeedback feedback={feedback} />
       {variant === 'settings' && tab === 'About' && <DesktopUpdates />}
       {tab === "Connections" && <>
-        {variant === "settings" && <div className="connection-intro"><h2>Your connections</h2><p>Website health checks work without an account. For AI answers, analysis and content, choose a connection below. You review the workflow and spending limit before starting.</p></div>}
-        <FormFeedback feedback={feedback} />
+        {variant === "settings" && <div className="connection-intro"><h2>Your connections</h2><p>Connections are shared across all websites. Choose one when you run a check. Website health works without an AI account.</p></div>}
         {notice && <div className={"alert " + (notice.includes(" connected.") ? "connection-notice-success" : "")} role="status">{notice}<button aria-label="Dismiss notice" onClick={() => setNotice("")}><X size={16} /></button></div>}
-        {pending && <section className="panel" aria-label="Pending provider connection"><div className="panel-padding"><h2>Finish connecting {providerLabels[pending.provider as Provider]}</h2><p className="small">Complete sign-in in your browser. This workspace updates when it succeeds.</p><a className="secondary" href={pending.url} target="_blank" rel="noreferrer">Open sign-in <ArrowUpRight size={14} /></a>{pending.manualCallback && <form onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget, callback = new FormData(form).get("callback"); void run(async () => { await api("/connections/chatgpt/finish", { state: pending.state, callback }); form.reset(); }); }}><p className="small">After ChatGPT sign-in, your browser may show that the local callback page cannot be reached. Copy that full address from the address bar and paste it here. It contains a one-time code; do not share it.</p><label>Sign-in redirect URL<input name="callback" type="password" {...feedback.field("callback")} autoComplete="off" required /></label><button className="primary">Complete connection</button></form>}{pending.headless && <form onSubmit={(event) => { event.preventDefault(); const code = new FormData(event.currentTarget).get("code"); void run(async () => { await api("/connections/openrouter/finish", { state: pending.state, code }); setPending(null); }); }}><label>Authorization code<input name="code" {...feedback.field("code")} autoComplete="off" required /></label><button className="primary">Complete connection</button></form>}</div></section>}
+        {pending && <section className="panel" aria-label="Pending provider connection"><div className="panel-padding"><h2>Finish connecting {providerLabels[pending.provider as Provider]}</h2><p className="small">Complete sign-in in your browser. This workspace updates when it succeeds.</p><a className="secondary" href={pending.url} target="_blank" rel="noreferrer">Open sign-in <ArrowUpRight size={14} /></a>{pending.manualCallback && <form onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget, callback = new FormData(form).get("callback"); void run(async () => { await api("/connections/chatgpt/finish", { state: pending.state, callback }); form.reset(); }); }}><p className="small">After ChatGPT sign-in, your browser may show that the local callback page cannot be reached. Copy that full address from the address bar and paste it here. It contains a one-time code; do not share it.</p><label>Sign-in redirect URL<input disabled={busy} name="callback" type="password" {...feedback.field("callback")} autoComplete="off" required /></label><button className="primary">Complete connection</button></form>}{pending.headless && <form onSubmit={(event) => { event.preventDefault(); const code = new FormData(event.currentTarget).get("code"); void run(async () => { await api("/connections/openrouter/finish", { state: pending.state, code }); setPending(null); }); }}><label>Authorization code<input disabled={busy} name="code" {...feedback.field("code")} autoComplete="off" required /></label><button className="primary">Complete connection</button></form>}</div></section>}
         <div className="provider-grid">{(variant === "onboarding" ? provider === "dataforseo" || provider === "openrouter" ? ["dataforseo", "openrouter"] as Provider[] : [provider] : providerOrder).map((provider) => <Fragment key={provider}>{provider === "dataforseo" && <div className="connection-pair-summary"><div><ProviderIcon provider="dataforseo" /><Plus size={14} /><ProviderIcon provider="openrouter" /></div><p><strong>DataForSEO + OpenRouter</strong><span>Measurements + analysis and content</span></p><span className="pair-state">{connected.dataforseo && connected.openrouter ? "Both connected" : connected.dataforseo ? "Add OpenRouter" : connected.openrouter ? "Add DataForSEO" : "Connect both for the full workflow"}</span></div>}<section className={"provider-card " + provider}>
           <div className="provider-card-heading"><div className="provider-avatar"><ProviderIcon provider={provider} size={28} /></div><div><h2>{providerLabels[provider]}</h2><span className="small">{provider === "chatgpt" ? "Your subscription" : provider === "console" ? "Managed measurement & insights" : provider === "dataforseo" ? "Direct measurement" : provider === "deepseek" ? "Your API key" : "Your model choice"}</span></div><span className={"connection-status " + (connected[provider] ? "is-connected" : "")}>{connected[provider] && <Check size={13} />}{connected[provider] ? "Connected" : "Not connected"}</span></div>
           <p className="provider-description">{descriptions[provider]}</p>
@@ -101,10 +122,10 @@ export function ConnectionSettings({ connected, profiles, run: execute, variant 
             {provider === "console" && connected.console && !consolePlatforms.length && !capabilityError && <span>{loadingCapabilities ? "Checking availability..." : "No platforms are currently enabled"}</span>}
             {provider === "openrouter" && <span><ProviderIcon provider="openrouter" size={15} />Choose from available models after connecting</span>}
           </div>
-          {provider === "console" && capabilityError && <div className="button-row"><p role="status" className="small">{capabilityError}</p><button className="text-button" disabled={loadingCapabilities} onClick={() => setCapabilityRevision(value => value + 1)}>Retry platform check</button></div>}
+          {provider === "console" && capabilityError && <div className="button-row"><p role="status" className="small">Platform availability could not be checked.</p><button className="text-button" disabled={loadingCapabilities} onClick={retryPlatforms}>Retry platform check</button></div>}
           {provider === "console" && connected.console && !consoleContent && !loadingCapabilities && !capabilityError && <p className="provider-availability">Content is not available on this connection yet.</p>}
           <div className="provider-footer"><small>{provider === "chatgpt" ? "Plus or Pro plan required. Your plan limits apply." : provider === "console" ? "Pay as you go." : provider === "dataforseo" ? "DataForSEO usage charges apply." : provider === "deepseek" ? "Pay DeepSeek for tokens and searches. Recommendations and content stay with your other connections." : "Pay for the model usage you choose."}</small>
-            <button disabled={busy} className={provider === "chatgpt" && !connected.chatgpt && pending?.provider !== "chatgpt" ? "primary" : "secondary"} onClick={() => { feedback.setError(""); provider === "chatgpt" && !connected.chatgpt ? connect("chatgpt") : setExpanded(expanded === provider ? null : provider); }}><KeyRound size={14} />{connected[provider] ? "Manage" : provider === "chatgpt" ? openingProvider === provider ? "Opening sign-in..." : pending?.provider === "chatgpt" ? "Start sign-in again" : "Continue with ChatGPT" : "Connect"}</button></div>
+            <button disabled={busy} className={provider === "chatgpt" && !connected.chatgpt && pending?.provider !== "chatgpt" ? "primary" : "secondary"} onClick={() => { feedback.setError(""); provider === "chatgpt" && !connected.chatgpt ? connect("chatgpt") : guard(() => setExpanded(expanded === provider ? null : provider)); }}><KeyRound size={14} />{connected[provider] ? "Manage" : provider === "chatgpt" ? openingProvider === provider ? "Opening sign-in..." : pending?.provider === "chatgpt" ? "Start sign-in again" : "Continue with ChatGPT" : "Connect"}</button></div>
           {expanded === provider && <div className="provider-config">
             {provider === "chatgpt" ? <>
               <div className="account-summary"><span className="account-summary-icon"><ProviderIcon provider="chatgpt" size={23} /></span><div><strong>{profiles.profiles.find(profile => profile.id === profiles.active)?.email ?? "Your ChatGPT account"}</strong><small>{connected.chatgpt ? "Ready for questions, insights and content" : "Reconnect to enable your ChatGPT plan"}</small></div></div>
@@ -113,29 +134,72 @@ export function ConnectionSettings({ connected, profiles, run: execute, variant 
                 {connected.chatgpt && <button disabled={busy} className="secondary account-disconnect" onClick={() => void run(async () => { const result = await api("/providers/chatgpt", undefined, "DELETE"); if (!result.revoked) setNotice("Disconnected locally. Remote revocation was not confirmed; review this connection in ChatGPT Settings."); })}><LogOut size={14} />Disconnect</button>}</div>
             </> : <>
               {provider === "openrouter" && <div className="button-row"><button disabled={busy} className="primary" onClick={() => connect("openrouter")}>Connect account</button><button disabled={busy} className="text-button" onClick={() => connect("openrouter", false, true)}>Use an authorization code</button></div>}
-              {provider === "console" ? <ConsoleKeySetup connected={Boolean(connected.console)} run={run} disabled={busy} feedback={feedback} /> : <CredentialForm provider={provider} connected={Boolean(connected[provider])} run={run} disabled={busy} feedback={feedback} />}
-              {provider === "dataforseo" && connected.dataforseo && <form onSubmit={(event) => { event.preventDefault(); void run(() => api("/settings/measurement-estimate", { amount: Number(new FormData(event.currentTarget).get("estimate")) }, "PUT")); }}><label>Spending estimate per answer (USD)<input name="estimate" {...feedback.field("amount")} type="number" min="0.001" step="0.001" required /></label><p className="small">Set this from your DataForSEO pricing before your first check.</p><button className="secondary">Save estimate</button></form>}
+              {provider === "console" ? <ConsoleKeySetup guard={guard} onReplaced={retryPlatforms} connected={Boolean(connected.console)} run={run} disabled={busy} feedback={feedback} /> : <CredentialForm provider={provider} connected={Boolean(connected[provider])} run={run} disabled={busy} feedback={feedback} />}
+              {provider === "dataforseo" && connected.dataforseo && <MeasurementEstimate run={run} disabled={busy} feedback={feedback} />}
             </>}
           </div>}
         </section></Fragment>)}</div>
         {variant === "settings" && <p className="connection-privacy"><ShieldCheck size={16} />Credentials stay encrypted on this installation.</p>}
       </>}
-      {tab === "Schedules" && <ScheduleControls connected={connected} run={run} />}
+      {tab === "Schedules" && <ScheduleControls connected={connected} run={run} initialWebsite={initialWebsite} onChanged={setScheduleChanged} />}
       {tab === "Data & privacy" && <><UsagePreference /><WebsiteIconPreference /><BackupControls run={run} /><section className="panel"><div className="panel-padding"><h2>Your data stays under your control</h2><p>Projects, observations and drafts are stored locally. Credentials are excluded from exports. You can turn usage sharing off anytime. Selected provider calls send the task inputs needed for that operation.</p></div></section></>}
       {tab === "About" && <section className="panel"><div className="about-product"><img src="/logo.svg" width="56" height="56" alt="" /><h2>{identity.name}</h2><span className="badge">Version {version}</span><p>{identity.tagline}</p><p>Free, open source software, with no artificial project limits.</p><small>Maintained by SurfacedBy. Managed services are optional.</small><div className="button-row"><a className="secondary" href="https://github.com/surfacedby/OpenGEO/releases" target="_blank" rel="noreferrer">Downloads and updates <ArrowUpRight size={14} /></a><a className="secondary" href="https://github.com/surfacedby/OpenGEO/issues" target="_blank" rel="noreferrer">Report a problem <ArrowUpRight size={14} /></a></div><p className="small">Your projects and connections are kept when you update the app. You can export a backup in Data & privacy.</p></div></section>}
-      {remote && <p className="small"><a href="/logout">Lock this browser</a>. Projects and running tasks stay on the server.</p>}
+      {access.error && <p role="alert" className="small">Couldn’t check browser access. <button type="button" className="text-button" onClick={access.retry}>Retry access check</button></p>}
+      {access.data?.remote && <p className="small"><a href="/logout">Lock this browser</a>. Projects and running tasks stay on the server.</p>}
     </div>
+    {discard && <DiscardSettings keep={() => setDiscard(null)} discard={() => {
+      setCredentialsChanged(false); setScheduleChanged(false); setDiscard(null); discard();
+    }} />}
   </>;
 }
-function ConsoleKeySetup({ connected, ...formProps }: Omit<Parameters<typeof CredentialForm>[0], "provider">) {
+
+export function DiscardSettings({ keep, discard }: { keep: () => void; discard: () => void }) {
+  return <Dialog title="Discard unsaved changes?" close={keep}>
+    <p>Keep editing to save your settings, or discard your changes to continue.</p>
+    <div className="button-row">
+      <button className="primary" onClick={keep}>Keep editing</button>
+      <button className="secondary" onClick={discard}>Discard changes</button>
+    </div>
+  </Dialog>;
+}
+
+function MeasurementEstimate({ run, disabled, feedback }: { run: Run; disabled: boolean; feedback: ReturnType<typeof useFormFeedback> }) {
+  const [estimate, setEstimate] = useState<number | null>(null);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let stopped = false;
+    setError(false);
+    void api<{ measurementRequestEstimateUsd: number }>("/providers").then(result => {
+      if (!stopped) setEstimate(result.measurementRequestEstimateUsd);
+    }).catch(() => { if (!stopped) setError(true); });
+    return () => { stopped = true; };
+  }, [attempt]);
+  if (error) return <div role="alert">Couldn’t load the saved estimate. <button className="text-button" onClick={() => setAttempt(a => a + 1)}>Try again</button></div>;
+  if (estimate === null) return <p role="status">Loading saved estimate…</p>;
+  return <form onSubmit={event => {
+    event.preventDefault();
+    const amount = Number(new FormData(event.currentTarget).get("estimate"));
+    void run(async () => {
+      const saved = await api<{ amount: number }>("/settings/measurement-estimate", { amount }, "PUT");
+      setEstimate(saved.amount);
+    });
+  }}>
+    <label>Spending estimate per answer (USD)<input name="estimate" {...feedback.field("amount")} defaultValue={estimate || ""} disabled={disabled} type="number" min="0.000001" max="100" step="any" required /></label>
+    <p className="small" role="status">{estimate ? "Saved estimate of " + usd(estimate) + " per DataForSEO answer across all websites." : "Use your DataForSEO price per answer. OpenGEO uses it to check your spending limit."}</p>
+    <button className="secondary" disabled={disabled}>Save estimate</button>
+  </form>;
+}
+
+function ConsoleKeySetup({ connected, guard, ...formProps }: Omit<Parameters<typeof CredentialForm>[0], "provider"> & { guard: (action: () => void) => void }) {
   const [path, setPath] = useState<"existing" | "create" | null>(null);
   if (!connected && !path) return <div className="console-key-guide"><h3>Do you have a SurfacedBy API key?</h3><div className="button-row"><button className="secondary" onClick={() => setPath("existing")}><KeyRound size={15} />I have a key</button><a className="primary" href="https://console.surfacedby.com/keys" target="_blank" rel="noreferrer" onClick={() => setPath("create")}>Create a key <ArrowUpRight size={15} /></a></div></div>;
-  return <div className="console-key-guide">{!connected && <><h3>{path === "create" ? "Bring your key back here" : "Connect with your key"}</h3>{path === "create" && <p className="small">Sign in or create an account in SurfacedBy Console, then create an API key. Keep this window open and paste the key below.</p>}</>}<CredentialForm {...formProps} provider="console" connected={connected} />{!connected && <button className="text-button" onClick={() => setPath(null)}>Back to key options</button>}</div>;
+  return <div className="console-key-guide">{!connected && <><h3>{path === "create" ? "Bring your key back here" : "Connect with your key"}</h3>{path === "create" && <p className="small">Sign in or create an account in SurfacedBy Console, then create an API key. Keep this window open and paste the key below.</p>}</>}<CredentialForm {...formProps} provider="console" connected={connected} />{!connected && <button className="text-button" disabled={formProps.disabled} onClick={() => guard(() => { formProps.feedback.setError(""); setPath(null); })}>Back to key options</button>}</div>;
 }
-function CredentialForm({ provider, connected, run, disabled, feedback }: { provider: "openrouter" | "dataforseo" | "console" | "deepseek"; connected: boolean; run: Run; disabled: boolean; feedback: ReturnType<typeof useFormFeedback> }) {
+function CredentialForm({ provider, connected, run, disabled, feedback, onReplaced }: { onReplaced?: () => void; provider: "openrouter" | "dataforseo" | "console" | "deepseek"; connected: boolean; run: Run; disabled: boolean; feedback: ReturnType<typeof useFormFeedback> }) {
   const [busy, setBusy] = useState(false);
-  return <form onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget, data = new FormData(form); setBusy(true); void run(async () => { await api("/providers", { provider, ...(provider === "dataforseo" ? { login: data.get("login"), password: data.get("password") } : { key: data.get("key") }) }, "PUT"); form.reset(); }).finally(() => setBusy(false)); }}>
-    {provider === "dataforseo" ? <div className="form-grid"><label>API login<input name="login" {...feedback.field("login")} autoComplete="off" required /></label><label>API password<input name="password" {...feedback.field("password")} type="password" autoComplete="new-password" required /></label></div> : <label>{provider === "openrouter" ? "Or use an existing API key" : "API key"}<input name="key" {...feedback.field("key")} type="password" autoComplete="new-password" required /></label>}
+  return <form onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget, data = new FormData(form); setBusy(true); void run(async () => { await api("/providers", { provider, ...(provider === "dataforseo" ? { login: data.get("login"), password: data.get("password") } : { key: data.get("key") }) }, "PUT"); form.reset(); if (connected) onReplaced?.(); }).finally(() => setBusy(false)); }}>
+    {provider === "dataforseo" ? <div className="form-grid"><label>API login<input disabled={busy || disabled} name="login" {...feedback.field("login")} autoComplete="off" required /></label><label>API password<input disabled={busy || disabled} name="password" {...feedback.field("password")} type="password" autoComplete="new-password" required /></label></div> : <label>{provider === "openrouter" ? "Or use an existing API key" : "API key"}<input disabled={busy || disabled} name="key" {...feedback.field("key")} type="password" autoComplete="new-password" required /></label>}
     <div className="button-row"><button className="secondary" disabled={busy || disabled}>{busy ? "Verifying connection..." : "Verify & connect"}</button>{connected && <button className="text-button danger" disabled={busy || disabled} type="button" onClick={() => void run(() => api("/providers/" + provider, undefined, "DELETE"))}>Disconnect</button>}</div>
   </form>;
 }
