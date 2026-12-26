@@ -250,14 +250,17 @@ export class Runner {
       return unconfirmedConsoleScanError();
     return null;
   }
+  private recoveryDomain(job: Job, blocked: boolean) {
+    if (!blocked || job.provider !== 'console' || !['paused', 'cancelled'].includes(job.status)) return;
+    const step = this.store.step(job.id, 'console-domain');
+    if (step?.state === 'done' && step.body) return consoleDomainBinding.safeParse(JSON.parse(step.body)).data;
+  }
   async recoverConsoleSubmission(id: string) {
     const job = this.store.job(id);
     this.store.project(job.projectId);
-    const step = this.store.step(id, 'console-domain');
-    if (job.provider !== 'console' || !['paused', 'cancelled'].includes(job.status) ||
-        !this.consoleResumeBlock(id) || step?.state !== 'done' || !step.body)
-      throw unconfirmedConsoleScanError();
-    const domain = consoleDomainBinding.parse(JSON.parse(step.body));
+    const domain = this.recoveryDomain(job, !!this.consoleResumeBlock(id));
+    if (!domain) throw unconfirmedConsoleScanError();
+    if (this.changedConnection(job) === null) throw new ProviderError('auth', 'Reconnect the original SurfacedBy account in Settings to find this check.');
     const original = this.store.step(id, 'console-scan');
     const existing = original?.state === 'done' ? consoleScanBinding.safeParse(JSON.parse(original.body!)) : undefined;
     let response;
@@ -294,6 +297,13 @@ export class Runner {
   resumePreview(id: string) {
     const job = this.store.job(id);
     const connectionChange = this.changedConnection(job);
+    const block = this.consoleResumeBlock(id);
+    const recoverable = this.recoveryDomain(job, !!block);
+    const blockedReason = recoverable && connectionChange === null
+      ? 'Reconnect the original SurfacedBy account in Settings to find this check. No new check will be started.'
+      : recoverable && connectionChange
+        ? 'The SurfacedBy connection has changed. Confirm that it has access to the original account before looking up this check.'
+        : block?.message ?? null;
     const connectionLabel = job.provider === 'chatgpt' && connectionChange
       ? this.providers.connections.profiles().profiles.find((profile: { id: string }) => profile.id === connectionChange)?.label as string | undefined
       : undefined;
@@ -301,8 +311,8 @@ export class Runner {
       "(state='started' OR (step='console-scan' AND state='approved-retry'))").get(id) as { count: number };
     return { maxCostUsd: job.maxCostUsd, spentUsd: job.spentUsd, uncertainRequests: uncertain.count, provider: job.provider, reason: job.error, connectionChange, connectionLabel,
       estimate: pendingEstimate(this, job),
-      scheduledBudgetCeilingUsd: scheduledBudgetCeiling(this.store, job), blockedReason: this.consoleResumeBlock(id)?.message ?? null,
-      canRecoverConsoleSubmission: job.provider === 'console' && this.store.step(id, 'console-domain')?.state === 'done' };
+      scheduledBudgetCeilingUsd: scheduledBudgetCeiling(this.store, job), blockedReason,
+      canRecoverConsoleSubmission: !!recoverable && connectionChange !== null };
   }
   resume(id: string, reviewed: boolean, maxCostUsd?: number, confirmedConnection?: string) {
     const job = this.store.job(id);

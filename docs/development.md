@@ -84,25 +84,43 @@ Use the same `OPENGEO_DATA_DIR` as the running app. Its local session file autho
 | Command | Purpose |
 | --- | --- |
 | `node dist-server/cli.js projects` | List local projects |
+| `connections` | Review connected providers and the saved request estimate |
 | `workspace ID` | Read a project's workspace |
 | `job ID` | Inspect a saved job |
 | `run JSON` | Start a workflow with the shared budgets |
 | `schedule JSON` | Save a schedule |
 | `review ID` | Read a paused run's approval requirements |
 | `resume ID approval.json` | Submit explicit review and an optional increased ceiling |
+| `recover-console ID` | Retrieve the receipt for an unconfirmed SurfacedBy check without resubmitting it |
 | `cancel ID` | Stop work and request supported provider cancellation |
+| `ask-engines PROJECT` | List available engines and pricing for a project |
+| `estimate-ask PROJECT estimate.json` | Review prices and account settings for one question |
 | `ask PROJECT ask.json` | Ask one question of the engines in the file, with its spending limit |
 | `asks PROJECT [ASK]` | List a project's asks, or read one ask's answers |
 
-The shortened commands in the table are subcommands of `node dist-server/cli.js`. An approval file contains `reviewed` and optionally `maxCostUsd`. An ask file contains `question`, `engines` (for example `["chatgpt", "surfacedby-gemini"]`) and, for paid engines, `maxCostUsd`. Question discovery requires an audited website through `auditJobId`.
+The shorter commands are subcommands of `node dist-server/cli.js`. To connect an MCP client over stdio, launch `node dist-server/mcp.js`. Question discovery requires a saved website audit identified by `auditJobId`.
 
-For MCP stdio, launch `node dist-server/mcp.js`. It exposes the same start, read, review, resume and cancellation operations, plus `list_ask_engines`, `estimate_ask`, `ask_engines` and `read_ask` for asks.
+### Prices and retries
+
+Before approving a workflow or schedule, call `connections` or `review_connections`. Pass its `expectedConnections` at the top level of the request. To pin a workflow to the website and prompts you reviewed, pass the workspace’s `projectRevision` as `expectedProjectRevision`. Without these fields the app uses the settings in effect when the request arrives.
+
+1. Check available engines with `ask-engines` or `list_ask_engines`. Pass `question` and `engines` to `estimate-ask` or `estimate_ask`. For example, use `{"question":"How do I share a report?","engines":["chatgpt"]}` with a connected ChatGPT plan.
+2. Check the estimate, any expiry, and your spending limit. For `ask` or `ask_engines`, send the same inputs, the returned `expectedConnections`, a new `requestId` and an approved `maxCostUsd` for paid engines. If a selected connection or its configured price has changed, review a new estimate before starting. A quote does not reserve a price.
+3. Generate and save a UUID as `requestId` **before** starting an Ask, workflow, audit or schedule. Put it at the top level of the request. After a lost response, repeat the exact request with the same ID. A new ID starts a separate request. Omitting the ID generates a fresh one each time, so check saved work before trying again. The ID goes in the local API request header and is never part of the question.
+
+### Paused work
+
+Use `review` or `preview_resume` before deciding whether to continue. A missing connection requires signing in again. If `connectionChange` contains a new account identifier, confirm that account with the user, then send the exact value as `confirmedConnection` alongside `reviewed: true` in the approval file or `resume_workflow`. Never automatically approve a new account or a higher `maxCostUsd`.
+
+When `canRecoverConsoleSubmission` is true, use `recover-console` or `recover_console_submission` to check the original receipt. This only saves a matching check and charge. It does not resume work or purchase another check. Review the resulting status before any further action. If the charge remains uncertain, leave the job stopped and check the SurfacedBy account.
 
 ## Runtime and storage
 
 SQLite migration 1 creates projects, jobs, artifacts, workflow steps and settings. WAL preserves durable writes. A runtime lock prevents separate processes from recovering the same work. An interrupted job retains an uncertain provider step for user review.
 
-Migration 3 adds the optional closed-field usage outbox. New setup preselects sharing, but no events are sent until the preference is saved. Existing choices and existing workspaces without a saved choice are preserved. The local session protects the preference; exports exclude consent and queue state. Usage tests use a local transport, not the live collector or a paid provider.
+Migrations 3 and 5 preserve saved Topic settings, including workspaces where an earlier release used version 3 for usage sharing. Migration 4 builds the page catalog. Migration 6 repairs Console completion times only when the original answers and recovery record agree.
+
+Usage sharing has its own local queue. New setup preselects sharing, but no events are sent until the preference is saved. Existing choices and existing workspaces without a saved choice are preserved. The local session protects the preference; exports exclude consent and queue state. Usage tests use a local transport, not the live collector or a paid provider.
 
 Audits default to 100 public pages. The traversal budget can be raised to 100,000 to control host load and duration; it is not a project or feature limit. Coverage retains failed fetches and remaining queued pages. Browser rendering uses the validated networking path and blocks WebSockets, service workers and downloads.
 

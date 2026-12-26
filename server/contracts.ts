@@ -233,6 +233,15 @@ export const jobInput = z
   .refine(input => (!input.findingId && !input.contentMode) || input.kind === 'content', 'Content options apply only to a new draft')
   .refine(input => input.contentMode !== 'page_update' || !!input.findingId, 'Choose a page improvement before drafting its changes');
 export type JobInput = z.infer<typeof jobInput>;
+export const jobRequest = jobInput.safeExtend({
+  expectedProjectRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  expectedConnections: expectedConnectionsSchema.optional(),
+});
+export const resumeApproval = z.object({
+  reviewed: z.boolean(),
+  confirmedConnection: z.string().min(1).max(200).optional(),
+  maxCostUsd: z.number().finite().min(0).max(10000).optional(),
+}).strict();
 /** An ask's answers are saved apart from observations, so no evidence view, rate or trend can read them. */
 export const answerKind = (job: Pick<JobInput, "kind">) => job.kind === "ask" ? "ask-answer" : "observation";
 export type Job = JobInput & {

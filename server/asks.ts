@@ -94,8 +94,8 @@ export const askEngineKey = z.union([
 ]);
 const engineList = z.array(askEngineKey).min(1, "Choose at least one engine").max(44)
   .refine(list => new Set(list).size === list.length, "Choose each engine once");
-const previewInput = z.object({ question, engines: engineList, expectedConnections: expectedConnectionsSchema.optional() }).strict();
-const askInput = previewInput.extend({ maxCostUsd: z.number().finite().min(0).max(1000).default(0) });
+export const previewInput = z.object({ question, engines: engineList, expectedConnections: expectedConnectionsSchema.optional() }).strict();
+export const askInput = previewInput.extend({ maxCostUsd: z.number().finite().min(0).max(1000).default(0) });
 const askRequestKey = z.string().min(8).max(200);
 
 /** A quote sends the question to SurfacedBy before any job exists. Pin the
@@ -104,8 +104,11 @@ const askRequestKey = z.string().min(8).max(200);
 function connectionReview(store: Store, engines: string[], expected: ConnectionRevisions = store.connectionRevisions()) {
   const selected = new Set(engines.map(id => id.startsWith('surfacedby-') ? 'console' as const
     : directEngines[id as keyof typeof directEngines]?.provider));
-  return () => {
-    for (const provider of selected) store.assertReview(provider, expected);
+  return {
+    expectedConnections: Object.fromEntries([...selected].filter(Boolean).map(provider => [provider, expected[provider]])),
+    check() {
+      for (const provider of selected) store.assertReview(provider, expected);
+    },
   };
 }
 
@@ -127,7 +130,7 @@ async function surfacedByQuote(deps: AskDeps, project: Project, domainId: string
 export async function estimateAsk(deps: AskDeps, projectId: string, body: unknown) {
   const input = previewInput.parse(body);
   const project = deps.store.project(projectId);
-  const check = connectionReview(deps.store, input.engines, input.expectedConnections);
+  const { check, expectedConnections } = connectionReview(deps.store, input.engines, input.expectedConnections);
   check();
   const catalog = await engineCatalog(deps);
   check();
@@ -140,7 +143,7 @@ export async function estimateAsk(deps: AskDeps, projectId: string, body: unknow
   check();
   const known = engines.every(row => row.estimateUsd !== null);
   const expiries = engines.flatMap(row => 'expiresAt' in row && typeof row.expiresAt === 'string' ? [row.expiresAt] : []);
-  return { engines, expiresAt: expiries.length ? expiries.sort((a, b) => Date.parse(a) - Date.parse(b))[0] : null,
+  return { engines, expectedConnections, expiresAt: expiries.length ? expiries.sort((a, b) => Date.parse(a) - Date.parse(b))[0] : null,
     totalUsd: known ? sumUsd(engines.map(row => row.estimateUsd ?? 0)) : null };
 }
 
@@ -176,7 +179,7 @@ export async function createAsk(deps: AskDeps, projectId: string, body: unknown,
   const inputHash = createHash('sha256').update(JSON.stringify({ ...input, engines: [...input.engines].sort() })).digest('hex');
   const previous = deps.store.askRequest(askId, inputHash);
   if (previous) return previous;
-  const check = connectionReview(deps.store, input.engines, expectedConnections);
+  const { check } = connectionReview(deps.store, input.engines, expectedConnections);
   check();
   const catalog = await engineCatalog(deps);
   check();

@@ -21,6 +21,8 @@ import {
   jobInput,
   credentialInput,
   expectedConnectionsSchema,
+  jobRequest,
+  resumeApproval,
   setupDraft,
   providers,
   ProviderError,
@@ -645,10 +647,6 @@ export async function createApp(
       missing: row.evidenceIds.filter((key) => !found.has(key)).length + (row.consoleEvidence?.unresolvedAnswers ?? 0),
     };
   });
-  const jobRequest = jobInput.safeExtend({
-    expectedProjectRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-    expectedConnections: expectedConnectionsSchema.optional(),
-  });
   app.post("/api/jobs", (req) => {
     const { expectedProjectRevision, expectedConnections, ...input } = jobRequest.parse(req.body);
     if (input.kind === "ask") throw new ProviderError("capability", "Start an ask from its own endpoint, which shares its spending limit across engines.");
@@ -696,8 +694,7 @@ export async function createApp(
   app.post("/api/jobs/:id/recover-console-submission", async (req) =>
     publicJob(await runner.recoverConsoleSubmission((req.params as any).id)));
   app.post("/api/jobs/:id/resume", (req) => {
-    const input = z.object({ reviewed: z.boolean().default(false), confirmedConnection: z.string().min(1).max(200).optional(),
-      maxCostUsd: z.number().finite().min(0).max(10000).optional() }).strict().parse(req.body ?? {});
+    const input = resumeApproval.extend({ reviewed: resumeApproval.shape.reviewed.default(false) }).parse(req.body ?? {});
     return publicJob(runner.resume((req.params as any).id, input.reviewed, input.maxCostUsd, input.confirmedConnection));
   });
   app.get("/api/providers", () => ({
