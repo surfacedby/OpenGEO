@@ -9,7 +9,7 @@ import { summarize } from "./analysis.js";
 import { normalizeTopics } from "./topics.js";
 import { topicNames } from "./topic-migration.js";
 import { validPromptOrigins } from "./prompt-origins.js";
-import { portableReview } from "./portable-reviews.js";
+import { comparisonStep, portableComparisons, portableReview } from "./portable-reviews.js";
 const date = z.string().datetime({ offset: true });
 const id = z.string().min(1).max(200);
 const safeUrl = z.string().refine(isPublicEvidenceUrl, "Use a public HTTP URL without credentials");
@@ -202,6 +202,7 @@ export function previewImport(store: Store, input: unknown) {
       throw new Error("Evidence belongs to a different project");
   return {
     data,
+    comparisons: portableComparisons(data.jobs, data.observations),
     summary: {
       domain: data.project.domain,
       pages: data.pages.length,
@@ -239,7 +240,7 @@ export function restoreBackup(store: Store, input: unknown) {
 
 /** Imports retain collection provenance and never enqueue historical paid work. */
 export function importProject(store: Store, input: unknown) {
-  const { data } = previewImport(store, input);
+  const { data, comparisons } = previewImport(store, input);
   const digest = createHash("sha256")
     .update(JSON.stringify(data))
     .digest("hex");
@@ -294,6 +295,7 @@ export function importProject(store: Store, input: unknown) {
         ? { ...measurement, metrics: summarize(observations, measurement.metrics.requested),
           analysis: measurement.analysis && measurement.analysis.measurementJobId === old.id
             ? { ...measurement.analysis, measurementJobId: ids.get(measurement.analysis.measurementJobId)! } : undefined } : null;
+      const namedAlternatives = comparisons.alternatives.get(old.id)?.map(item => ({ ...item, observationId: ids.get(item.observationId)! }));
       const restored = {
         ...old,
         id: ids.get(old.id)!,
@@ -305,7 +307,7 @@ export function importProject(store: Store, input: unknown) {
         step: 0,
         progress: "Imported historical work. Original status: " + old.status,
         error: null,
-        result: measuredResult ? { ...measuredResult, ...review } : review,
+        result: measuredResult || namedAlternatives ? { ...measuredResult, ...review, ...(namedAlternatives && { namedAlternatives }) } : review,
         ...(review && 'measurementJobId' in review && { measurementJobId: review.measurementJobId }),
         ...(review && 'auditJobId' in review && { auditJobId: review.auditJobId }),
         importedAt: new Date().toISOString(),
@@ -320,6 +322,8 @@ export function importProject(store: Store, input: unknown) {
           JSON.stringify(restored),
           "import:" + digest + ":" + old.id,
         );
+      const context = comparisons.contexts.get(old.id);
+      if (context) store.setStep(restored.id, comparisonStep, 'done', context);
     }
     // Older version-one exports omit page/draft job ownership. Only those
     // records need a synthetic historical container; it must not become the

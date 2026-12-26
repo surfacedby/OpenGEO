@@ -7,9 +7,32 @@ import { join } from 'node:path';
 import { attr, elements, parseHtml, textContent } from '../server/markup.js';
 import { Store } from '../server/storage.js';
 import { projectInput, jobInput, type Observation } from '../server/contracts.js';
-import { summarize } from '../server/analysis.js';
+import { presence, summarize } from '../server/analysis.js';
 import { reportMarkdown } from '../server/export.js';
 import { htmlDocument } from '../server/markdown.js';
+
+test('printed brand presence includes website-only citations without claiming a name mention', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'opengeo-report-')), store = new Store(dir);
+  try {
+    const prompt = 'Which tool can export a report?';
+    const project = store.createProject(projectInput.parse({ brand: 'Northloom', domain: 'northloom.example', prompts: [prompt] }));
+    const job = store.enqueue(jobInput.parse({ kind: 'measure', provider: 'chatgpt', projectId: project.id }), randomUUID());
+    const at = '2026-11-03T12:00:00Z', url = 'https://northloom.example/export';
+    const prose = 'The documentation explains the export options.';
+    const answer: Observation = { id: randomUUID(), projectId: project.id, jobId: job.id, observedAt: at, prompt,
+      provider: 'chatgpt', platform: 'chat_gpt', locale: 'en-US', model: 'private-test-model', surface: 'api',
+      answer: prose, costUsd: null, citations: [{ url }], ...presence(project, prose, [url]) };
+    store.put('observation', project.id, job.id, answer);
+    store.setStep(job.id, 'project', 'done', project);
+    store.updateJob(job.id, { status: 'completed', result: { metrics: summarize([answer], 1),
+      comparisonKey: 'a'.repeat(64), collectionCompletedAt: at } });
+    const document = parseHtml(htmlDocument('Visibility', reportMarkdown(store, project.id)));
+    const table = elements(document, 'table')[0];
+    assert.equal(textContent(elements(table, 'thead th')[2]), 'Brand presence');
+    assert.deepEqual(elements(table, 'tbody td').map(textContent), [prompt, '1 of 1', '100.0%', '100.0%']);
+    assert.match(textContent(elements(document, 'article')[0]), /Named in answers: 0\.0%/);
+  } finally { store.close(); rmSync(dir, {recursive:true, force:true}); }
+});
 
 test('printed question changes and publisher examples use only comparable saved brand evidence', () => {
   const dir = mkdtempSync(join(tmpdir(), 'opengeo-report-')), store = new Store(dir);

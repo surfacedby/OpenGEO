@@ -4,7 +4,7 @@ import type { PublicObservation } from '../server/public-results.js';
 import type { HistoryPoint } from '../server/presentation.js';
 import { runsNeedingAttention } from '../src/runs.js';
 import type { Finding, Topic, Job } from '../server/contracts.js';
-import { availableMeasures, groupAnswers, historyCsv, matching, peerRate, previousCheck } from '../src/visibility-model.js';
+import { availableMeasures, brandHistory, groupAnswers, historyCsv, matching, peerRate, previousCheck } from '../src/visibility-model.js';
 import { canDraft, findingGroups } from '../src/finding-groups.js';
 
 test('older and mixed measurements never silently classify an unknown answer', () => {
@@ -32,6 +32,27 @@ test('an incomplete check is a gap in the report and cannot be the previous comp
   assert.equal(csv.length,3);
   assert.equal(csv[1], '2026-12-01T00:00:00.000Z,4,4,0,75.00,75.00,50.00,25.00');
   assert.equal(csv[2], '2026-12-01T00:00:00.000Z,4,3,1,,,,');
+});
+
+test('topic timeline markers never replace a previous brand check or appear in a brand CSV', () => {
+  const first: HistoryPoint = { jobId:'brand-1', at:'2026-12-01T00:00:00Z', collected:4, requested:4, missing:0, mentionRate:25, citationRate:0 };
+  const topic: HistoryPoint = { jobId:'topic-1', topic:'Próximos talleres', at:'2026-12-02T00:00:00Z', collected:1, requested:1, missing:0, mentionRate:null, citationRate:null };
+  const partialTopic = { ...topic, jobId:'topic-2', topic:'Removed topic', requested:2, missing:1 };
+  const current = { ...first, jobId:'brand-2', at:'2026-12-03T00:00:00Z' };
+  const gap = { ...first, jobId:'brand-gap', at:topic.at, collected:3, missing:1, mentionRate:null, citationRate:null };
+  const mixed = [first,partialTopic,topic,current];
+  assert.deepEqual(brandHistory(mixed),[first,current]);
+  assert.deepEqual(brandHistory([first,topic,gap,partialTopic,current]),[first,gap,current]);
+  assert.deepEqual(brandHistory([topic,partialTopic]),[]);
+  assert.equal(mixed.length,4);
+  assert.equal(previousCheck(mixed,current.jobId),first);
+  assert.equal(previousCheck(mixed,topic.jobId),undefined);
+  assert.equal(previousCheck([topic,current],current.jobId),undefined);
+  assert.equal(previousCheck([first,gap,topic,current],current.jobId),undefined);
+  assert.equal(previousCheck([first,topic,gap],gap.jobId),undefined);
+  assert.equal(historyCsv(mixed),historyCsv([first,current]));
+  assert.equal(historyCsv([first,partialTopic,gap,current,topic]),historyCsv([first,gap,current]));
+  assert.equal(historyCsv(mixed).split('\r\n')[1], '2026-12-01T00:00:00.000Z,4,4,0,25.00,,,0.00');
 });
 
 test('Console actions preserve lead question and cannot create a draft from a diagnosis or invalid target', () => {

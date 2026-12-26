@@ -13,7 +13,7 @@ import { Dialog } from './ui/Dialog';
 import { EmptyState, Tabs, Toolbar } from './ui/Primitives';
 import './insight-tabs.css';
 
-export function CompetitorProfile({ site, project, answers, close }: { site: DiscoveredWebsite; project: Project; answers: Observation[]; close: () => void }) {
+export function CompetitorProfile({ site, project, answers, close }: { site: DiscoveredWebsite; project: Pick<Project, 'id'> & { domain?: string }; answers: Observation[]; close: () => void }) {
   const [tab, setTab] = useState<'summary' | 'prompts' | 'platforms' | 'sources'>('summary');
   const [filter, setFilter] = useState<'all' | 'gap' | 'both' | 'own' | 'neither'>('all'), [query, setQuery] = useState('');
   const [sourceAnswers, setSourceAnswers] = useState<string[] | null>(null);
@@ -40,9 +40,9 @@ export function CompetitorProfile({ site, project, answers, close }: { site: Dis
       <div id={panelId} role="tabpanel" aria-label={tab}>
         {tab === 'summary' && <>
           {site.category && site.categoryEvidence && <details className="competitor-profile-section"><summary>{websiteCategoryLabels[site.category]}: why this category?</summary><p>{site.categoryEvidence.quote}</p><small>Based on the saved {site.categoryEvidence.source === 'citation' ? 'citation title' : 'answer'} from this check.</small></details>}
-          <div className="competitor-versus">{[{ domain: project.domain, count: comparison.own }, { domain: site.domain, count: comparison.other }].map(item => <section key={item.domain}>
-            {(item.domain === project.domain || item.count > 0) && <SiteIcon projectId={project.id} domain={item.domain} size={32} />}
-            <h3>{item.domain}</h3><strong>{rate(item.count, comparison.total)}</strong>
+          <div className="competitor-versus">{[{ domain: project.domain, count: comparison.own }, { domain: site.domain, count: comparison.other }].map(item => <section key={item.domain ?? 'own'}>
+            {item.domain && (item.domain === project.domain || item.count > 0) && <SiteIcon projectId={project.id} domain={item.domain} size={32} />}
+            <h3>{item.domain ?? 'Tracked website'}</h3><strong>{rate(item.count, comparison.total)}</strong>
             <p>Cited in {item.count} of {comparison.total} {comparison.total === 1 ? 'answer' : 'answers'}</p>
           </section>)}</div>
           <section className="competitor-profile-section"><h3>Where the citations differ</h3><div className="competitor-comparison-facts">{([{ value: 'gap', count: comparison.otherOnly, label: 'Only ' + site.name + ' cited' }, { value: 'own', count: comparison.ownOnly, label: 'Only your website cited' }, { value: 'both', count: comparison.both, label: 'Both websites cited' }, { value: 'neither', count: comparison.neither, label: 'Neither website cited' }] as const).map(item => <button key={item.value} onClick={() => { setSourceAnswers(null); setQuery(''); setFilter(item.value); setTab('prompts'); }}><strong>{item.count}</strong><span>{item.label}</span></button>)}</div></section>
@@ -56,7 +56,7 @@ export function CompetitorProfile({ site, project, answers, close }: { site: Dis
           {!shown.length && <EmptyState title="No prompts match this view">Try another filter or clear the search to explore the saved answers.</EmptyState>}
         </>}
         {tab === 'platforms' && <div className="table-wrap"><table className="analytics-table responsive-evidence-table"><caption>Citation coverage by AI platform</caption><thead><tr><th>Platform</th><th>Your website</th><th>{site.name}</th><th>Answers</th></tr></thead><tbody>{comparison.platforms.map(row => <tr key={row.platform}><td><ProviderIcon provider={row.platform} size={18} /> {platformLabel(row.platform)}</td><td data-label="Your website">{rate(row.own, row.total)} ({row.own})</td><td data-label={site.name}>{rate(row.other, row.total)} ({row.other})</td><td data-label="Answers">{row.total}</td></tr>)}</tbody></table></div>}
-        {tab === 'sources' && (pages.length ? <SourceRows rows={pages} projectId={project.id} ownDomain={project.domain} collected={comparison.total} mode="pages" evidence={(ids) => { setSourceAnswers(ids); setQuery(''); setFilter('all'); setTab('prompts'); }} /> : <EmptyState title="No cited pages in this check">This website may have been added manually or named without a link. There are no saved page citations to display.</EmptyState>)}
+        {tab === 'sources' && (pages.length ? <SourceRows rows={pages} projectId={project.id} ownDomain={project.domain ?? ''} collected={comparison.total} mode="pages" evidence={(ids) => { setSourceAnswers(ids); setQuery(''); setFilter('all'); setTab('prompts'); }} /> : <EmptyState title="No cited pages in this check">This website may have been added manually or named without a link. There are no saved page citations to display.</EmptyState>)}
       </div>
     </div>
   </Dialog>;

@@ -5,6 +5,7 @@ import { ProviderError, answerKind, type Job, type Project, type Observation } f
 import { isPublicEvidenceUrl } from "./network.js";
 import { managedJob, consoleManaged, expiredResultMessage, managedStep, validateManagedResult } from "./console-managed.js";
 import type { Runner } from "./workflows.js";
+import { latestCollection, observedTime } from './measurement-time.js';
 import { platformKey } from './platforms.js';
 import { otherSearchLinks, safeCitations } from './providers.js';
 
@@ -13,7 +14,7 @@ const resultSchema = z.object({ job: managedJob, profile: z.literal("selected_qu
   observations: z.array(z.object({ id: z.string().uuid(), question: z.string().min(3).max(500),
     status: z.enum(["collected", "missing_observation"]), platform: platformKey, locale: z.string().max(40),
     country: z.string().regex(/^[A-Z]{2}$/).nullable(), surface: z.enum(['api', 'consumer_interface', 'unknown']).optional(),
-    answer: z.string().max(100000).nullable(), model: z.string().max(500).nullable().optional(), observed_at: z.string().datetime({ offset: true }),
+    answer: z.string().max(100000).nullable(), model: z.string().max(500).nullable().optional(), observed_at: observedTime,
     web_search_used: z.boolean().nullable().optional(), search_queries: z.array(z.string().min(1)).optional(),
     retrieved_sources: z.array(z.unknown()).nullish(),
     citations: z.array(z.object({ url: z.string().max(2048).refine(isPublicEvidenceUrl),
@@ -45,7 +46,8 @@ function save(runner: Runner, job: Job, project: Project, input: Input, output: 
   const result = { metrics: summarize(observations, input.questions.length),
     reportedPrompts: input.questions.map(question => question.question),
     comparisonKey: comparisonKey(project, job, observations), profile: "selected_questions", terminalStatus: output.job.status,
-    collectionCompletedAt: observations.map(row => row.observedAt).sort().at(-1) };
+    // Preserve each provider timestamp, but compare instants and save the portable summary in UTC.
+    collectionCompletedAt: latestCollection(observations.map(row => row.observedAt)) };
   runner.store.db.transaction(() => {
     for (const observation of observations) runner.store.put(answerKind(job), project.id, job.id, observation);
     runner.store.updateJob(job.id, { requestedAnswers: input.questions.length, result });

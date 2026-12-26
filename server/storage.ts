@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { ProviderError, contentTask, providers, type ConnectionRevisions } from "./contracts.js";
+import { repairCollectionTimes } from './measurement-time.js';
 import { topicNames } from "./topic-migration.js";
 import { PageCatalog } from './page-catalog.js';
 import { askScope } from './ask-scope.js';
@@ -101,6 +102,10 @@ export class Store {
         if (receipt.input?.job) this.set(row.key, { ...receipt, input: { ...receipt.input, job: topicNames(receipt.input.job) } });
       }
       this.db.prepare('INSERT OR IGNORE INTO migrations VALUES(3),(5)').run();
+    })();
+    if (!recorded(6)) this.db.transaction(() => {
+      repairCollectionTimes(this.db);
+      this.db.prepare('INSERT OR IGNORE INTO migrations VALUES(6)').run();
     })();
     this.pageCatalog = new PageCatalog(this.db);
     } catch (error) {
@@ -341,7 +346,7 @@ export class Store {
       const project = this.project(input.projectId);
       if (expectedProjectRevision && expectedProjectRevision !== this.projectRevision(project))
         throw new ProviderError("scope_changed", "The website or its prompts changed. Close this window and review the updated details before starting.");
-      const approved = input.kind === 'measure' || input.kind === 'recheck' ? topicScope(project, input.topicId) : undefined;
+      const approved = input.kind === 'measure' || input.kind === 'recheck' || input.kind === 'competitors' ? topicScope(project, input.topicId) : undefined;
       if (input.kind === 'audit' && input.background && this.jobs(input.projectId).some(job =>
         job.kind === 'audit' && job.background && ['queued', 'running', 'paused'].includes(job.status)))
         throw new ProviderError('in_progress', 'Website discovery is already saved for this brand. Follow or resume it in Pages.');

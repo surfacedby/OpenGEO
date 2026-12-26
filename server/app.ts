@@ -36,6 +36,7 @@ import { displayedMeasurement, measurementPrompts } from "./portable-results.js"
 import { UsageSharing } from "./usage.js";
 import { searchConsoleProperties, searchConsoleQueries } from './search-console.js';
 import { explicitPicks } from './named-alternatives.js';
+import { brandAtCheck, comparisonForAnswer, sameComparison } from './portable-reviews.js';
 import {
   measurementMetrics,
   recheckComparison,
@@ -611,8 +612,14 @@ export async function createApp(
     const job = store.job(check);
     if (job.projectId !== id || !['measure', 'recheck'].includes(job.kind)) return res.code(404).send();
     const answers = store.observations(id, check);
-    return (req.query as { alternatives?: string }).alternatives === '1' ?
-      answers.map(answer => ({ ...publicObservation(answer), picks: explicitPicks(project, answer) })) : answers.map(publicObservation);
+    if ((req.query as { alternatives?: string }).alternatives !== '1') return answers.map(publicObservation);
+    const context = brandAtCheck(store, check);
+    if (!context) return answers.map(publicObservation);
+    const checkedBrand = { brand: context.brand, domain: context.domain, matchesProject: sameComparison(context, project) };
+    return answers.map(answer => {
+      const identity = comparisonForAnswer(context, answer);
+      return { ...publicObservation(answer), checkedBrand, ...(identity && { picks: explicitPicks(identity, answer) }) };
+    });
   });
   app.patch("/api/projects/:id/findings/:finding", (req) => {
     const status = z

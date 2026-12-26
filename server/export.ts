@@ -5,18 +5,18 @@ import { portableJobResult, completedBrandMeasurement, measurementTime, measurem
 import { comparableHistory, currentFindings, promptCoverage, sourceCoverage } from "./presentation.js";
 import { platformName } from './platforms.js';
 import { publicObservation, publicArtifact } from './public-results.js';
-import { portableReview } from './portable-reviews.js';
+import { brandAtCheck, portableComparisons, portableReview } from './portable-reviews.js';
 export { escapeHtml } from "./markdown.js";
 export function exportProject(store: Store, id: string) {
+  const jobs = store.jobs(id).filter(job => job.kind !== 'ask');
+  const observations = store.observations(id).map(publicObservation);
+  const comparisons = portableComparisons(jobs, observations, store);
   return {
     format: "opengeo-project",
     version: 1,
     exportedAt: new Date().toISOString(),
     project: store.savedProject(id),
-    jobs: store
-      .jobs(id)
-      .filter((job) => job.kind !== "ask")
-      .map(
+    jobs: jobs.map(
         ({
           id,
           kind,
@@ -38,7 +38,7 @@ export function exportProject(store: Store, id: string) {
           status,
           createdAt,
           updatedAt,
-          result: backupResult({ id, kind, status, result, measurementJobId }),
+          result: backupResult({ id, kind, status, result, measurementJobId }, comparisons),
           spentUsd,
           costBasis,
           topicId,
@@ -46,14 +46,16 @@ export function exportProject(store: Store, id: string) {
       ),
     pages: store.portableArtifacts<PageEvidence>(id, "page"),
     sourceEvidence: store.portableArtifacts<ManagedSourceEvidence>(id, "source"),
-    observations: store.observations(id).map(publicObservation),
+    observations,
     findings: store.findings(id),
     content: store.portableArtifacts<PortableContent>(id, "content").map(publicArtifact),
   };
 }
-function backupResult(job: Pick<Job, 'id' | 'kind' | 'status' | 'result' | 'measurementJobId'>) {
+function backupResult(job: Pick<Job, 'id' | 'kind' | 'status' | 'result' | 'measurementJobId'>, comparisons: ReturnType<typeof portableComparisons>) {
   const reading = portableJobResult(job), review = portableReview(job);
-  return reading ? { ...reading, ...review } : review;
+  const comparisonContext = comparisons.contexts.get(job.id), namedAlternatives = comparisons.alternatives.get(job.id);
+  if (!reading && !comparisonContext && !namedAlternatives) return review;
+  return { ...reading, ...review, ...(comparisonContext && { comparisonContext }), ...(namedAlternatives && { namedAlternatives }) };
 }
 const reportRate = (value: number | null) => value === null ? "No collected evidence" : value.toFixed(1) + "%";
 const reportTime = new Intl.DateTimeFormat('en-GB', {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', timeZone:'UTC', timeZoneName:'short'});
@@ -72,7 +74,8 @@ function measurementEvidence(store: Store, job: Job, brandChecks: Job[]) {
   const measuredProject = snapshot?.body ? JSON.parse(snapshot.body) as { brand?: string; prompts?: string[] } : null;
   const plan = hasAllRecords ? measurementPrompts(job, measuredProject?.prompts ?? null) : null;
   const rows = promptCoverage(plan, answers, reading.metrics.requested);
-  const lines = [measuredProject?.brand ? 'Brand at the time of this check: ' + reportCell(measuredProject.brand) :
+  const brand = measuredProject?.brand ?? brandAtCheck(store, job.id)?.brand;
+  const lines = [brand ? 'Brand at the time of this check: ' + reportCell(brand) :
     'The original brand settings were not saved with this check.'];
   if (answers.length) {
     const engines = [...new Set(answers.map(answer => platformName(answer.platform)))].sort();
@@ -89,7 +92,7 @@ function measurementEvidence(store: Store, job: Job, brandChecks: Job[]) {
     rows.every(row => row.collected > 0 && priorRows.get(row.prompt)?.collected === row.collected);
   lines.push('## Tracked questions');
   if (comparable) lines.push('Changes are percentage points since the comparable check on ' + reportTime.format(new Date(previous.at)) + '.');
-  const headings = ['Question', 'Answers collected', 'Mention rate', 'Citation rate'];
+  const headings = ['Question', 'Answers collected', 'Brand presence', 'Citation rate'];
   const table = ['| ' + headings.join(' | ') + ' |', '| ' + headings.map(() => '---').join(' | ') + ' |'];
   for (const row of rows) {
     const cells = [reportCell(row.prompt), row.requested === null ? String(row.collected) : row.collected + ' of ' + row.requested];

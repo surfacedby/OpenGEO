@@ -131,7 +131,7 @@ try {
     runtime.store.db
       .prepare("UPDATE jobs SET status=?,body=? WHERE id=?")
       .run(saved.status, JSON.stringify(saved), job.id);
-    runtime.store.setStep(job.id, "project", "completed", project);
+    runtime.store.setStep(job.id, "project", "done", project);
     for (const observation of observations)
       runtime.store.put("observation", project.id, job.id, observation);
     currentId = job.id;

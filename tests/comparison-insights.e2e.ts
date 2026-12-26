@@ -184,6 +184,21 @@ test('competitor cells, source flow, platform evidence and page groups follow sa
       for (const title of await titles.allTextContents()) visited.add(title);
     }
     assert.deepEqual([...visited].sort(), paths.slice(1).sort());
+
+    // A restored legacy check has saved citation flags but no project snapshot.
+    store.db.prepare("DELETE FROM steps WHERE job_id=? AND step='project'").run(comparison.id);
+    store.updateProject(project.id, projectInput.parse({ brand: project.brand, domain: 'example.net', prompts, competitors: project.competitors, topics }));
+    await page.reload();
+    await navigate(page, 'Competitors');
+    await expect(page.getByRole('button', { name: 'Review website roles' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Website citations', exact: true }).click();
+    const savedSite = page.getByRole('button', { name: 'Inspect answers for Tracked website' });
+    await expect(savedSite).toContainText('1 of 3 answers');
+    await page.getByRole('button', { name: /To review/ }).click();
+    await expect(page.locator('.competitor-table-intro')).toContainText('Run a new check');
+    await savedSite.click();
+    await expect(page.getByRole('dialog')).toContainText('I recommend Harbor Desk for a day pass.');
+    await expect(page.getByRole('dialog')).not.toContainText('A team office.');
   } finally {
     await browser.close();
     await app.close();

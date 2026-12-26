@@ -12,9 +12,9 @@ A visibility check is a sample of AI answers to questions you chose. OpenGEO kee
 | Citation rate | Percentage of collected answers that link to your website or one of its subdomains |
 | Source coverage | Percentage of collected answers citing a particular domain or page |
 
-One answer can name you, recommend you and link to you. Each measure counts that answer once. OpenGEO looks for direct choices such as “I would choose” or “My pick is”. It can miss indirect praise, lists and other ways of giving advice. Open the answers to review individual choices. An alternative name is a comparison lead and may still need review.
+One answer can name you, recommend you and link to you. Each measure counts that answer once. OpenGEO looks for direct choices such as “I would choose” or “My pick is”. “I’d pick A over B” counts for A alone. An answer can recommend different products to different audiences. It can miss indirect praise, lists and other ways of giving advice. Open the answers to review individual choices. An alternative name is a comparison lead and may still need review.
 
-The recommendation measure appears only when the full set of collected answers supports it. Older checks keep their original results. Charts compare checks with matching questions, collection settings and scoring methods. Missing results leave a gap. The CSV contains dates, counts and rates only. It leaves unavailable rates blank.
+The recommendation measure appears only when the full set of collected answers supports it. Older checks keep their original results. Charts compare checks with matching questions, collection settings and scoring methods. Missing results leave a gap. A Topic check covers a smaller group of questions. It stays out of whole-brand comparisons and the brand history CSV. The CSV contains dates, counts and rates only. It leaves unavailable rates blank.
 
 **Missing answers stay missing.** If you request 10 answers and collect 8, the requested and missing counts stay visible. The two missing answers are not converted into answers with zero mentions.
 

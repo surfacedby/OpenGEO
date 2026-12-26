@@ -14,8 +14,9 @@ import { Runner } from "../server/workflows.js";
 import { jobInput, projectInput } from "../server/contracts.js";
 import { exportProject } from "../server/export.js";
 import { importProject } from "../server/import.js";
+import { portableJobResult } from "../server/portable-results.js";
 
-for (const scenario of ["lost_ack", "changed_receipt", "foreign_question", "cancel", "cancel_receipt", "cancel_completed", "subcredit_budget"] as const) {
+for (const scenario of ["lost_ack", "changed_receipt", "foreign_question", "cancel", "cancel_receipt", "cancel_completed", "subcredit_budget", "mixed_offsets"] as const) {
   test("selected-question measurement preserves approval and evidence: " + scenario, async () => {
     const directory = mkdtempSync(join(tmpdir(), "opengeo-managed-measurement-")), store = new Store(directory);
     const vault = new Vault(directory, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
@@ -55,20 +56,23 @@ for (const scenario of ["lost_ack", "changed_receipt", "foreign_question", "canc
       } else if (path.endsWith("/results")) {
         const questions = ["cancel", "cancel_receipt"].includes(scenario) ? input.questions.slice(0, 1) : input.questions;
         const wrongCharge = scenario === "cancel_receipt" ? 2 : 1;
+        const missing = (index: number) => index === 1 && scenario !== "mixed_offsets";
         data = { job: ["changed_receipt", "cancel_receipt"].includes(scenario) && invalid ? { ...accepted,
             receipt: { ...accepted.receipt, charged_credits: wrongCharge, refunded_credits: accepted.approved_credits - wrongCharge } } : accepted,
           profile: "selected_questions", requested_answers: 2, platform: input.platform, locale: input.locale,
           observations: questions.map((question: any, index: number) => ({ id: scenario === "foreign_question" && invalid ? randomUUID() : question.id,
-            question: question.question, status: index === 1 ? "missing_observation" : "collected", platform: input.platform,
+            question: question.question, status: missing(index) ? "missing_observation" : "collected", platform: input.platform,
             locale: input.locale, country: input.country, surface: "consumer_interface", model: "measured-model",
-            answer: index === 1 ? null : "Example helps teams share reports.",
+            answer: missing(index) ? null : "Example helps teams share reports.",
             web_search_used: index === 1 ? null : scenario === 'changed_receipt' ? false : scenario === 'lost_ack' ? true : null,
             search_queries: index === 1 ? [] : ['report sharing', 'report sharing', 'q'.repeat(501), ...Array.from({ length: 21 }, (_, i) => 'report tool ' + i)],
             citations: index === 1 ? [] : [{ url: "https://example.com/reports", title: "Sharing reports" }],
             retrieved_sources: index === 1 ? null : scenario === 'lost_ack' ? undefined : [
               { url: "https://research.example.org/tools", title: "Research tools", secret: "internal" },
               { url: "https://example.com/reports" }, { url: "http://127.0.0.1" }, { url: "javascript:bad" }],
-            observed_at: "2026-10-08T08:00:00Z" })) };
+            observed_at: scenario === "mixed_offsets"
+              ? ["2026-10-08T09:00:00+05:30", "2026-10-08T05:00:00-04:00"][index]
+              : "2026-10-08T08:00:00Z" })) };
       } else { assert.equal(path, "/jobs/" + remote); data = accepted; }
       response.setHeader("Content-Type", "application/json"); response.end(JSON.stringify({ data, ...(meta ? { meta } : {}) }));
     });
@@ -93,6 +97,20 @@ for (const scenario of ["lost_ack", "changed_receipt", "foreign_question", "canc
       assert.equal(store.observations(project.id).length, 0);
       store.updateProject(project.id, { ...project, prompts: ["A later project edit must not change this check."] });
       runner.resume(job.id, true); await runner.tick();
+      if (scenario === "mixed_offsets") {
+        const completed = store.job(job.id);
+        assert.equal(completed.status, "completed");
+        assert.equal(completed.spentUsd, 0.2);
+        assert.equal(purchases, 1);
+        const summary = portableJobResult(completed);
+        assert.equal(summary?.collectionCompletedAt, "2026-10-08T09:00:00.000Z");
+        assert.equal(summary?.metrics.completed, 2);
+        assert.deepEqual(summary?.reportedPrompts, prompts);
+        const restored = importProject(store, exportProject(store, project.id));
+        assert.deepEqual(portableJobResult(store.jobs(restored.project.id)[0]), summary);
+        assert.equal(store.observations(restored.project.id).length, 2);
+        return;
+      }
       if (scenario.startsWith("cancel")) {
         assert.equal(store.job(job.id).error, "waiting");
         await runner.cancel(job.id);

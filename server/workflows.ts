@@ -26,6 +26,7 @@ import { prompts } from "./prompts.js";
 import { discoverQuestions, discoverCompetitors } from "./discovery.js";
 import { consoleContent } from "./console-content.js";
 import { consoleCompetitors } from "./console-competitors.js";
+import { brandAtCheck, sameComparison } from "./portable-reviews.js";
 import { consoleOpportunities } from "./console-opportunities.js";
 import { consoleMeasurement, collectCancelledMeasurement } from "./console-measurement.js";
 import { cancelConsoleManaged, managedStep, pendingEstimate } from "./console-managed.js";
@@ -438,7 +439,7 @@ export class Runner {
         }
         const error = e instanceof ProviderError ? e.code : "workflow";
         this.store.updateJob(job.id, {
-          status: e instanceof ProviderError && !["estimate_expired", "retention_expired", "recommendation_changed"].includes(error) ? "paused" : "failed",
+          status: e instanceof ProviderError && !["estimate_expired", "retention_expired", "recommendation_changed", "scope_changed"].includes(error) ? "paused" : "failed",
           error,
           progress:
             e instanceof ProviderError
@@ -489,8 +490,22 @@ export class Runner {
       const measurement = this.store.job(job.measurementJobId!);
       if (measurement.projectId !== project.id || !completedMeasurement(measurement) || !this.store.observations(project.id, measurement.id).length)
         throw new ProviderError("evidence", "Choose a completed visibility check from this website.");
+      // Resume an already prepared review against its original evidence. Never send new business
+      // notes or bind an old check to another Console domain after an edit.
+      const prepared = this.store.step(job.id, job.provider === 'console' ? managedStep(job, 'input') : 'competitor-inputs');
+      const validateReview = () => {
+        if (prepared?.state === 'done') return;
+        const identity = brandAtCheck(this.store, measurement.id);
+        const current = this.store.project(project.id);
+        if (!sameComparison(identity, project) || !sameComparison(identity, current))
+          throw new ProviderError('scope_changed', 'Run a new visibility check with the current brand settings before reviewing website roles.');
+        if (project.knowledge !== current.knowledge)
+          throw new ProviderError('scope_changed', 'Business notes changed. Start a new role review to use the latest notes.');
+      };
+      validateReview();
       if (job.provider === "console") return consoleCompetitors(this, job, project, signal);
       const model = await this.contentModel(job);
+      validateReview();
       return { measurementJobId: measurement.id, ...await discoverCompetitors(this, job, project, model, signal, measurement.id) };
     }
     if (job.kind === "audit") {

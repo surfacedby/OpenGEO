@@ -10,6 +10,9 @@ test('comparison denominators retain uncited answers and deduplicate citations a
   const three = answer('three', 'Which service?', ['https://notrival.example/', 'javascript:alert(1)', 'invalid']);
   const four = answer('four', 'Which service?', ['https://example.com/']);
   const result = competitorComparison([one, two, three, four, one], 'example.com', 'rival.example');
+  const historical = competitorComparison([{ ...one, cited: true }, four], undefined, 'rival.example');
+  assert.equal(historical.both, 1);
+  assert.equal(historical.neither, 1);
   assert.equal(result.total, 4);
   assert.equal(result.own, 2);
   assert.equal(result.other, 2);

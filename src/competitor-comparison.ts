@@ -80,9 +80,9 @@ export function comparisonGrid(rows: Row[]) {
 }
 
 /** All comparison sections count the same unique saved answers, including answers citing neither website. */
-export function competitorComparison(observations: Observation[], ownDomain: string, otherDomain: string) {
+export function competitorComparison(observations: Observation[], ownDomain: string | undefined, otherDomain: string) {
   const answers = [...new Map(observations.map(answer => [answer.id, answer])).values()];
-  const rows = answers.map(answer => ({ answer, own: citesDomain(answer, ownDomain), other: citesDomain(answer, otherDomain) }));
+  const rows = answers.map(answer => ({ answer, own: ownDomain ? citesDomain(answer, ownDomain) : answer.cited, other: citesDomain(answer, otherDomain) }));
   return { rows, ...counts(rows),
     prompts: [...group(rows, 'prompt')].map(([prompt, items]) => ({ prompt, ...counts(items), answers: items.map(row => row.answer) })),
     platforms: [...group(rows, 'platform')].map(([platform, items]) => ({ platform, ...counts(items) })),

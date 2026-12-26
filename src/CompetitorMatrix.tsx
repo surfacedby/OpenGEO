@@ -17,7 +17,7 @@ type Open = (title: string, ids: string[]) => void;
 type TopicGroup = Pick<Topic, 'id' | 'name' | 'prompts'>;
 const countLabel = (n: number) => n + (n === 1 ? ' answer' : ' answers');
 
-export function CompetitorMatrix({ project, answers, sites, topics, reviewed }: { reviewed: DiscoveredWebsite[]; project: Project; answers: Observation[]; sites: (Site & {domain: string})[]; topics: TopicGroup[] }) {
+export function CompetitorMatrix({ project, answers, sites, topics, reviewed }: { reviewed: DiscoveredWebsite[]; project: Pick<Project, 'id' | 'brand'> & { domain?: string }; answers: Observation[]; sites: Site[]; topics: TopicGroup[] }) {
   const choices = recommendedAlternatives(answers, reviewed);
   const [citations, setCitations] = useState(false);
   const recommended = choices.length > 0 && !citations;
@@ -73,7 +73,7 @@ export function CompetitorMatrix({ project, answers, sites, topics, reviewed }: 
     {gaps.length > 0 && <Section className="rival-gaps" title={recommended ? 'Who gets recommended instead?' : 'Which sites get the link instead?'}>
       {gaps.slice(gapIndex * 4, gapIndex * 4 + 4).map(site => <button key={keyFor(site)} onClick={() => open(site.name + (recommended ? ' recommended instead' : ' cited without you'), site.ids)}>
         {site.domain ? <SiteIcon projectId={project.id} domain={site.domain} size={36} /> : <span className="rival-quote" aria-hidden="true"><MessageSquareQuote size={18} /></span>}
-        <span><strong>{site.name}</strong><small>{recommended ? 'Recommended when ' + own.name + ' wasn’t' : 'Cited when ' + own.domain + ' wasn’t'}</small></span>
+        <span><strong>{site.name}</strong><small>{recommended ? 'Recommended when ' + own.name + ' wasn’t' : 'Cited when ' + (own.domain ?? 'your site') + ' wasn’t'}</small></span>
         <span>{countLabel(site.ids.length)}</span><ChevronRight size={15} /></button>)}
       <Pagination page={gapIndex} pageSize={4} total={gaps.length} label={recommended ? 'Recommendation gaps' : 'Citation gaps'} unit={recommended ? 'alternatives' : 'websites'} onChange={setGapPage} />
     </Section>}

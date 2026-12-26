@@ -24,10 +24,15 @@ export function peerRate(point: HistoryPoint, name: string) {
   return count * 100 / point.collected;
 }
 
+/** The Visibility timeline also marks Topic activity. Only actual brand checks can create a brand reading or gap. */
+export function brandHistory(history: HistoryPoint[]) {
+  return history.filter(point => point.topic === undefined);
+}
+
 /** Only trusted numeric fields and timestamps enter the CSV. Customer text stays in the project file. */
 export function historyCsv(history: HistoryPoint[]) {
   return ['Checked (UTC),Requested,Collected,Missing,Presence (%),Named (%),Recommended (%),Cited (%)',
-    ...history.map(row => [new Date(row.at).toISOString(),row.requested,row.collected,row.missing,
+    ...brandHistory(history).map(row => [new Date(row.at).toISOString(),row.requested,row.collected,row.missing,
       ...[row.mentionRate,row.namedRate,row.recommendationRate,row.citationRate].map(n => n == null || row.missing ? '' : n.toFixed(2))].join(','))].join('\r\n') + '\r\n';
 }
 
@@ -36,8 +41,9 @@ export function matching(rows: Answer[], key: Measure) {
 }
 
 export function previousCheck(history: HistoryPoint[], id?: string) {
-  const index = history.findIndex(point => point.jobId === id);
-  return index > 0 && !history[index].missing && !history[index - 1].missing ? history[index - 1] : undefined;
+  const checks = brandHistory(history);
+  const index = checks.findIndex(point => point.jobId === id);
+  return index > 0 && !checks[index].missing && !checks[index - 1].missing ? checks[index - 1] : undefined;
 }
 
 /** Unassigned questions still appear when a website has a mixture of grouped and individual prompts. */

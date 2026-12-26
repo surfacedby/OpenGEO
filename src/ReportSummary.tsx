@@ -3,11 +3,11 @@ import { ArrowRight, FileDown, MessagesSquare, Link, CircleCheck } from 'lucide-
 import type { Presentation } from '../server/presentation';
 import type { PublicObservation as Answer } from '../server/public-results';
 import type { Project } from '../server/contracts';
-import { availableMeasures, matching, measures, previousCheck, historyCsv, peerRate } from './visibility-model';
+import { availableMeasures, brandHistory, matching, measures, previousCheck, historyCsv, peerRate } from './visibility-model';
 import { dateTime, shortDate } from './format';
 
 export function DownloadCSV({ presentation }: {presentation: Presentation}) {
-  if (!presentation.history.length) return null;
+  if (!brandHistory(presentation.history).length) return null;
   function download() {
     const url = URL.createObjectURL(new Blob([historyCsv(presentation.history)], {type:'text/csv;charset=utf-8'}));
     const link = document.createElement('a');
@@ -31,7 +31,7 @@ export function ReportSummary({project, presentation, observations, measurementI
   const count = matching(observations, lead).length;
   const peer = lead === 'recommendationRate' && current?.otherChoices?.[0];
   const comparison = peer ? peer.name : measures.citationRate.name;
-  const points = history.slice(-16);
+  const points = brandHistory(history).slice(-16);
   const chart = useRef<HTMLDivElement>(null);
   const latestId = points.at(-1)?.jobId;
   useLayoutEffect(() => {

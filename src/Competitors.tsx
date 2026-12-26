@@ -12,7 +12,7 @@ import { Select } from './Select';
 import { SiteIcon } from './SiteIcon';
 import { CompetitorProfile } from './CompetitorProfile';
 import type { AlternativePassage } from '../server/named-alternatives';
-type Observation = PublicObservation & { picks?: AlternativePassage[] };
+type Observation = PublicObservation & { picks?: AlternativePassage[]; checkedBrand?: Pick<Project, 'brand' | 'domain'> & { matchesProject: boolean } };
 import { AnswerCard } from './DataPresentation';
 import { websiteCategoryLabels } from './website-category';
 import { platformLabel, ProviderIcon } from './provider-ui';
@@ -38,7 +38,8 @@ export function Competitors({ project, jobs, review, run, activity, scope, topic
   const preferred = checks.find(job => job.id === scope?.checkId) ?? checks.find(completedBrandMeasurement) ?? checks[0];
   const [checkId, setCheckId] = useState('');
   const check = checks.find(job => job.id === checkId) ?? preferred;
-  const saved = useApiResource<Observation[]>(check ? '/projects/' + project.id + '/checks/' + check.id + '/answers?alternatives=1' : null, check?.status ?? '');
+  const saved = useApiResource<Observation[]>(check ? '/projects/' + project.id + '/checks/' + check.id + '/answers?alternatives=1' : null,
+    JSON.stringify([check?.status, project.brand, project.domain, project.locale, project.aliases]));
   const prompts = scope && new Set(scope.prompts);
   const savedAnswers = [...new Map((saved.data ?? []).filter(row => !prompts || prompts.has(row.prompt)).map(answer => [answer.id, answer])).values()];
   const loading = saved.loading && !saved.data;
@@ -80,17 +81,24 @@ export function Competitors({ project, jobs, review, run, activity, scope, topic
     ...site, domain: hostname(site.domain), observationIds: site.observationIds.filter(id => byId.has(id)),
   });
   const discovered = (result?.competitors ?? []).filter(site => site.role !== 'reference').map(inView).filter(site => site.observationIds.length);
-  const own = hostname(project.domain);
+  const checkedBrand = savedAnswers[0]?.checkedBrand;
+  const canReview = !loading && !!answers.length && checkedBrand?.matchesProject && !!check && completedMeasurement(check) && !pending;
+  const reviewHint = canReview ? 'Review website roles to see which sites compete with you and which provide information.'
+    : !checkedBrand?.matchesProject ? 'Run a new check with your current brand settings to review these sites.'
+    : pending ? 'Follow the website review above.' : 'Website roles can be reviewed once a check is complete.';
+  const measured = { id: project.id, domain: checkedBrand?.domain, brand: checkedBrand?.brand ?? 'The tracked brand' };
+  const own = measured.domain ? hostname(measured.domain) : undefined;
+  const ownIds = own ? coverage(own) : answers.filter(answer => answer.cited).map(answer => answer.id);
   const tracked = new Set(project.competitors.map(hostname).filter(domain => domain !== own));
   const references = new Map((result?.references ?? []).map(inView).filter(site => site.observationIds.length).map(site => [hostname(site.domain), site]));
   const unreviewed = new Map<string, DiscoveredWebsite>();
   const alternatives = new Map(discovered.map(site => [hostname(site.domain), site]));
-  alternatives.delete(own);
+  if (own) alternatives.delete(own);
   for (const domain of tracked) if (domain && !alternatives.has(domain) && references.get(domain)?.role !== 'reference')
     alternatives.set(domain, { name: domain, domain, observationIds: [], reason: 'Added to your comparison. Its role has not been confirmed in this check.' });
-  const reviewedDomains = [hostname(project.domain), ...discovered.map(site => hostname(site.domain)), ...references.keys()];
+  const reviewedDomains = [...(own ? [own] : []), ...discovered.map(site => hostname(site.domain)), ...references.keys()];
   for (const domain of cited.keys()) if (!reviewedDomains.some(known => domain === known || domain.endsWith('.' + known)))
-    unreviewed.set(domain, { name: domain, domain, observationIds: coverage(domain), reason: 'Cited in this check. Review its role to distinguish a reference from a competing offering.' });
+    unreviewed.set(domain, { name: domain, domain, observationIds: coverage(domain), reason: 'This site was cited in a saved answer. Its role is unconfirmed.' });
   const candidates = discovered.filter(site => !tracked.has(hostname(site.domain)));
   const filtered = !!query || category !== 'all';
   const rows = [...(tab === 'competitors' ? alternatives : tab === 'references' ? references : unreviewed).values()].filter(site => (category === 'all' || (site.category ?? 'unclassified') === category) && (site.name + ' ' + site.domain).toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => coverage(b.domain).length - coverage(a.domain).length || a.name.localeCompare(b.name));
@@ -113,25 +121,27 @@ export function Competitors({ project, jobs, review, run, activity, scope, topic
         {platforms.length > 0 && <Select label="Comparison platform" compact searchable={false} value={selectedPlatform} onChange={value => { setPlatform(value); setDetail(null); setSelected([]); }} options={[{ value: 'all', label: 'All platforms' }, ...platforms.map(value => ({ value, label: platformLabel(value), icon: <ProviderIcon provider={value} size={16} /> }))]} />}
       </div>
       {answers.length > 0 && <p>{answers.length} saved {answers.length === 1 ? 'answer' : 'answers'}.
-        {namedAnswers.length > 0 && <> {project.brand} was named in {namedAnswers.filter(answer => answer.namedInAnswer).length} of {namedAnswers.length}.</>}
+        {namedAnswers.length > 0 && <> {measured.brand} was named in {namedAnswers.filter(answer => answer.namedInAnswer).length} of {namedAnswers.length}.</>}
         {recommendations.length > 0 && <> Explicitly recommended in {recommendations.filter(answer => answer.explicitRecommendation).length} of {recommendations.length}.</>}
+        {!checkedBrand && <> The original brand settings weren’t saved. These counts use the results recorded at the time.</>}
+        {!checkedBrand?.matchesProject && <> Run a new check with the current brand settings to review website roles.</>}
       </p>}
     </section>
     {saved.error && <div className="inline-error" role="alert">{saved.error}<button className="secondary compact" onClick={saved.retry}>Try again</button></div>}
     {error && <div className="inline-error" role="alert">{error}</div>}
-    {check && !completedMeasurement(check) && <p className="competitor-progress">This check is incomplete. You can explore its saved answers; website role review becomes available when collection finishes.</p>}
-    {answers.length > 0 && <CompetitorMatrix key={JSON.stringify([project.id, check?.id, selectedPlatform, scope?.prompts])} project={project} answers={answers} reviewed={discovered} topics={scope ? [] : topics}
-      sites={[{ domain: own, name: own, ids: coverage(own) }, ...[...alternatives]
+    {check && !completedMeasurement(check) && <p className="competitor-progress">This check is incomplete. You can still explore its saved answers.</p>}
+    {answers.length > 0 && <CompetitorMatrix key={JSON.stringify([project.id, check?.id, selectedPlatform, scope?.prompts])} project={measured} answers={answers} reviewed={discovered} topics={scope ? [] : topics}
+      sites={[{ domain: own, name: own ?? 'Tracked website', ids: ownIds }, ...[...alternatives]
         .filter(([domain]) => domain && (tracked.has(domain) || coverage(domain).length))
         .map(([domain, site]) => ({ domain, name: domain, category: site.category, ids: coverage(domain) }))]} />}
     {(!saved.error || saved.data) && <section className="panel competitor-ranking">
       <div className="competitor-toolbar"><div className="segmented-control" role="group" aria-label="Website roles"><button aria-pressed={tab === 'competitors'} onClick={() => { setTab('competitors'); setDetail(null); }}><Users size={14} />Competitors <span>{alternatives.size}</span></button><button aria-pressed={tab === 'references'} onClick={() => { setTab('references'); setDetail(null); }}><BookOpen size={14} />References <span>{references.size}</span></button><button aria-pressed={tab === 'unreviewed'} onClick={() => { setTab('unreviewed'); setDetail(null); }}><Search size={14} />To review <span>{unreviewed.size}</span></button></div>
         <label className="search"><Search size={15} /><input aria-label="Search comparison websites" placeholder="Find a website" value={query} onChange={event => setQuery(event.target.value)} /></label>
         <Select label="Website type" compact searchable={false} value={category} onChange={setCategory} options={[{ value: 'all', label: 'All website types' }, ...Object.entries(websiteCategoryLabels).map(([value, label]) => ({ value, label })), { value: 'unclassified', label: 'Not classified' }]} />
-        <button className="secondary compact" disabled={loading || !answers.length || !check || !completedMeasurement(check) || !!pending} onClick={() => check && review(check.id)}><RefreshCw size={14} />Review website roles</button></div>
+        <button className="secondary compact" disabled={!canReview} onClick={() => check && review(check.id)}><RefreshCw size={14} />Review website roles</button></div>
       {pending && activity(pending)}
       {tab === 'references' && <div className="competitor-table-intro"><p>These websites supply cited information. Citation frequency alone does not establish authority or competition.</p></div>}
-      {tab === 'unreviewed' && <div className="competitor-table-intro"><p>These websites were cited, but their role is unconfirmed. Review website roles to identify competing offerings and references.</p></div>}
+      {tab === 'unreviewed' && <div className="competitor-table-intro"><p>These websites were cited, but their role is unconfirmed. {reviewHint}</p></div>}
       {tab === 'competitors' && candidates.length > 0 && <div className="competitor-discovery-heading"><h3>Discover competitors</h3><button className="primary compact" disabled={saving || !selected.length} onClick={() => void save([...project.competitors, ...selected], 'Competitors added to your comparison.')}><Plus size={14} />Add selected competitors</button></div>}
       <div className="competitor-ranking-head"><span>Website</span><span>Why it appears</span><span>Cited answers</span><span /></div>
       {loading ? <div className="analytics-empty" role="status">Loading saved answers...</div> : rows.length ? rows.map(site => {
@@ -150,10 +160,10 @@ export function Competitors({ project, jobs, review, run, activity, scope, topic
           <div className="competitor-rate"><strong>{rate === null ? 'No data' : rate.toFixed(0) + '%'}</strong><span>{ids.length} / {answers.length} {answers.length === 1 ? 'answer' : 'answers'}</span><div><i style={{ width: (rate ?? 0) + '%' }} /></div></div>
           <button className="secondary compact" disabled={!ids.length && !site.observationIds.length} aria-label={'View answers for ' + site.name} onClick={() => setDetail(detail === site.domain ? null : site.domain)}><ArrowRight size={16} /></button>
         </div>;
-      }) : <EmptyState icon={Users} title={filtered ? 'No matching websites' : answers.length ? tab === 'competitors' ? (named.length ? 'No verified competitor websites in this check' : 'No competitors confirmed yet') : tab === 'references' ? 'No cited references in this check' : 'All cited websites have a reviewed role' : 'Start with a visibility check'} action={filtered ? <button className="secondary" onClick={() => { setQuery(''); setCategory('all'); }}>Clear filters</button> : undefined}>{filtered ? 'Try another website type or name, or clear the filters to see this group.' : answers.length ? tab === 'unreviewed' ? 'Explore competitors and references to read the supporting answers.' : 'Review website roles using your connected analysis provider, or add a competitor you already know below.' : 'Your saved answers will show which websites appear for your customers\' questions. You can add known competitors to your comparison list below.'}</EmptyState>}
+      }) : <EmptyState icon={Users} title={filtered ? 'No matching websites' : answers.length ? tab === 'competitors' ? (named.length ? 'No verified competitor websites in this check' : 'No competitors confirmed yet') : tab === 'references' ? 'No cited references in this check' : 'All cited websites have a reviewed role' : 'Start with a visibility check'} action={filtered ? <button className="secondary" onClick={() => { setQuery(''); setCategory('all'); }}>Clear filters</button> : undefined}>{filtered ? 'Try another website type or name, or clear the filters to see this group.' : answers.length ? tab === 'unreviewed' ? 'Explore competitors and references to read the supporting answers.' : reviewHint : 'Your saved answers will show which websites appear for your customers\' questions. You can add known competitors to your comparison list below.'}</EmptyState>}
       <p className="competitor-footnote">Citation rate counts answers linking to a website. Recommendations require an explicit endorsement. All values use {selectedPlatform === 'all' ? 'all platforms' : platformLabel(selectedPlatform)} in the selected check. Website role review covers the complete check.</p>
     </section>}
-    {inspected && <CompetitorProfile key={inspected.domain} site={inspected} project={project} answers={answers} close={() => setDetail(null)} />}
+    {inspected && <CompetitorProfile key={inspected.domain} site={inspected} project={measured} answers={answers} close={() => setDetail(null)} />}
     {tab === 'competitors' && named.length > 0 && (category === 'all' || category === 'unclassified') && <section className="panel competitor-ranking">
       <div className="panel-heading"><h2>Recommended by name</h2></div>
       <p className="small">These answers recommend a name without a verified website. Open a passage to see what the name refers to.</p>

@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { websiteCategories, type Job } from './contracts.js';
+import { projectInput, websiteCategories, type Job, type Observation } from './contracts.js';
+import { supportedAlternatives, type AlternativePassage } from './named-alternatives.js';
+import type { Store } from './storage.js';
 import { isPublicEvidenceUrl, publicUrl } from './network.js';
 import { completedAnalysisResult } from './portable-results.js';
 
@@ -15,14 +17,86 @@ const discovery = z.object({
     pageIds: z.array(id), sources: z.array(z.object({ url, title: z.string(), observed_at: z.string().datetime({ offset: true }).optional() })),
   })),
 });
+const domain = z.string().refine(value => {
+  try { return publicUrl(value).hostname === value; } catch { return false; }
+});
 const reviewedSite = z.object({
-  name: z.string(), domain: z.string().refine(value => {
-    try { return publicUrl(value).hostname === value; } catch { return false; }
-  }), observationIds: z.array(id), role: z.enum(['competitor', 'reference', 'both']).optional(),
+  name: z.string(), domain, observationIds: z.array(id), role: z.enum(['competitor', 'reference', 'both']).optional(),
   reason: z.string().optional(), category: z.enum(websiteCategories).optional(),
   categoryEvidence: z.object({ observationId: id, source: z.enum(['answer', 'citation']), quote: z.string(), url: url.optional() }).optional(),
 });
 const roles = z.object({ competitors: z.array(reviewedSite), references: z.array(reviewedSite) });
+
+// A comparison needs a brand identity, never the original private notes or a reconstructed prompt plan.
+const answerLocale = projectInput.shape.locale.removeDefault();
+const comparison = z.object({
+  brand: projectInput.shape.brand, domain: domain.and(projectInput.shape.domain),
+  aliases: projectInput.shape.aliases.removeDefault(), locale: answerLocale,
+});
+const savedComparison = comparison.strict().optional();
+type Comparison = z.infer<typeof comparison>;
+export const comparisonStep = 'comparison-context';
+export function brandAtCheck(store: Store, check: string) {
+  const snapshot = store.step(check, 'project') ?? store.step(check, comparisonStep);
+  return snapshot?.state === 'done' && snapshot.body ? comparison.safeParse(JSON.parse(snapshot.body)).data : undefined;
+}
+
+export function comparisonForAnswer(context: Comparison, answer: Pick<Observation, 'locale'>) {
+  const locale = answerLocale.safeParse(answer.locale ?? context.locale);
+  return locale.success ? { ...context, locale: locale.data } : undefined;
+}
+
+export function sameComparison(context: Comparison | undefined, project: Comparison) {
+  return !!context && context.brand === project.brand && context.domain === project.domain &&
+    context.locale === project.locale && context.aliases.length === project.aliases.length &&
+    context.aliases.every((name, index) => name === project.aliases[index]);
+}
+
+const passages = z.array(z.object({
+  name: z.string().trim().min(2).max(100), observationId: id, quote: z.string().trim().min(4).max(1000),
+}).strict());
+type Evidence = Pick<Observation, 'id' | 'jobId' | 'locale' | 'answer' | 'citations'>;
+
+/** A review can follow a check in a separate job. Resolve original IDs before any are remapped. */
+export function portableComparisons(jobs: ReviewJob[], observations: Evidence[], source?: Store) {
+  const contexts = new Map<string, Comparison>(), alternatives = new Map<string, AlternativePassage[]>();
+  for (const job of jobs) {
+    const measured = job.kind === 'measure' || job.kind === 'recheck';
+    const saved = (job.result as { comparisonContext?: unknown } | null)?.comparisonContext;
+    if (!source && saved !== undefined && !measured) throw new Error('Only a visibility check can carry comparison settings.');
+    if (!measured) continue;
+    const context = source ? brandAtCheck(source, job.id) : savedComparison.parse(saved);
+    if (context) contexts.set(job.id, context);
+  }
+  const answers = new Map(observations.map(row => [row.id, row]));
+  for (const job of jobs) {
+    const raw = (job.result as { namedAlternatives?: unknown } | null)?.namedAlternatives;
+    if (raw === undefined) continue;
+    const review = portableReview(job);
+    if (!review || !('competitors' in review)) {
+      if (source) continue;
+      throw new Error('Named alternatives require a completed competitor review.');
+    }
+    const check = review.measurementJobId ?? job.id, context = contexts.get(check);
+    const grouped = new Map<string, AlternativePassage[]>();
+    const candidates = passages.parse(raw);
+    for (const item of candidates) {
+      const group = grouped.get(item.observationId);
+      if (group) group.push(item); else grouped.set(item.observationId, [item]);
+    }
+    const supported: AlternativePassage[] = [];
+    for (const [answerId, group] of grouped) {
+      const answer = answers.get(answerId);
+      if (!context || !answer || answer.jobId !== check) continue;
+      const identity = comparisonForAnswer(context, answer);
+      if (identity) supported.push(...supportedAlternatives(identity, [answer], group));
+    }
+    if (!source && supported.length !== candidates.length)
+      throw new Error('A named alternative lacks a matching answer and complete supporting passage from this check.');
+    if (supported.length) alternatives.set(job.id, supported);
+  }
+  return { contexts, alternatives };
+}
 
 /** Only user-facing reviews cross the backup boundary. Their links follow the evidence into the new workspace. */
 export function portableReview(job: ReviewJob, reference: Reference = value => value) {
