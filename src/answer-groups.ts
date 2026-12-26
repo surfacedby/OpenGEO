@@ -54,5 +54,5 @@ export function signal(answer: Observation) {
   if (answer.namedInAnswer === true) return { tone: 'named', label: 'Named in answer' };
   if (answer.cited) return { tone: 'cited', label: 'Website cited' };
   if (answer.mentioned) return { tone: 'named', label: 'Brand present' };
-  return { tone: 'absent', label: answer.ambiguousName ? 'Name unconfirmed' : 'Not detected' };
+  return { tone: 'absent', label: answer.ambiguousName ? 'Name unconfirmed' : 'Not mentioned' };
 }

@@ -196,7 +196,7 @@ function accessPage(mode: "login" | "logout", csrf: string, error = "") {
       ${login ? `<label for="key">Workspace access key</label>
         <input id="key" name="key" type="password" autocomplete="current-password" required minlength="64" maxlength="64" spellcheck="false" autocapitalize="none"${error ? ' aria-describedby="error"' : ""}>` : ""}
       ${error ? `<p role="alert" id="error">${escapeHtml(error)}</p>` : ""}
-      <button class="access-submit">${login ? "Sign in" : "Lock workspace"}</button>
+      <button class="access-submit">${login ? "Sign in" : "Lock this browser"}</button>
     </form>
     ${login ? '<p class="access-note">Keep this key private. Anyone with it can use shared projects and connected accounts.</p>' : '<a class="access-back" href="/">Return to workspace</a>'}`);
 }

@@ -64,6 +64,7 @@ export function AuditPages({ checkId, revision, projectId, run }: { checkId: str
       { value: 'excluded', label: 'Not for search', count: counts?.excluded },
     ]} /></div>
     <div id="website-pages" role="tabpanel" className="pages-hub">
+      {tab === 'attention' && <p className="small">Unavailable pages and pages with unresolved checks. Pages excluded from search are listed separately.</p>}
       <Toolbar actions={<Select label="Group pages" compact searchable={false} value={grouping} onChange={value => { setGrouping(value); setGroupPage(0); setCategory(''); }} options={[{ value: 'type', label: 'Group by page type' }, { value: 'folder', label: 'Group by folder' }, { value: 'none', label: 'No grouping' }]} />}>
         <label className="search"><Search size={16} /><input aria-label="Search audited pages" placeholder="Find a page" maxLength={300} value={query} onChange={event => { setQuery(event.target.value); setGroupPage(0); setCategory(''); }} /></label>
       </Toolbar>
@@ -73,7 +74,7 @@ export function AuditPages({ checkId, revision, projectId, run }: { checkId: str
       {groups?.map(group => <PageGroup key={JSON.stringify([grouping, tab, query, category, group.name])} label={grouping === 'type' ? pageTypeLabels[group.name as keyof typeof pageTypeLabels] : group.name} group={group} path={base + '?' + new URLSearchParams({ query, tab, grouping, group: group.name })} revision={revision} open={setSelected} />)}
       {request.data && <Pagination page={groupPage} total={request.data.groupCount} pageSize={20} label="Page groups" unit="groups" onChange={next => { setGroupPage(next); focusResults(catalog.current); }} />}
       {request.data && !request.data.total && <EmptyState icon={FileText} title={query ? 'No matching pages' : tab === 'attention' ? 'No open issues on these public pages' : tab === 'unavailable' ? 'No unavailable pages in this audit' : tab === 'excluded' ? 'No search exclusions found' : 'Your pages will appear here'} action={query ? <button className="secondary" onClick={() => setQuery('')}>Clear search</button> : tab !== 'all' ? <button className="secondary" onClick={() => changeTab('all')}>Show all pages</button> : undefined}>
-        {query ? 'Try a different page title or address.' : 'This view reflects the pages checked on your device. It does not measure visits or prove that AI can read every page.'}
+        {query ? 'Try a different page title or address.' : 'This view includes only pages OpenGEO checked. It does not measure visits or prove that AI can read every page.'}
       </EmptyState>}
     </div>
     </section>

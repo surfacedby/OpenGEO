@@ -73,6 +73,7 @@
 .audit-essentials strong { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 
 /* Visibility chart */
+.visibility-heading > .choice { width: min(220px, 100%); }
 .visibility-chart { padding: 16px 20px 0; flex: 1; display: flex; flex-direction: column; }
 .visibility-chart > svg { width: 100%; height: 205px; min-height: 205px; flex: none; display: block; overflow: visible; }
 .visibility-chart svg text { font: 12px var(--font); fill: var(--muted); }
@@ -83,7 +84,8 @@
 .chart-legend button:hover { background: var(--surface-2); }
 .chart-legend button[aria-pressed="false"] { color: var(--muted); background: var(--surface-2); }
 .chart-legend strong { font-weight: 600; margin-left: 4px; font-variant-numeric: tabular-nums; }
-.chart-legend i { width: 16px; height: 3px; border-radius: 2px; flex: none; }
+.chart-legend i { width: 18px; border-top: 3px solid; flex: none; }
+.chart-legend button + button i { border-top-style: dashed; }
 .chart-end-label text { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .chart-end-label { pointer-events: none; }
 .chart-readout { display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: center; padding: 12px 0; border-top: 1px solid var(--divider); margin: 12px 0 0; min-height: 36px; font-size: 13px; color: var(--muted); }
@@ -96,7 +98,8 @@
 .chart-legend button:focus-visible, .chart-scrubber input:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .chart-note { font-size: 12px; color: var(--muted); line-height: 1.5; margin: 0 0 10px; }
 .chart-data { border-top: 1px solid var(--divider); font-size: 13px; margin: 0 -20px; padding: 4px 20px; }
-.chart-data td, .chart-data th { white-space: nowrap; }
+.chart-data th, .chart-data td { white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.chart-data td small { display: block; color: var(--muted); }
 .chart-data .table-wrap { margin: 4px -20px 0; }
 .table-note { padding: 10px 20px; margin: 0; border-top: 1px solid var(--divider); background: var(--surface-2); }
 .analytics-empty { padding: 28px 20px; color: var(--muted); font-size: 13px; }
@@ -196,8 +199,11 @@
   .analytics-toolbar { padding: 10px 14px; }
   .analytics-toolbar .search, .analytics-panel .panel-heading .search { width: 100%; }
   .visibility-chart { padding: 12px 14px 0; }
+  .visibility-heading > .choice { width: 100%; }
   .chart-data { margin: 0 -14px; padding: 4px 14px; }
   .chart-data .table-wrap { margin: 4px -14px 0; }
+  .chart-data th, .chart-data td { padding: 10px 6px; font-size: 12px; }
+  .chart-data td:nth-child(2), .chart-data td:nth-child(3) { white-space: nowrap; }
   .citation-comparison, .collection-coverage { padding: 14px; }
   .analytics-table td, .analytics-table th { padding: 10px 14px; }
   .rate-track { width: 40px; }

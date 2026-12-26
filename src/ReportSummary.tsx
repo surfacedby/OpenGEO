@@ -4,7 +4,8 @@ import type { Presentation } from '../server/presentation';
 import type { PublicObservation as Answer } from '../server/public-results';
 import type { Project } from '../server/contracts';
 import { availableMeasures, brandHistory, matching, measures, previousCheck, historyCsv, peerRate } from './visibility-model';
-import { dateTime, shortDate } from './format';
+import { dateTime, percent, shortDate } from './format';
+import { CheckRateTable } from './CheckRateTable';
 
 export function DownloadCSV({ presentation }: {presentation: Presentation}) {
   if (!brandHistory(presentation.history).length) return null;
@@ -30,10 +31,15 @@ export function ReportSummary({project, presentation, observations, measurementI
   const lead = options.includes('recommendationRate') ? 'recommendationRate' : options[0];
   const count = matching(observations, lead).length;
   const peer = lead === 'recommendationRate' && current?.otherChoices?.[0];
-  const comparison = peer ? peer.name : measures.citationRate.name;
-  const points = brandHistory(history).slice(-16);
+  const first = peer ? project.brand : measures[lead].name;
+  const second = peer ? peer.name : measures.citationRate.name;
+  const points = brandHistory(history).slice(-16).map(point => ({
+    point,
+    value: point[lead] ?? null,
+    comparison: peer ? peerRate(point, peer.name) : point.citationRate,
+  }));
   const chart = useRef<HTMLDivElement>(null);
-  const latestId = points.at(-1)?.jobId;
+  const latestId = points.at(-1)?.point.jobId;
   useLayoutEffect(() => {
     const viewport = chart.current;
     if (!viewport) return;
@@ -58,17 +64,28 @@ export function ReportSummary({project, presentation, observations, measurementI
     </section>
     {points.length >= 2 && <section className="studio-panel report-history">
       <header><h2>{peer ? 'How often each name was recommended' : 'How often you appeared in answers'}</h2></header>
-      <div className="trend-tools"><span><i />{peer ? project.brand : measures[lead].name}</span><span><i className="secondary-key" />{comparison}</span></div>
-      <div ref={chart} className="report-scroll" role="region" aria-label="History by check, most recent on the right" tabIndex={0}><div className="report-bars-by-check">
-        {points.map(p => {
-          const value = p[lead], second = peer ? peerRate(p, peer.name) : p.citationRate;
-          const description = dateTime(p.at) + (value == null || second == null ? ' · Incomplete data' : ' · ' + measures[lead].name + ' ' + Math.round(value) + '%, ' + comparison + ' ' + Math.round(second) + '%');
-          return <div key={p.jobId} aria-label={description} title={description} role="img">
-            {value != null && second != null ? <><i style={{height:value+'%'}}/><i style={{height:second+'%'}}/></> : <small>Gap</small>}
-            <span>{shortDate(p.at)}</span>
-          </div>;
-        })}
-      </div></div>
+      <div className="trend-tools"><span><i />{first}</span><span><i className="secondary-key" />{second}</span></div>
+      <div className="report-plot">
+        <div className="report-scale" aria-hidden="true">
+          {[100, 75, 50, 25, 0].map(tick => <span key={tick}>{tick}%</span>)}
+        </div>
+        <div ref={chart} className="report-scroll" role="region" aria-label="History by check, most recent on the right" tabIndex={0}>
+          <div className="report-bars-by-check">
+            {points.map(({ point, value, comparison }) => {
+              const description = [dateTime(point.at), first + ' ' + percent(value), second + ' ' + percent(comparison)].join(' · ');
+              return <div key={point.jobId} aria-label={description} title={description} role="img">
+                {value == null || comparison == null ? <small>Gap</small>
+                  : value === 0 && comparison === 0 ? <small>Both 0%</small>
+                  : <><i style={{height:value+'%'}}/><i style={{height:comparison+'%'}}/></>}
+                <span className="report-day">{shortDate(point.at)}</span>
+              </div>;
+            })}
+          </div>
+        </div>
+      </div>
+      {points.some(row => row.value == null || row.comparison == null) &&
+        <p className="chart-note">A gap means this check lacks a complete pair of rates. View the data to see which rates were recorded.</p>}
+      <CheckRateTable caption={peer ? 'Recommendations by check' : 'Visibility by check'} first={first} second={second} rows={points} />
     </section>}
     <section className="studio-panel report-summary">
       <header><h2>{previous ? 'Change since ' + shortDate(previous.at) : 'Results by measure'}</h2></header>

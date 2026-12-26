@@ -63,7 +63,7 @@ test('brand journey separates prompts and results, saves edits and confirms dele
     assert.equal(store.project(project.id).strictBrandMatching, true);
     assert.deepEqual(store.project(project.id).prompts, ['What does Example Domain offer?']);
     await page.getByRole('button', { name: 'App settings', exact: true }).click();
-    await expect(page.getByText('Applies to every brand on this device')).toBeVisible();
+    await expect(page.getByText('Applies to every brand in this workspace')).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Brand name', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Visibility', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Visibility', exact: true, level: 1 })).toBeVisible();
@@ -153,6 +153,15 @@ test('adding a second website preserves the first one and restores unfinished qu
     await button('Cancel website setup').click();
     await expect(overview).toBeVisible();
     await page.setViewportSize({ width: 320, height: 700 });
+    const mobileSite = button('Mobile website').locator('span').last();
+    await expect(mobileSite).toHaveText(first.domain);
+    assert.equal(await mobileSite.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight), true);
+    await button('Open navigation').click();
+    const navigation = page.getByRole('dialog', { name: 'Navigate workspace' });
+    await expect(navigation.getByRole('button', { name: 'Manage connections' })).toBeVisible();
+    await navigation.getByRole('button', { name: 'Refresh workspace' }).click();
+    await expect(navigation).toHaveCount(0);
+    await expect(overview).toBeVisible();
     await button('Add website on mobile').click();
     await expect(website).toBeFocused();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);

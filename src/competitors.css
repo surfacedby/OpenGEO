@@ -123,6 +123,7 @@
 .rival-grid th span > * { flex: none; }
 .rival-grid button { width: 100%; padding: 8px 4px; overflow-wrap: anywhere; border-radius: var(--radius-sm); font-size: 13px; font-weight: 500; }
 .rival-grid th button { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; color: var(--muted); padding-block: 0; line-height: 1.45; }
+.rival-grid th button[aria-pressed=true] { background: var(--primary-50); color: var(--primary-text); }
 .rival-grid button:hover, .rival-grid button:focus-visible { box-shadow: inset 0 0 0 2px var(--primary-200); }
 .rival-matrix [data-result="ownOnly"] { background: #6648df; color: white; }
 .rival-matrix [data-result="both"] { background: linear-gradient(125deg, #6040d1 50%, #086b84 50%); color: white; }

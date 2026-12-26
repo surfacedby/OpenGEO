@@ -10,7 +10,7 @@ import { jobInput, projectInput } from '../server/contracts.js';
 import { Scheduler } from '../server/scheduler.js';
 import { Store } from '../server/storage.js';
 import { Vault } from '../server/vault.js';
-import { navigate } from '../scripts/ui-navigation.js';
+import { navigate, refreshWorkspace } from '../scripts/ui-navigation.js';
 
 test('An unconfirmed Console check offers review without offering to start it again', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'opengeo-console-review-'));
@@ -63,7 +63,7 @@ test('An unconfirmed Console check offers review without offering to start it ag
     await expect(card.getByRole('heading', { name: 'Check needs review' })).toHaveCount(0);
 
     store.updateJob(job.id, { status: 'cancelled', error: 'cancel_remote' });
-    await page.getByRole('button', { name: 'Refresh workspace' }).click();
+    await refreshWorkspace(page);
     await card.getByRole('button', { name: 'Check cancellation' }).click();
     await expect(card.getByRole('heading', { name: 'Check needs review' })).toBeVisible();
     assert.deepEqual(mutations, []);
@@ -80,7 +80,7 @@ test('An unconfirmed Console check offers review without offering to start it ag
     scheduler.add({ job: { projectId: project.id, provider: 'openrouter', kind: 'recheck', maxCostUsd: 1 },
       frequency: 'daily', hour: 5, timezone: 'UTC', monthlyBudgetUsd: 10 });
     vault.set('openrouter', { key: 'synthetic-second' });
-    await page.getByRole('button', { name: 'Refresh workspace' }).click();
+    await refreshWorkspace(page);
     const changed = page.locator('.job').filter({ hasText: 'Your connection changed.' });
     await changed.getByRole('button', { name: 'Resume', exact: true }).click();
     const consent = changed.getByRole('checkbox', { name: /current OpenRouter connection/ });
@@ -110,7 +110,7 @@ test('An unconfirmed Console check offers review without offering to start it ag
     store.setStep(priced.id, 'console-content-estimate', 'done', { id: randomUUID(), operation: 'content',
       domain_id: randomUUID(), estimated_credits: 3, estimated_usd: '0.000003', expires_at: new Date(Date.now() + 3600000).toISOString() });
     store.updateJob(priced.id, { status: 'paused', error: 'approval', progress: 'Review the saved price before starting.' });
-    await page.getByRole('button', { name: 'Refresh workspace' }).click();
+    await refreshWorkspace(page);
     await navigate(page, 'Content');
     await page.getByRole('button', { name: 'Review price' }).click();
     const review = page.locator('.job .resume-review');

@@ -105,7 +105,7 @@ try {
   }, origin);
   await hostile.waitForURL(origin + "/logout"); await hostile.getByText("Cross-origin request refused", { exact: false }).waitFor(); await hostile.close();
   assert.equal((await request("/api/projects", { headers: { cookie: session.name + "=" + session.value } })).status, 200);
-  await page.goto(origin + "/logout"); await page.getByRole("button", { name: "Lock workspace", exact: true }).click(); await page.waitForURL(origin + "/login");
+  await page.goto(origin + "/logout"); await page.getByRole("button", { name: "Lock this browser", exact: true }).click(); await page.waitForURL(origin + "/login");
   assert.equal((await request("/api/projects", { headers: { cookie: session.name + "=" + session.value } })).status, 401);
   await page.getByLabel("Workspace access key").fill(key); await page.getByRole("button", { name: "Sign in", exact: true }).click(); await page.waitForURL(origin + "/");
   writeFileSync(keyFile, randomBytes(32).toString("hex"));

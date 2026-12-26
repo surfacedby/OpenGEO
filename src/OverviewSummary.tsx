@@ -27,7 +27,7 @@ export function overviewCaption(rows: Answer[], missing: number, collecting: boo
 
 function NextStep({project, observations, next, active, pausedAnalysis, analyzing, openAction, evidence, visit}: Dashboard) {
   const prompt = next?.consoleEvidence?.prompt ?? observations.find(row => next?.evidenceIds.includes(row.id))?.prompt;
-  const answers = observations.filter(r => next?.evidenceIds.includes(r.id) || (prompt && r.prompt === prompt));
+  const answers = observations.filter(r => next?.evidenceIds.includes(r.id));
   const missing = observations.filter(row => answerMatches(row, 'absent'));
   const example = prompt ?? (!next && missing[0]?.prompt);
   const rows = next ? answers : missing;
@@ -44,7 +44,7 @@ function NextStep({project, observations, next, active, pausedAnalysis, analyzin
           'Open the answers to see which features come up, what people might misunderstand and which pages support the claims.')}</p>
       {!busy && example && <blockquote>{example}</blockquote>}
       {!busy && rows.length > 0 && <button className="text-button" onClick={() => evidence(rows.map(r => r.id), next?.title ?? 'Brand absent')}>
-        <Quote size={15} />Read {rows.length} {rows.length === 1 ? 'answer' : 'answers'}</button>}
+        <Quote size={15} />Read {rows.length} {next && 'supporting '}{rows.length === 1 ? 'answer' : 'answers'}</button>}
       <button className="primary" onClick={() => busy ? visit(active && !followUp ? 'Visibility' : 'Opportunities') : next ? openAction(next) : visit(missing.length ? 'Competitors' : 'Responses')}>
         {busy ? active?.status === 'paused' ? 'Review paused check' : pausedAnalysis ? 'Review paused analysis' : 'View current check' : next ? 'Review action' : missing.length ? 'Compare competitors' : 'Read answers'}<ArrowRight size={15} />
       </button>

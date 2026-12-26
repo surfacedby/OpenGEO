@@ -115,8 +115,13 @@ export function Findings({ view, project, observations, findings, projectId, run
           return (topic ? 'Topic check, analyzed ' : period && period !== measurementId ? 'From an earlier check, analyzed ' : 'Analyzed ') + shortDate(job.createdAt);
         })()}{finding.pageCheckedAt && <> · Page checked <time dateTime={finding.pageCheckedAt}>{shortDate(finding.pageCheckedAt)}</time></>}</small>}
         {finding.consoleEvidence?.prompt && <blockquote className="action-question">{finding.consoleEvidence.prompt}</blockquote>}
-        <div className="finding-next-step"><span>{finding.steps.length > 1 ? 'Step 1' : 'Start here'}</span><p>{finding.steps[0] ?? finding.description}</p></div>
-        <div className="improvement-detail">{finding.steps.length > 1 && <><h3>{findingType(finding) === 'new_content' ? 'Build the resource' : 'Complete the improvement'}</h3><ol start={2}>{finding.steps.slice(1).map((step, index) => <li key={index}>{step}</li>)}</ol></>}
+        <div className="finding-next-step">
+          <h3>{finding.steps.length > 1 ? 'What to do' : 'Start here'}</h3>
+          {finding.steps.length > 1
+            ? <ol>{finding.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
+            : <p>{finding.steps[0] ?? finding.description}</p>}
+        </div>
+        <div className="improvement-detail">
           <Disclosure label="Why this matters"><p>{finding.description}</p>{finding.opportunity && <p>{finding.opportunity.benefit}</p>}</Disclosure>
           {targetDomain(finding.targetUrl) && <a href={finding.targetUrl} target="_blank" rel="noreferrer">{findingType(finding) === 'new_content' ? 'View context page' : 'Open page'} <ExternalLink size={13} /></a>}
           <small><Link size={13} />{finding.confidence === 'known' ? 'Observed on the page' : 'Review the interpretation against its sources'}</small>

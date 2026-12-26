@@ -208,7 +208,6 @@ nav button.active > svg { color: var(--primary); }
 .activity-notice span { font-size: 12px; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .activity-notice { padding: 10px 12px; align-items: flex-start; } .activity-notice > div { gap: 2px; flex-direction: column; } }
 .connection-shortcut { display: flex; align-items: center; gap: 7px; min-height: 34px; border: 1px solid var(--border); background: var(--surface); padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--text); }
-.compact-connection { display:none; }
 .connection-shortcut:hover { background: var(--surface-2); border-color: var(--border-strong); }
 .connection-shortcut .connection-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px var(--success-50); }
 .connection-shortcut .connection-dot.off { background: var(--faint); box-shadow: 0 0 0 3px var(--surface-3); }
@@ -220,7 +219,8 @@ main { overflow: auto; padding: var(--page-space) var(--page-space) 48px; flex: 
 .mobile-project-switch { display: none; }
 .mobile-navigation-trigger { display: none; }
 .mobile-navigation-menu { display: grid; gap: 2px; padding: 10px; }
-.mobile-navigation-menu button { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 10px 12px; border-radius: var(--radius-md); text-align: left; font-weight: 500; }
+.mobile-navigation-menu h3 { padding: 14px 12px 6px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--divider); }
+.mobile-navigation-menu button { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 10px 12px; border-radius: var(--radius-md); text-align: left; font-weight: 500; }
 .mobile-navigation-menu button > svg:first-child { color: var(--muted); }
 .mobile-navigation-menu button > svg:last-child { color: var(--faint); }
 .mobile-navigation-menu button > span { flex: 1; }
@@ -281,17 +281,15 @@ main { overflow: auto; padding: var(--page-space) var(--page-space) 48px; flex: 
 }
 @media (max-width: 900px) {
   .sidebar { display: none; }
-  .topbar { padding: 0 12px; gap: 8px; }
   .workspace-identity { display: none; }
   .mobile-navigation-trigger { display: inline-grid; min-width: 40px; min-height: 40px; }
   .mobile-project-switch { display: flex; align-items: center; flex: 1; min-width: 0; gap: 6px; }
   .mobile-project-switch > .choice { min-width: 0; max-width: 300px; }
-  .topbar .connection-shortcut { position:relative; border:0; background:transparent; min-width:34px; justify-content:center; }
-  .connection-shortcut > :is(svg,img):not(.compact-connection) { display:none; }
-  .compact-connection { display:block; }
-  .connection-shortcut .connection-dot { position:absolute; top:4px; right:4px; }
-  .connection-shortcut span:not(.connection-dot), .connection-shortcut > svg:last-child { display: none; }
+  .topbar .connection-shortcut, .topbar .refresh-workspace { display: none; }
+  .mobile-project-switch .choice-trigger > span { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .topbar .icon-button, .topbar .activity-trigger { min-width: 38px; min-height: 40px; justify-content: center; }
   .topbar-actions { gap: 2px; }
+  .topbar { gap: 4px; padding-inline: 8px; }
 }
 @media (max-width: 700px) {
   main { padding: var(--page-space) var(--page-space) 40px; }

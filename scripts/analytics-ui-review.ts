@@ -1,4 +1,4 @@
-import { navigate } from "./ui-navigation.js";
+import { navigate, refreshWorkspace } from "./ui-navigation.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
@@ -403,7 +403,7 @@ try {
   await navigate(page, "Competitors");
   const latest = runtime.store.job(currentId);
   runtime.store.updateJob(currentId, { result: { ...(latest.result as object), competitors: [{ name: "Documentation example", domain: "example.net", observationIds: runtime.store.observations(project.id, currentId).slice(0, 1).map(answer => answer.id) }] } });
-  await page.getByRole("button", { name: "Refresh workspace", exact: true }).click();
+  await refreshWorkspace(page);
   await page.getByRole("heading", { name: "Discover competitors", exact: true }).waitFor();
   const addCompetitors = page.getByRole("button", { name: "Add selected competitors", exact: true });
   assert.equal(await addCompetitors.isEnabled(), false);
@@ -433,7 +433,7 @@ try {
     competitors: [{ name: 'W3C', domain: 'w3.org', role: 'both', reason: 'A comparison example backed by saved answers.', observationIds: supporting.filter(answer => answer.citations.some(citation => new URL(citation.url).hostname === 'www.w3.org')).map(answer => answer.id) }],
     references: [{ name: 'IANA', domain: 'iana.org', role: 'reference', reason: 'Provides documentation used in these answers.', observationIds: supporting.map(answer => answer.id) }],
   } });
-  await page.getByRole('button', { name: 'Refresh workspace', exact: true }).click();
+  await refreshWorkspace(page);
   await page.getByRole('button', { name: 'View answers for W3C', exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'View answers for iana.org', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Remove iana.org from comparison', exact: true }).count(), 1);
@@ -556,7 +556,7 @@ try {
   // Exercise the shared unsaved-changes dialog against real local draft persistence.
   const draft = { id: randomUUID(), topic: 'Synthetic design review draft', markdown: '# Review\n\nOriginal.', brief: 'Test data.', createdAt: new Date().toISOString(), locale: 'en-US', reviewCurrent: true, sourceEvidence: [], review: { issues: [] } };
   runtime.store.put('content', project.id, currentId, draft);
-  await page.getByRole('button', { name: 'Refresh workspace', exact: true }).click();
+  await refreshWorkspace(page);
   await navigate(page, 'Content');
   await page.getByRole('group', { name: 'Filter draft review' }).getByRole('button', { name: /^Needs review/ }).click();
   await page.getByRole('heading', { name: 'No drafts waiting for review', exact: true }).waitFor();
@@ -580,7 +580,7 @@ try {
   const finding = { id: randomUUID(), projectId: project.id, jobId: diagnosis.id, title: 'Explain the example domain purpose', description: 'Synthetic review finding supported by the example page.', priority: 'medium', targetUrl: 'https://example.com/', evidenceIds: [], steps: ['Review the existing explanation before editing.'], confidence: 'inferred', status: 'open', kind: 'analysis' };
   runtime.store.put('finding', project.id, diagnosis.id, finding);
   runtime.store.put('finding', project.id, audit.id, { ...finding, id: randomUUID(), jobId: audit.id, title: 'Synthetic heading check', kind: 'heading' });
-  await page.getByRole('button', { name: 'Refresh workspace', exact: true }).click();
+  await refreshWorkspace(page);
   await navigate(page, 'Pages');
   await page.getByRole('textbox', { name: 'Search audited pages' }).fill('does-not-exist');
   await page.getByRole('heading', { name: 'No matching pages', exact: true }).waitFor();

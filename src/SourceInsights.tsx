@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react';
-import { ArrowRight, MessagesSquare } from 'lucide-react';
+import { ArrowRight, ChevronDown, MessagesSquare } from 'lucide-react';
 import type { SourceRow } from '../server/presentation';
 import { SiteIcon } from './SiteIcon';
 import { CoverageRing, Pagination, Section } from './ui/Primitives';
@@ -49,6 +49,20 @@ export function SourceInsights({ firstIsOwn, groups, sites, projectId, evidence,
           </button>)}</div>
       </div>
       <p className="chart-note">{countLabel(flow.total, 'citation')} to {sites.length > top.length ? 'the top ' + top.length + ' websites' : countLabel(top.length, 'website')} across {countLabel(total)}. Wider bands mean more answers link to the same site.</p>
+      <details className="chart-data citation-breakdown">
+        <summary>See exact counts by platform<ChevronDown size={14} /></summary>
+        {groups.map(({ platform, links }) => {
+          const visible = links.filter(link => top.some(site => site.key === link.site.key));
+          const label = platformLabel(platform);
+          return <section key={platform}>
+            <h3><ProviderIcon provider={platform} size={16} />{label}</h3>
+            {visible.length ? visible.map(({ site, ids }) =>
+              <button key={site.key} onClick={() => evidence(ids, label + ' citing ' + site.label)}>
+                <span>{site.label}</span><strong>{countLabel(ids.length)}</strong><ArrowRight size={14} />
+              </button>) : <p className="small">No citations to these websites.</p>}
+          </section>;
+        })}
+      </details>
     </Section>
     <Section className="source-leader" title={sites[1]?.answers === first.answers ? 'Tied for most cited' : 'Most cited website'} action={<SiteIcon projectId={projectId} domain={first.key} size={32} />}>
       <div className="source-reach"><CoverageRing count={first.answers} total={total} label="answers" /><div><strong>{first.label}</strong><p>Cited in {first.answers} of {countLabel(total)}.</p></div></div>

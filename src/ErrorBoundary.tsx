@@ -22,7 +22,7 @@ export class ErrorBoundary extends React.Component<
       <section className={"view-error" + (this.props.fullScreen ? " full-screen" : "")} role="alert">
         <TriangleAlert size={22} aria-hidden="true" />
         <h2>{this.props.title ?? "This view could not be displayed"}</h2>
-        <p>Your saved projects, evidence and drafts remain on this device.</p>
+        <p>Your saved projects, evidence and drafts remain in this workspace.</p>
         <button className="secondary" onClick={() => location.reload()}><RefreshCw size={15} />Reload</button>
       </section>
     );

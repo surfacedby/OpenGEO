@@ -30,6 +30,7 @@ import "./analytics.css";
 import { EmptyState } from './ui/Primitives';
 import { Select } from './Select';
 import { measures } from './visibility-model';
+import { CheckRateTable } from './CheckRateTable';
 
 import { percent, shortDate as date, dateTime, usd } from "./format";
 function languageName(locale: string) {
@@ -170,6 +171,9 @@ export function VisibilityChart({
     { key: "citationRate", label: "Website citations", color: "var(--citation)" },
   ] as const;
   const visibleSeries = series.filter(s => s.key !== hiddenSeries);
+  const readings = history.map(point => ({ point, value: point[primary] ?? null, comparison: point.citationRate }));
+  const matchingRates = visibleSeries.length === 2 && readings.some(row => row.value != null) &&
+    readings.every(row => row.value === row.comparison);
   const endLabels = visibleSeries.flatMap(s => latest?.[s.key] == null ? [] : [{ ...s, value: latest[s.key]!, position: y(latest[s.key]!) }]).sort((a, b) => a.position - b.position);
   // Keep close end values legible without moving the actual measured points.
   if (endLabels.length === 2 && endLabels[1].position - endLabels[0].position < 26) {
@@ -193,7 +197,7 @@ export function VisibilityChart({
   }
   return (
     <section className="panel analytics-panel">
-      <div className="panel-heading">
+      <div className="panel-heading visibility-heading">
         <h2>Visibility over time</h2>
         {options.length > 1 && <Select compact searchable={false} label="Chart measure" value={primary}
           options={options.map(key => ({ value: key, label: measures[key].name, detail: measures[key].explanation }))}
@@ -213,12 +217,13 @@ export function VisibilityChart({
             {series.map((s) => (
               <button key={s.key} type="button" aria-pressed={hiddenSeries !== s.key}
                 onClick={() => setHiddenSeries(current => current === s.key ? null : current === null ? s.key : current)}>
-                <i style={{ background: hiddenSeries === s.key ? 'var(--border-strong)' : s.color }} aria-hidden="true" />
+                <i style={{ borderColor: hiddenSeries === s.key ? 'var(--border-strong)' : s.color }} aria-hidden="true" />
                 {s.label}
                 <strong>{percent(latest?.[s.key] ?? null)}</strong>
               </button>
             ))}
           </div>
+          {matchingRates && <p className="chart-note">Both measures have the same rate {history.length === 1 ? 'for this check' : 'at every recorded point'}.</p>}
           <svg
             ref={chartRef}
             viewBox={`0 0 ${chartWidth} 205`}
@@ -261,6 +266,7 @@ export function VisibilityChart({
                     fill="none"
                     style={{ stroke: s.color }}
                     strokeWidth={s.key === primary ? 3 : 2}
+                    strokeDasharray={s.key === primary ? undefined : "5 5"}
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   /></g>
@@ -346,39 +352,7 @@ export function VisibilityChart({
               ? "One check so far; recheck to see a trend."
               : history.some(point => point[primary] == null || point.citationRate === null) ? "Gaps mark incomplete or differently scoped checks, not a fall to zero." : "Comparable checks only. Point to the chart or use the slider to explore."}
           </p>
-          <details className="chart-data">
-            <summary>
-              View chart data <ChevronDown size={14} />
-            </summary>
-            <div className="table-wrap">
-              <table>
-                <caption className="visually-hidden">
-                  Comparable visibility checks
-                </caption>
-                <thead>
-                  <tr>
-                    <th>Check</th>
-                    <th>{title}</th>
-                    <th>Citations</th>
-                    <th>Coverage</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.map((point) => (
-                    <tr key={point.jobId}>
-                      <td>{dateTime(point.at)}{point.topic && <small>Topic check: {point.topic}</small>}</td>
-                      <td>{percent(point[primary] ?? null)}</td>
-                      <td>{percent(point.citationRate)}</td>
-                      <td>
-                        {point.collected} / {point.requested}
-                        {point.missing ? " (incomplete)" : ""}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </details>
+          <CheckRateTable caption="Comparable visibility checks" first={title} second="Citations" rows={readings} />
         </div>
       ) : (
         <div className="analytics-empty">

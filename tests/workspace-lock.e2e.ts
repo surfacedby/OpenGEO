@@ -70,6 +70,11 @@ test("a workspace lock hides open editors and never replays rejected saves or co
     assert.equal((await denied).status(), 401);
     await expect(lock).toBeVisible();
     await expect(reconnect).toBeEnabled();
+    await expect(lock.getByRole("alert")).toContainText("Finish signing in");
+    await page.route("**/api/session", route => route.abort(), { times: 1 });
+    await reconnect.click();
+    await expect(lock.getByRole("alert")).toContainText("Check your connection");
+    await expect(lock).toBeVisible();
   }
 
   await page.goto(origin);

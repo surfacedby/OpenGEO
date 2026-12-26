@@ -89,7 +89,7 @@ const navigationGroups = [
 ] as const;
 const pageLabels: Record<string, string> = { Responses: 'Answers', Opportunities: 'Actions', Scans: 'Pages', Settings: 'App settings', Topics: 'Prompts' };
 const pageLabel = (key: string) => pageLabels[key] ?? key;
-const navigation = [...navigationGroups.flatMap(group => [...group.items]), ['Settings', Settings] as const];
+const mobileGroups = [...navigationGroups, { label: 'Workspace', items: [['Settings', Settings]] }] as const;
 function Empty({ title, children }: { title: string; children: ReactNode }) {
   return <EmptyState title={title} icon={emptyIcon(title)}>{children}</EmptyState>;
 }
@@ -366,7 +366,7 @@ export function App() {
     : page === "Prompts" ? activeScan ? null : measurementAction
     : page === "Visibility" ? activeScan ? null : measurementAction
     : page === "Overview" ? activeScan ? null : { ...measurementAction, label: canMeasure && p?.prompts.length ? "Run check" : measurementAction.label }
-    : page === "Opportunities" && measured && opportunities.length > 0 && !activeAnalysis && !pausedAnalysis && !consoleFullCheckAnalyzed ? { label: canAnalyze ? "Find opportunities" : "Connect for analysis", action: () => canAnalyze ? setJobDialog("diagnose") : openConnections() }
+    : page === "Opportunities" && measured && opportunities.length > 0 && !activeAnalysis && !pausedAnalysis && !consoleFullCheckAnalyzed ? { label: canAnalyze ? "Find opportunities" : "Connect for analysis", action: canAnalyze ? () => setJobDialog("diagnose") : openConnections }
     : page === "Content" && !!w?.presentation.audit.available && !!w?.content.length ? { label: "Create content", action: () => { setContentFinding(null); setContentTopic(""); setJobDialog("content"); } } : null;
   const openActions = findingGroups(opportunities.filter(f => f.status !== "done"));
   const featuredAction = page === 'Overview' && measured && !activeScan && !activeAnalysis && !pausedAnalysis &&
@@ -376,6 +376,7 @@ export function App() {
   const moreActions = page === 'Overview' ? openActions
     .filter(group => !featuredAction || !group.findings.includes(featuredAction))
     .flatMap(group => group.findings) : [];
+  const connecting = headingAction?.action === openConnections;
   return (
     <ConnectionReview.Provider value={connectionRevisions}>
     <div className="shell">
@@ -421,12 +422,12 @@ export function App() {
         <header className="topbar">
           <button className="icon-button mobile-navigation-trigger" aria-label="Open navigation" aria-haspopup="dialog" onClick={() => setMobileNavigation(true)}><Menu size={20} /></button>
           <div className={"mobile-project-switch" + (page === "Settings" ? " global-hidden" : "")}><Select label="Mobile website" compact value={selected} onChange={switchWebsite} options={projects.map((project) => ({ value: project.id, label: project.domain, detail: project.brand, icon: <SiteIcon projectId={project.id} domain={project.domain} size={22} /> }))} /><button className="icon-button" aria-label="Add website on mobile" onClick={() => navigate(addWebsite)}><Plus size={17} /></button></div>
-          <div className="workspace-identity">{page === "Settings" ? <span>Applies to every brand on this device</span> : p && <a href={"https://" + p.domain} target="_blank" rel="noreferrer">{p.brand || p.domain}</a>}<ChevronRight size={14} />{pageLabel(page)}</div>
+          <div className="workspace-identity">{page === "Settings" ? <span>Applies to every brand in this workspace</span> : p && <a href={"https://" + p.domain} target="_blank" rel="noreferrer">{p.brand || p.domain}</a>}<ChevronRight size={14} />{pageLabel(page)}</div>
           {p && page !== 'Settings' && <AskBar ask={ask} settingsButton={askSettings} />}
           {showLens && <TopicLens topics={w!.topics} total={p!.prompts.length} value={scoped} onChange={chooseScope} onNew={() => setTopicEditor({ topic: null })} />}
-          <div className="topbar-actions">{p && page !== 'Settings' && <AskMobileTrigger ask={ask} />}{w && page !== 'Settings' && <button className="activity-trigger" onClick={() => setActivity(true)} aria-label="Activity"><History size={16} /><span>Activity</span></button>}<button className="connection-shortcut" onClick={openConnections} aria-label="Manage connections" title="Manage connections"><Link className="compact-connection" size={16} aria-hidden="true"/><span className={"connection-dot" + (connectedProviders.length ? "" : " off")} aria-hidden="true" />{connectedProviders.slice(0, 3).map((provider) => <ProviderIcon key={provider} provider={provider} size={16} />)}<span>{connectedProviders.length === 1 ? providerLabels[connectedProviders[0]] : connectedProviders.length ? connectedProviders.length + " connections" : "Connect a provider"}</span><ChevronDown size={13} /></button>
+          <div className="topbar-actions">{p && page !== 'Settings' && <AskMobileTrigger ask={ask} />}{w && page !== 'Settings' && <button className="activity-trigger" onClick={() => setActivity(true)} aria-label="Activity"><History size={16} /><span>Activity</span></button>}<button className="connection-shortcut" onClick={openConnections} aria-label="Manage connections" title="Manage connections"><span className={"connection-dot" + (connectedProviders.length ? "" : " off")} aria-hidden="true" />{connectedProviders.slice(0, 3).map((provider) => <ProviderIcon key={provider} provider={provider} size={16} />)}<span>{connectedProviders.length === 1 ? providerLabels[connectedProviders[0]] : connectedProviders.length ? connectedProviders.length + " connections" : "Connect a provider"}</span><ChevronDown size={13} /></button>
           <button
-            className="icon-button"
+            className="icon-button refresh-workspace"
             aria-label="Refresh workspace"
             onClick={() => void refresh()}
             disabled={busy || refreshing}
@@ -454,14 +455,14 @@ export function App() {
           {profiles.welcome && page === 'Overview' && <section className="plan-welcome" aria-label="ChatGPT plan usage"><ProviderIcon provider="chatgpt" size={20} /><div><h2>Your ChatGPT plan is connected</h2><p>Your plan limits apply.</p></div><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage <ArrowUpRight size={14} /></a><button className="icon-button" aria-label="Dismiss ChatGPT connection notice" onClick={() => void run(() => api("/connections/chatgpt/acknowledge-plan", { expectedConnections: connectionRevisions }))}><X size={16} /></button></section>}
           <PageHeader title={openTopic?.name ?? pageLabel(page)} description={openTopic ? openTopic.goal || "Questions checked together toward one goal." : page === 'Overview' ? (w?.observations.length ? overviewCaption(w.observations, w.metrics.missing, !!activeMeasurement) : identity.tagline) : descriptions[page]}>
             {page === "Reports" && w && measured && completedCheck && completedCheck.id === w.measurement?.id && <DownloadCSV presentation={w.presentation} />}
-            {openTopic ? <div className="button-row page-heading-actions"><button className="secondary" onClick={() => setTopicEditor({ topic: openTopic })}>Edit topic</button>{headingAction && <button className="primary" disabled={busy} onClick={headingAction.action}>{headingAction.label === 'Check this topic' ? <Play size={14} /> : headingAction.label === 'Connect for AI checks' ? <Link size={15} /> : <ArrowRight size={15} />}{headingAction.label}</button>}</div>
+            {openTopic ? <div className="button-row page-heading-actions"><button className="secondary" onClick={() => setTopicEditor({ topic: openTopic })}>Edit topic</button>{headingAction && <button className="primary" disabled={busy} onClick={headingAction.action}>{headingAction.label === 'Check this topic' ? <Play size={14} /> : connecting ? <Link size={15} /> : <ArrowRight size={15} />}{headingAction.label}</button>}</div>
             : p && headingAction && (
               <button
-                className="primary"
+                className={connecting && measured ? "secondary" : "primary"}
                 disabled={busy}
                 onClick={headingAction.action}
               >
-                {headingAction.label === "Connect for AI checks" ? <Link size={15} /> : headingAction.label.startsWith('Review') || headingAction.label.startsWith('View') ? <ArrowRight size={15} /> : headingAction.label === 'Create content' || headingAction.label === 'New topic' ? <Plus size={15} /> : page === 'Scans' ? <ScanSearch size={15} /> : <Play size={14} />}
+                {connecting ? <Link size={15} /> : headingAction.label.startsWith('Review') || headingAction.label.startsWith('View') ? <ArrowRight size={15} /> : headingAction.label === 'Create content' || headingAction.label === 'New topic' ? <Plus size={15} /> : page === 'Scans' ? <ScanSearch size={15} /> : <Play size={14} />}
                 {headingAction.label}
               </button>
             )}
@@ -701,7 +702,7 @@ export function App() {
                   <div className="panel-heading">
                     <h2>Export your work</h2>
                   </div>
-                  <div className="report-overview"><div><h3>{p!.brand}</h3><p>The visibility report uses your latest completed brand-wide check. Project exports also preserve earlier checks and saved drafts. One-off Ask history stays on this device.</p></div><dl className="evidence-summary" aria-label="Current workspace evidence"><div><dt>Audited pages</dt><dd>{w.presentation.audit.pages}</dd></div><div><dt>Answers in report</dt><dd>{completedCheck ? portableJobResult(completedCheck)?.metrics.completed ?? (completedCheck.id === w.measurement?.id ? w.observations.length : 'Unavailable') : 0}</dd></div><div><dt>Improvements</dt><dd>{w.findingCounts.total}</dd></div><div><dt>Saved drafts</dt><dd>{w.content.length}</dd></div></dl></div>
+                  <div className="report-overview"><div><h3>{p!.brand}</h3><p>The visibility report uses your latest completed brand-wide check. Project exports also preserve earlier checks and saved drafts. One-off Ask history stays in this workspace and is excluded from exports.</p></div><dl className="evidence-summary" aria-label="Current workspace evidence"><div><dt>Audited pages</dt><dd>{w.presentation.audit.pages}</dd></div><div><dt>Answers in report</dt><dd>{completedCheck ? portableJobResult(completedCheck)?.metrics.completed ?? (completedCheck.id === w.measurement?.id ? w.observations.length : 'Unavailable') : 0}</dd></div><div><dt>Improvements</dt><dd>{w.findingCounts.total}</dd></div><div><dt>Saved drafts</dt><dd>{w.content.length}</dd></div></dl></div>
                   <div className="report-grid">
                     <div>
                       <FileText size={25} />
@@ -806,14 +807,23 @@ export function App() {
         else if (!topicEditor.topic && lensPage) setScope(id);
         else if (!topicEditor.topic && page === "Topics") setTopicPage(id);
       }} />}
-      {mobileNavigation && <Modal title="Navigate workspace" close={() => setMobileNavigation(false)}><div className="mobile-navigation-menu">{navigation.map(([label, Icon]) => <button key={label} aria-current={page === label || page === 'Topics' && label === 'Prompts' ? "page" : undefined} onClick={() => { setMobileNavigation(false); changePage(label); }}><Icon size={20} /><span>{pageLabel(label)}</span><ArrowRight size={15} /></button>)}</div></Modal>}
+      {mobileNavigation && <Modal title="Navigate workspace" close={() => setMobileNavigation(false)}><div className="mobile-navigation-menu">
+        {mobileGroups.map(group => <div key={group.label}>
+          {group.label && <h3>{group.label}</h3>}
+          {group.items.map(([label, Icon]) => <button key={label} aria-current={page === label || page === 'Topics' && label === 'Prompts' ? "page" : undefined} onClick={() => { setMobileNavigation(false); changePage(label); }}>
+            <Icon size={20} /><span>{pageLabel(label)}</span><ArrowRight size={15} />
+          </button>)}
+        </div>)}
+        <button onClick={() => { setMobileNavigation(false); openConnections(); }}><Link size={20} /><span>Manage connections</span><ArrowRight size={15} /></button>
+        <button disabled={busy || refreshing} onClick={() => { setMobileNavigation(false); void refresh(); }}><RefreshCw size={20} /><span>Refresh workspace</span></button>
+      </div></Modal>}
     </div>
     </ConnectionReview.Provider>
   );
 }
 const descriptions: Record<string, string> = {
   "Ask history": "Ask any question once and read each engine's answer. Asks stay out of your rates.",
-  Scans: "See which pages people can reach and what needs attention. Checks run on this device.",
+  Scans: "See which pages are accessible and what needs attention. Website checks use no AI credits.",
   Prompts: "Choose the questions you want your brand to be found for.",
   Visibility: "Measure mentions and citations for the questions that matter.",
   Responses: "Compare how each platform answered the same question.",

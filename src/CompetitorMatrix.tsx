@@ -116,7 +116,8 @@ function Matchup({ answers, own, rival, others, change, recommended, topics, ope
   const current = Math.min(Math.floor(offset / pageSize), Math.max(0, Math.ceil(grid.prompts.length / pageSize) - 1));
   const columns = grid.prompts.slice(current * pageSize, (current + 1) * pageSize);
   const labels = { ownOnly: own.name + ' only', both: 'Both', otherOnly: rival.name + ' only', neither: 'Neither' };
-  const codes = { ownOnly: 'You', otherOnly: 'Other', both: 'Both', neither: 'Neither' };
+  const codes = { ownOnly: 'You', otherOnly: 'Rival', both: 'Both', neither: 'Neither' };
+  const highlighted = columns.includes(focused) ? focused : columns[0];
   const pick = (id: string) => { setTopic(id); setOffset(0); setFocused(''); };
   const compareLabel = recommended ? 'Compare recommendations' : 'Compare websites';
   return <Section className="rival-matrix" title={recommended ? 'Who gets recommended?' : 'Who gets cited?'}>
@@ -126,7 +127,7 @@ function Matchup({ answers, own, rival, others, change, recommended, topics, ope
       </div> : <Select label={compareLabel} compact value={keyFor(rival)} onChange={change} options={others.map(site => ({ value: keyFor(site), label: site.name }))} />}
     </div>
     <div className="rival-legend">{(Object.keys(labels) as ComparisonOutcome[]).map(key =>
-      <span key={key}><i data-result={key} />{labels[key]} · {grid[key]}</span>)}</div>
+      <span key={key}><i data-result={key} />{key === 'otherOnly' ? 'Rival: ' + rival.name : key === 'ownOnly' ? 'You: ' + own.name : labels[key]} · {grid[key]}</span>)}</div>
     {groups.length > 0 && <div className="rival-topics" role="group" aria-label="Comparison topic">
       <button className="secondary" aria-pressed={!selected} onClick={() => pick('')}>All prompts</button>
       {groups.map(group => <button type="button" className="secondary" key={group.id} aria-pressed={group === selected} onClick={() => pick(group.id)}><Folder size={15} />{group.name}</button>)}
@@ -134,7 +135,7 @@ function Matchup({ answers, own, rival, others, change, recommended, topics, ope
     <div className="rival-scroll" ref={viewport}><table className="rival-grid">
       <caption className="visually-hidden">{recommended ? 'Recommendations' : 'Website citations'} in {countLabel(grid.total)}. Missing platform answers are shown with a dash.</caption>
       <thead><tr><th scope="col">AI platform</th>{columns.map(prompt =>
-        <th key={prompt} scope="col"><button title={prompt} onClick={() => setFocused(prompt)} onFocus={() => setFocused(prompt)} onMouseEnter={() => setFocused(prompt)}>{prompt}</button></th>)}</tr></thead>
+        <th key={prompt} scope="col"><button aria-pressed={prompt === highlighted} title={prompt} onClick={() => setFocused(prompt)} onFocus={() => setFocused(prompt)} onMouseEnter={() => setFocused(prompt)}>{prompt}</button></th>)}</tr></thead>
       <tbody>{grid.platforms.map(({ platform, cells }) => <tr key={platform}>
         <th scope="row"><span><ProviderIcon provider={platform} size={17} />{platformLabel(platform)}</span></th>
         {columns.map(prompt => {
@@ -151,7 +152,7 @@ function Matchup({ answers, own, rival, others, change, recommended, topics, ope
         })}
       </tr>)}</tbody>
     </table></div>
-    <p className="rival-prompt">{columns.includes(focused) ? focused : columns[0]}</p>
+    <p className="rival-prompt">{highlighted}</p>
     <Pagination page={current} total={grid.prompts.length} pageSize={pageSize} label="Comparison" unit="prompts" onChange={next => setOffset(next * pageSize)} />
   </Section>;
 }

@@ -104,12 +104,18 @@
 
 .report-history { margin-bottom:var(--section-gap); }
 .report-history .trend-tools { padding-top:0; }
-.report-scroll { overflow-x:auto; scroll-snap-type:x mandatory; margin-inline:var(--panel-space); padding-bottom:38px; }
-.report-bars-by-check { display:flex; height:175px; }
-.report-bars-by-check>div { position:relative; display:flex; justify-content:center; align-items:flex-end; flex:1 0 calc(100% / var(--checks-in-view, 1)); gap:3px; scroll-snap-align:start; background:repeating-linear-gradient(to top,var(--border) 0 1px,transparent 1px 25%); }
+.report-history .trend-tools span { overflow-wrap:anywhere; }
+.report-history .trend-tools i { flex:none; }
+.report-plot { --plot-height:176px; display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px; margin:8px var(--panel-space) 0; }
+.report-scale { display:flex; flex-direction:column; justify-content:space-between; align-items:flex-end; height:var(--plot-height); font-size:12px; line-height:0; color:var(--muted); font-variant-numeric:tabular-nums; }
+.report-scroll { overflow-x:auto; scroll-snap-type:x mandatory; padding-bottom:38px; }
+.report-bars-by-check { display:flex; height:var(--plot-height); }
+.report-bars-by-check>div { position:relative; display:flex; justify-content:center; align-items:flex-end; flex:1 0 calc(100% / var(--checks-in-view, 1)); gap:3px; scroll-snap-align:start; background:repeating-linear-gradient(to top,var(--border) 0 1px,transparent 1px 25%); box-shadow:inset 0 1px var(--border), inset 0 -1px var(--border-strong); }
 .report-bars-by-check i { width:min(40%,24px); border-radius:5px 5px 0 0; background:linear-gradient(var(--primary),#9f84fa); }
 .report-bars-by-check i+i { background:linear-gradient(var(--teal),#54bdcf); }
 .report-bars-by-check span { position:absolute; top:calc(100% + 8px); color:var(--muted); white-space:nowrap; font-size:11px; }
+.report-history .chart-data { margin:0; }
+.report-history .chart-note { padding-inline:var(--panel-space); }
 .report-summary button:hover { background:var(--surface-2); }
 .report-summary button svg { color:var(--primary-text); }
 @media(max-width:700px) {
@@ -119,5 +125,4 @@
   .measure-select button>span:first-child { min-height:36px; }
 
   .mobile-project-switch .choice-trigger>.site-icon { display:none; }
-  .topbar .connection-shortcut { padding:8px; }
 }

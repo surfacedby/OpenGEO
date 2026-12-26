@@ -203,7 +203,7 @@ export function ContentEditor({
   const [markdown, setMarkdown] = useState<string>(content.markdown),
     [saved, setSaved] = useState<string>(content.markdown), [editing, setEditing] = useState(false), [error, setError] = useState(""),
     [recovery, setRecovery] = useState<{ baseMarkdown: string; markdown: string; updatedAt: string } | null>(null),
-    [protection, setProtection] = useState("Opening draft..."), [justSaved, setJustSaved] = useState(false);
+    [protection, setProtection] = useState<"opening" | "unavailable" | "saving" | "protected" | "failed" | "">("opening"), [justSaved, setJustSaved] = useState(false);
   const session = useRef(""), sequence = useRef(0), mounted = useRef(true);
   const path = "/projects/" + projectId + "/content/" + content.id;
   const [preview, setPreview] = useState<string | null>();
@@ -251,28 +251,28 @@ export function ContentEditor({
   }
   useEffect(() => {
     mounted.current = true;
-    void openRecovery().catch((failure) => { if (mounted.current) { setError(failure.message); setProtection("Recovery unavailable"); } });
+    void openRecovery().catch((failure) => { if (mounted.current) { setError(failure.message); setProtection("unavailable"); } });
     return () => { mounted.current = false; };
   }, []);
   useEffect(() => {
     if (markdown === saved) { setMarkdown(content.markdown); setSaved(content.markdown); }
   }, [content.markdown]);
-  const protectClose = useCloseProtection(markdown !== saved && (displaced || protection !== "Edits protected locally"), "draft");
+  const protectClose = useCloseProtection(markdown !== saved && (displaced || protection !== "protected"), "draft");
   function changeDraft(value: string) {
     setJustSaved(false);
     protectClose(value !== saved);
     setMarkdown(value); onDraftChange(value === saved ? null : { markdown: value, baseMarkdown: saved, recoverySession: session.current });
     const currentSession = session.current, currentSequence = ++sequence.current;
-    setProtection("Protecting edits...");
+    setProtection("saving");
     void api(path + "/recovery", { session: currentSession, sequence: currentSequence, baseMarkdown: saved, markdown: value }, "PUT").then(() => {
-      if (mounted.current && session.current === currentSession && sequence.current === currentSequence) setProtection(value === saved ? "" : "Edits protected locally");
+      if (mounted.current && session.current === currentSession && sequence.current === currentSequence) setProtection(value === saved ? "" : "protected");
     }).catch((failure) => {
-      if (mounted.current && session.current === currentSession && sequence.current === currentSequence) { setProtection("Edits not protected. Save or export them before closing."); setError(failure.message); }
+      if (mounted.current && session.current === currentSession && sequence.current === currentSequence) { setProtection("failed"); setError(failure.message); }
     });
   }
   return (
     <>
-      {recovery && <section className="draft-recovery" aria-label="Draft recovery"><h3>Recover your unsaved edits</h3><p>{recovery.baseMarkdown !== content.markdown ? "The saved draft has changed. Review your recovered text before saving over it." : "Your edits from the previous session are available on this device."}</p><details><summary>Preview recovered text</summary><div className="document-preview" dangerouslySetInnerHTML={{ __html: markdownHtml(recovery.markdown) }} /></details><div className="button-row"><button className="primary" disabled={working || preview === undefined} onClick={() => void startEdit("restore")}>Restore to editor</button><button className="secondary" disabled={working || preview === undefined} onClick={() => void startEdit("discard")}>Discard recovered edits</button><button className="secondary" onClick={() => download("opengeo-recovered-content.md", recovery.markdown)}>Export recovered edits</button></div></section>}
+      {recovery && <section className="draft-recovery" aria-label="Draft recovery"><h3>Recover your unsaved edits</h3><p>{recovery.baseMarkdown !== content.markdown ? "The saved draft has changed. Review your recovered text before saving over it." : "This workspace has unsaved edits from a previous session."}</p><details><summary>Preview recovered text</summary><div className="document-preview" dangerouslySetInnerHTML={{ __html: markdownHtml(recovery.markdown) }} /></details><div className="button-row"><button className="primary" disabled={working || preview === undefined} onClick={() => void startEdit("restore")}>Restore to editor</button><button className="secondary" disabled={working || preview === undefined} onClick={() => void startEdit("discard")}>Discard recovered edits</button><button className="secondary" onClick={() => download("opengeo-recovered-content.md", recovery.markdown)}>Export recovered edits</button></div></section>}
       <div className="workspace-tabs" role="group" aria-label="Draft view"><button aria-pressed={!editing} onClick={() => setEditing(false)}>Read draft</button><button aria-pressed={editing} disabled={working || preview === undefined || !!recovery} onClick={() => void startEdit("edit")}>Edit Markdown</button></div>
       {!editing ? <div className="document-preview" lang={content.locale} dir="auto" dangerouslySetInnerHTML={{ __html: markdownHtml(markdown) }} /> : <textarea
         className="draft"
@@ -283,7 +283,13 @@ export function ContentEditor({
       />}
       {error && <p className="inline-error" role="alert">{error}</p>}
       {!session.current && error && <button className="secondary" onClick={() => { setError(""); void openRecovery().catch((failure) => setError(failure.message)); }}>Reopen draft</button>}
-      <p className="small draft-status" role="status">{displaced ? "Another window took over this draft. Export your edits before closing." : protection || (justSaved ? "Draft saved." : "")}</p>
+      <p className="small draft-status" role="status">{displaced ? "Another window took over this draft. Export your edits before closing." : protection ? {
+        opening: "Opening draft...",
+        unavailable: "Recovery unavailable",
+        saving: "Protecting edits...",
+        protected: "Recovery copy saved in this workspace.",
+        failed: "Edits not protected. Save or export them before closing.",
+      }[protection] : justSaved ? "Draft saved." : ""}</p>
       {content.markdown !== saved && <p className="inline-error" role="alert">The saved draft changed elsewhere. Export your edits, then reopen the draft to review both versions.</p>}
       <div className="button-row">
         {/* The button stays mounted when there is nothing to save so keyboard focus is not lost. */}

@@ -65,12 +65,12 @@ export function BrandSettings({ project, refresh, onEditState }: { project: Proj
       </div>
     </form>
     <div className="brand-delete-row"><div><h3>Archive this website</h3>
-      <p>Hide it from the website list and keep all saved work. Restore it later from Add website.</p>
+      <p>Hide it for everyone in this workspace and keep all saved work. Restore it later from Add website.</p>
       {dirty && <p>Save your changes before archiving.</p>}</div>
       <button className="secondary" disabled={busy || dirty} onClick={() => { feedback.setError(''); setArchiving(true); }}><Archive size={16} />Archive website</button>
     </div>
     {archiving && <Dialog title={'Archive ' + project.domain + '?'} dismissible={!busy} close={() => setArchiving(false)}>
-      <p>Your prompts, checks and drafts stay on this device and in future backups. No new checks can run until you restore this website.</p>
+      <p>Your prompts, checks and drafts stay in this workspace and in future backups. No new checks can run until you restore this website.</p>
       <FormFeedback feedback={feedback} />
       <div className="button-row">
         <button className="secondary" disabled={busy} onClick={() => setArchiving(false)}>Keep active</button>
@@ -80,9 +80,9 @@ export function BrandSettings({ project, refresh, onEditState }: { project: Proj
         })}><Archive size={16} />{busy ? 'Archiving…' : 'Confirm archive'}</button>
       </div>
     </Dialog>}
-    <div className="brand-delete-row"><div><h3>Remove this brand</h3><p>Delete its prompts, scans, results and drafts from this device. Your other brands and connections stay.</p></div><button className="secondary danger-text" disabled={busy} onClick={() => { feedback.setError(''); setConfirmation(''); setDeleting(true); }}><Trash2 size={16} />Delete brand</button></div>
+    <div className="brand-delete-row"><div><h3>Remove this brand</h3><p>Delete its prompts, scans, results and drafts for everyone in this workspace. Your other brands and connections stay.</p></div><button className="secondary danger-text" disabled={busy} onClick={() => { feedback.setError(''); setConfirmation(''); setDeleting(true); }}><Trash2 size={16} />Delete brand</button></div>
     {deleting && <Dialog title={'Delete ' + project.brand + '?'} dismissible={!busy} close={() => setDeleting(false)}>
-      <p>This permanently removes {project.domain} and its saved work from this workspace. Your connections and provider accounts stay active.</p>
+      <p>This permanently removes {project.domain} and its saved work for everyone in this workspace. Your connections and provider accounts stay active.</p>
       {dirty && <p className="small">You have unsaved edits. A backup includes only saved changes.</p>}
       <a className="secondary" href={'/api/projects/' + project.id + '/export'}><Download size={16} />Download a backup first</a>
       <form onSubmit={event => { event.preventDefault(); void perform(async () => { await api('/projects/' + project.id, { confirmation }, 'DELETE'); setBaseline(null); setDeleting(false); }); }}>

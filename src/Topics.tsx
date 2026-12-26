@@ -162,23 +162,18 @@ export function TopicVisibility({ view, total, evidence, open, awaitingFirstAnsw
   </>;
 }
 
-/** A topic filter narrows the list without duplicating prompts that belong to more than one topic. */
-export function PromptGroups({ project, topics, topicCheckAction, edit, create, filter, select }: {
-  project: Project; topics: TopicSummary[]; topicCheckAction: (topic: Topic) => TopicCheckAction | null;
+export type PromptGroup = { id: string; name: string; prompts: string[]; topic: Topic | null; summary?: TopicSummary };
+
+/** The breakdown and the list filter share the same active topics and unassigned prompts. */
+export function PromptGroups({ groups, topicCheckAction, edit, create, filter, select }: {
+  groups: PromptGroup[]; topicCheckAction: (topic: Topic) => TopicCheckAction | null;
   edit: (topic: Topic) => void; create: (prompts: string[]) => void; filter: string | null; select: (id: string | null) => void;
 }) {
-  const active = project.topics.filter(topic => topic.status === 'active');
-  const grouped = new Set(active.flatMap(topic => topic.prompts));
-  const loose = project.prompts.filter(prompt => !grouped.has(prompt));
   const [expanded, setExpanded] = useState(false);
-  const groups = active.map(topic => ({
-    id: topic.id, name: topic.name, prompts: topic.prompts, topic: topic as Topic | null, summary: topics.find(item => item.id === topic.id),
-  }));
-  if (loose.length) groups.push({ id: 'loose', name: 'No topic', prompts: loose, topic: null, summary: undefined });
   const visibleGroups = expanded ? groups : groups.filter((group, index) => index < 4 || group.id === filter || group.id === 'loose');
-  return <Section className="prompt-groups" title="Topics" action={<div className="button-row">
+  return <Section className="prompt-groups" title="Topic breakdown" action={<div className="button-row">
     {filter && <button className="text-button" onClick={() => select(null)}>Show all questions</button>}
-    {(expanded || visibleGroups.length < groups.length) && <button className="text-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show fewer topics' : 'Show all ' + active.length + ' topics'}</button>}
+    {(expanded || visibleGroups.length < groups.length) && <button className="text-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show fewer topics' : 'Show all ' + groups.filter(group => group.topic).length + ' topics'}</button>}
   </div>}>
     {visibleGroups.map(group => {
       const check = group.topic ? topicCheckAction(group.topic) : null;

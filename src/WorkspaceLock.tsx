@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { ExternalLink } from "lucide-react";
 import { accessMark, accessStyles } from "../brand/access";
 import identity from "../brand/identity.json";
-import { api, concealWorkspace, recheckWorkspace, subscribeWorkspaceLock, workspaceLock } from "./api";
+import { api, concealWorkspace, recheckWorkspace, RequestError, subscribeWorkspaceLock, workspaceLock } from "./api";
 
 const logo = "data:image/svg+xml," + encodeURIComponent(accessMark);
 const styles = accessStyles + `
@@ -81,10 +81,12 @@ function LockedSession({ reason }: { reason: NonNullable<ReturnType<typeof works
     setBusy(true);
     try {
       await recheckWorkspace();
-    } catch {
-      if (manual) setMessage(workspaceLock() === "key-unavailable"
-        ? "The workspace key is still unavailable."
-        : "We couldn’t confirm access. Sign in and try again.");
+    } catch (error) {
+      if (manual) setMessage(!(error instanceof RequestError) || workspaceLock() === "unconfirmed"
+        ? "We couldn't confirm access. Check your connection and try again."
+        : workspaceLock() === "key-unavailable"
+          ? "The workspace key is still unavailable."
+          : "Finish signing in on the other tab, then return here.");
     } finally {
       checking.current = false;
       setBusy(false);
@@ -108,7 +110,7 @@ function LockedSession({ reason }: { reason: NonNullable<ReturnType<typeof works
         <h1 id="lock-title">{reason === "unconfirmed" ? "Confirm workspace access" : "Workspace locked"}</h1>
         <p>{reason === "key-unavailable"
           ? "The server couldn’t read the workspace key. Ask the owner to restore it, then sign in again."
-          : reason === "unconfirmed" ? "Your work is hidden until we can confirm access. If you locked this browser, sign in again."
+          : reason === "unconfirmed" ? "Your work is hidden. Select Return to workspace to check your access. If you need to sign in, the option will appear here."
           : "Sign in again to continue. We’ll open a new tab so you can keep your edits here."}</p>
         {reason === "sign-in" && <a href="/login" target="_blank" rel="noopener noreferrer" className="access-submit">Sign in <ExternalLink aria-hidden="true" size={16} /></a>}
         <button type="button" className={reason === "sign-in" ? "access-back" : "access-submit"} disabled={busy} onClick={() => void verify(true)}>Return to workspace</button>
