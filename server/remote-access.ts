@@ -3,7 +3,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { isIP } from "node:net";
 import { resolve } from "node:path";
-import identity from "../brand/identity.json";
+import { accessShell } from "./auth-shell.js";
 import { escapeHtml } from "./export.js";
 
 export type RemoteConfig = { origin: string; keyFile: string };
@@ -122,7 +122,7 @@ export class RemoteAccess {
     if (req.headers["sec-fetch-site"] === "cross-site" && !navigation)
       return res.code(403).send({ error: "Cross-site request refused" });
     if (path === "/healthz" && req.method === "GET") return;
-    if (!this.refreshKey()) return res.code(503).send({ error: "Remote access key unavailable; contact the workspace owner" });
+    if (!this.refreshKey()) return res.code(503).send({ error: "Remote access key unavailable; contact the workspace owner", code: "REMOTE_KEY_UNAVAILABLE" });
     const cli = this.cli(req);
     if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && !cli && req.headers.origin !== this.config.origin)
       return res.code(403).send({ error: "Same-origin request required" });
@@ -138,19 +138,29 @@ export class RemoteAccess {
       if ([...params.keys()].length !== new Set(params.keys()).size) return done(new Error("Duplicate form fields"));
       done(null, Object.fromEntries(params));
     });
-    app.get("/login", (_req, res) => {
-      const csrf = this.csrf();
-      this.setCookie(res, this.csrfCookie, csrf, 600);
-      return res.type("text/html").send(accessPage("login", csrf));
-    });
+    // Opening a second sign-in tab must not invalidate the first one's form.
+    const loginPage = (req: FastifyRequest, res: FastifyReply, error?: string) => {
+      const previous = this.cookies(req, this.csrfCookie);
+      const csrf = this.validCsrf(req, previous) ? previous : this.csrf();
+      if (csrf !== previous) this.setCookie(res, this.csrfCookie, csrf, 600);
+      return res.type("text/html").send(accessPage("login", csrf, error));
+    };
+    app.get("/login", (req, res) => loginPage(req, res));
     app.post("/login", { bodyLimit: 4096 }, (req, res) => {
       const body = req.body as { key?: unknown; csrf?: unknown } | null;
-      if (!this.validCsrf(req, body?.csrf)) return res.code(403).send({ error: "Sign-in expired. Reload the sign-in page." });
+      if (!this.validCsrf(req, body?.csrf)) {
+        res.code(403);
+        if (req.headers.accept?.includes("text/html")) return loginPage(req, res, "This sign-in page expired. Enter the workspace key again.");
+        return res.send({ error: "Sign-in expired. Reload the sign-in page." });
+      }
       const now = Date.now();
       if (now >= this.windowEnds) { this.failures = 0; this.windowEnds = now + loginWindow; }
       // One global bound remains effective behind proxies without trusting client-supplied IP headers.
-      if (this.failures >= 10) return res.header("Retry-After", Math.ceil((this.windowEnds - now) / 1000)).code(429)
-        .type("text/html").send(accessPage("login", body!.csrf as string, "Too many attempts. Wait a minute, then try again."));
+      if (this.failures >= 10) {
+        const seconds = Math.ceil((this.windowEnds - now) / 1000);
+        return res.header("Retry-After", seconds).code(429).type("text/html")
+          .send(accessPage("login", body!.csrf as string, `Too many attempts. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`));
+      }
       this.failures++;
       if (typeof body?.key !== "string" || body.key.length !== 64 || !equal(digest(body.key), this.keyHash))
         return res.code(401).type("text/html").send(accessPage("login", body!.csrf as string, "That access key did not match. Try again."));
@@ -175,8 +185,18 @@ export class RemoteAccess {
 }
 
 function accessPage(mode: "login" | "logout", csrf: string, error = "") {
-  const login = mode === "login", name = escapeHtml(identity.name);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${login ? "Sign in" : "Lock workspace"} | ${name}</title><style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f9fc;color:#0f172a;font:16px/1.6 system-ui,sans-serif;padding:24px}main{width:min(100%,420px)}.brand{font-size:22px;font-weight:650;margin-bottom:24px}.card{padding:32px;background:white;border:1px solid #e2e8f0;border-radius:16px}h1{font-size:26px;line-height:1.2;margin:0 0 16px}p{color:#475569;margin:0 0 24px}label{display:block;font-weight:600}input{width:100%;font:inherit;border:1px solid #94a3b8;border-radius:8px;padding:10px;margin:8px 0 20px}button{width:100%;border:0;border-radius:8px;background:${identity.primary};color:white;padding:12px;font:600 16px system-ui;cursor:pointer}input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #93c5fd;outline-offset:3px}[role=alert]{color:#9f1239}a{color:#1166df}.return{display:block;margin-top:16px}@media(max-width:440px){.card{padding:24px}}
-</style></head><body><main><div class="brand">${name}</div><section class="card"><h1>${login ? "Open your workspace" : "Lock this browser"}</h1><p>${login ? "Enter the access key provided by the workspace owner. Anyone with this key can use the shared projects and connections." : "Your projects and running tasks stay on the server. This browser will need the access key to sign in again."}</p>${error ? `<p role="alert">${escapeHtml(error)}</p>` : ""}<form method="post" action="/${mode}"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}">${login ? '<label for="key">Workspace access key</label><input id="key" name="key" type="password" autocomplete="current-password" required minlength="64" maxlength="64" spellcheck="false" autocapitalize="none">' : ""}<button>${login ? "Sign in" : "Lock workspace"}</button></form>${login ? "" : '<a class="return" href="/">Return to workspace</a>'}</section></main></body></html>`;
+  const login = mode === "login";
+  const description = login
+    ? "Enter the 64-character key from your workspace owner."
+    : "You’ll need the key to sign back in. Your projects and running checks stay on the server.";
+  return accessShell(login ? "Open your workspace" : "Lock this browser?", `
+    <p>${description}</p>
+    <form method="post" action="/${mode}">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      ${login ? `<label for="key">Workspace access key</label>
+        <input id="key" name="key" type="password" autocomplete="current-password" required minlength="64" maxlength="64" spellcheck="false" autocapitalize="none"${error ? ' aria-describedby="error"' : ""}>` : ""}
+      ${error ? `<p role="alert" id="error">${escapeHtml(error)}</p>` : ""}
+      <button class="access-submit">${login ? "Sign in" : "Lock workspace"}</button>
+    </form>
+    ${login ? '<p class="access-note">Keep this key private. Anyone with it can use shared projects and connected accounts.</p>' : '<a class="access-back" href="/">Return to workspace</a>'}`);
 }

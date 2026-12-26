@@ -2,19 +2,14 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import sharp from "sharp";
 import opentype from "opentype.js";
+import { symbolBody } from "../brand/symbol.mjs";
 mkdirSync("assets", { recursive: true });
 writeFileSync("assets/Inter-OFL.txt", readFileSync("node_modules/@fontsource/inter/LICENSE"));
 const identity = JSON.parse(readFileSync("brand/identity.json", "utf8"));
 const escape = (value) => value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
-const symbol = `<svg role="img" aria-labelledby="title" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><title id="title">${escape(identity.name)}</title><defs>
-<linearGradient id="a" x2=".84" y2=".7"><stop stop-color="#9e70ff"/><stop offset=".59" stop-color="#673af2"/><stop offset="1" stop-color="#4f20d0"/></linearGradient>
-<linearGradient id="b" x1=".86" y1=".82" x2=".18" y2=".22"><stop stop-color="#b678ff"/><stop offset="1" stop-color="#8438ed"/></linearGradient>
-<radialGradient id="c"><stop stop-color="#1b0b63"/><stop offset="1" stop-color="#4315b8"/></radialGradient>
-</defs><path fill="url(#c)" fill-rule="evenodd" d="${identity.symbolPaths[0]}"/>
-<path fill="url(#a)" d="${identity.symbolPaths[1]}"/>
-<path fill="url(#b)" d="${identity.symbolPaths[2]}"/></svg>`;
+const body = symbolBody(identity);
+const symbol = `<svg role="img" aria-labelledby="title" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><title id="title">${escape(identity.name)}</title>${body}</svg>`;
 writeFileSync("public/logo.svg", symbol + "\n");
-const body = symbol.slice(symbol.indexOf('<defs>'), -6);
 const mark = (color) => '<g transform="scale(.5)">' + (color === identity.primary ? body :
   body.replace(/<defs>[\s\S]*?<\/defs>/, '').replace(/url\(#[abc]\)/g, color)) + '</g>';
 writeFileSync("assets/identity.json", JSON.stringify(identity, null, 2) + "\n");

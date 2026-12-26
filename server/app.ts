@@ -86,7 +86,7 @@ export async function createApp(
   store.onImprovementCompleted = () => usage.record("improvement_completed");
   const connections = new Connections(store, vault, () => {
       const address = app.server.address();
-      return address && typeof address !== "string" ? "http://127.0.0.1:" + address.port : undefined;
+      return !remote && address && typeof address !== "string" ? "http://127.0.0.1:" + address.port : undefined;
     }, onConnected, callbackListener),
     p = new Providers(vault, connections),
     runner = new Runner(store, p),
@@ -137,7 +137,7 @@ export async function createApp(
     const a = Buffer.from(provided),
       b = Buffer.from(token);
     if (a.length !== b.length || !timingSafeEqual(a, b))
-      return res.code(401).send({ error: "Local session required" });
+      return res.code(401).send({ error: "Local session required", code: "LOCAL_SESSION_REQUIRED" });
   });
   remote?.register(app);
   app.get("/healthz", () => ({ status: "ok" }));

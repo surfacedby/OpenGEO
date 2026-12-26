@@ -75,8 +75,9 @@ You do not need to expose or proxy the callback port. The [SSH forwarding approa
 
 ## Locking, expiry and rotation
 
-- Use **Settings > Lock this browser**, or open `/logout`. Confirm locking to revoke that browser session. Closing a tab does not sign it out.
-- A browser session expires after 12 hours and is lost when the server restarts. If it expires while editing, sign in at `/login` in another tab and retry; the original tab's unsaved work is preserved.
+- Choose **Lock this browser** in Settings and confirm in the tab that opens. You can also go to `/logout` directly. Closing a tab alone leaves the browser signed in.
+- Sign-in lasts 12 hours or until the server restarts. When the workspace locks, keep your editing tab open. Choose **Sign in**, enter the workspace key in the new tab, then go back to the original tab. Choose **Return to workspace** if it still shows the lock screen.
+- Unsaved edits stay in the open tab. OpenGEO won’t resubmit a refused request when you sign back in. Check your draft before saving again.
 - Running tasks continue when a browser locks or disconnects. Locking does not cancel provider work or revoke provider credentials.
 - To revoke every remote browser session, run `node scripts/setup-remote.mjs --rotate` on the server. Source installations detect the changed file on the next request. For Docker, recreate the service so the secret mount is refreshed: `docker compose -f compose.yaml -f compose.remote.yaml up -d --force-recreate opengeo`.
 - Protect the new key and update your password manager. Do not rotate the encryption secret as part of access-key rotation.

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpRight, CalendarClock, Check, Database, KeyRound, Link, Plus, Settings, ShieldCheck, X, LogOut, RefreshCw } from "lucide-react";
-import { api } from "./api";
+import { api, concealWorkspace } from "./api";
 import { useConsoleCapabilities } from "./useConsoleCapabilities";
 import { Dialog } from "./ui/Dialog";
 import type { EditState } from "./useCloseProtection";
@@ -167,7 +167,7 @@ export function ConnectionSettings({ connected, profiles, run: execute, variant 
       {tab === "Data & privacy" && <><UsagePreference /><WebsiteIconPreference /><BackupControls run={run} /><section className="panel"><div className="panel-padding"><h2>Your data stays under your control</h2><p>Projects, observations and drafts are stored locally. Credentials are excluded from exports. You can turn usage sharing off anytime. Selected provider calls send the task inputs needed for that operation.</p></div></section></>}
       {tab === "About" && <section className="panel"><div className="about-product"><img src="/logo.svg" width="56" height="56" alt="" /><h2>{identity.name}</h2><span className="badge">Version {version}</span><p>{identity.tagline}</p><p>Free, open source software, with no artificial project limits.</p><small>Maintained by SurfacedBy. Managed services are optional.</small><div className="button-row"><a className="secondary" href="https://github.com/surfacedby/OpenGEO/releases" target="_blank" rel="noreferrer">Downloads and updates <ArrowUpRight size={14} /></a><a className="secondary" href="https://github.com/surfacedby/OpenGEO/issues" target="_blank" rel="noreferrer">Report a problem <ArrowUpRight size={14} /></a></div><p className="small">Your projects and connections are kept when you update the app. You can export a backup in Data & privacy.</p></div></section>}
       {access.error && <p role="alert" className="small">Couldn’t check browser access. <button type="button" className="text-button" onClick={access.retry}>Retry access check</button></p>}
-      {access.data?.remote && <p className="small"><a href="/logout">Lock this browser</a>. Projects and running tasks stay on the server.</p>}
+      {access.data?.remote && <p className="small"><a href="/logout" onClick={concealWorkspace} target="_blank" rel="noopener noreferrer">Lock this browser</a>. Projects and running tasks stay on the server.</p>}
     </div>
     {discard && <DiscardSettings keep={() => setDiscard(null)} discard={() => {
       setCredentialsChanged(false); setScheduleChanged(false); setDiscard(null); discard();

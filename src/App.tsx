@@ -2,10 +2,11 @@ import { ConnectionReview } from "./ConnectionReview";
 import type { ConnectionRevisions } from "../server/contracts";
 import { answerMatches, outcomeFilters, type AnswerFilter } from './answer-groups';
 import { focusResults } from './ui/focusResults';
-import { useEffect, useLayoutEffect, useState, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { Quote, ChevronRight, LayoutDashboard, ScanSearch, History, ChartNoAxesCombined, MessagesSquare, Link, Lightbulb, FileText, FilePenLine, Users, ChartColumn, Settings, Plus, ArrowUpRight, Play, RefreshCw, ChevronDown, Check, Search, Globe, ArrowRight, Download, X, Menu } from "lucide-react";
 import { percent, shortDate } from "./format";
-import { api, download } from "./api";
+import { useRemotePrivacy } from "./WorkspaceLock";
+import { api, download, subscribeWorkspaceLock, workspaceLock } from "./api";
 import { ConnectionSettings, type ChatGPTProfiles } from "./ConnectionSettings";
 import { Onboarding } from "./Onboarding";
 import { PromptWorkspace } from "./PromptWorkspace";
@@ -93,6 +94,7 @@ function Empty({ title, children }: { title: string; children: ReactNode }) {
   return <EmptyState title={title} icon={emptyIcon(title)}>{children}</EmptyState>;
 }
 export function App() {
+  const locked = useSyncExternalStore(subscribeWorkspaceLock, workspaceLock);
   const [projects, setProjects] = useState<Project[]>([]),
     [selected, setSelected] = useState(""),
     [page, setPage] = useState("Overview"),
@@ -133,8 +135,10 @@ export function App() {
     [pendingNavigation, setPendingNavigation] = useState<(() => void) | null>(null),
     [navigationError, setNavigationError] = useState(""),
     [editState, setEditState] = useState<EditState>({ dirty: false, busy: false }),
-    [sessionReady, setSessionReady] = useState(false),
+    [session, setSession] = useState<{ remote?: boolean } | null>(null),
     [setupState, setSetupState] = useState<{ completed: boolean; draft: SetupDraft | null } | null>(null);
+  const sessionReady = !!session;
+  useRemotePrivacy(!!session?.remote && !locked);
   const selectedRef = useRef(selected);
   const mainRef = useRef<HTMLElement>(null);
   const askSettings = useRef<HTMLButtonElement>(null);
@@ -174,7 +178,7 @@ export function App() {
       setWorkspace(next);
       setRefreshError("");
     } catch (failure) {
-      if (sequence === refreshSequence.current) setRefreshError((failure as Error).message);
+      if (!workspaceLock() && sequence === refreshSequence.current) setRefreshError((failure as Error).message);
     } finally {
       refreshesInFlight.current--;
       if (sequence === refreshSequence.current) setRefreshing(false);
@@ -193,23 +197,24 @@ export function App() {
     }
   }
   useEffect(() => {
+    if (locked || sessionReady) return;
     let stopped = false;
-    void api("/session").then(() => {
-      if (!stopped) setSessionReady(true);
-    }).catch((e) => setError(e.message));
+    void api("/session").then(result => {
+      if (!stopped) setSession(result);
+    }).catch((e) => { if (!stopped && !workspaceLock()) setError(e.message); });
     return () => {
       stopped = true;
     };
-  }, []);
+  }, [locked, sessionReady]);
   useEffect(() => {
-    if (!sessionReady) return;
+    if (locked || !sessionReady) return;
     void refresh();
     // A poll waits for the one before it, so a response slower than the interval still lands.
     const timer = setInterval(() => {
       if (!refreshesInFlight.current) void refresh();
     }, 3000);
     return () => { clearInterval(timer); refreshSequence.current++; };
-  }, [sessionReady]);
+  }, [locked, sessionReady]);
   useEffect(() => { document.title = identity.name; }, []);
   useLayoutEffect(() => { mainRef.current?.scrollTo(0, 0); }, [page, selected]);
   const w = workspace?.project.id === selected ? workspace : null,
@@ -311,7 +316,7 @@ export function App() {
     if (!lens) setScope(null);
     setActionView(finding.status === 'done' ? 'done' : 'review'); setPage('Opportunities'); setFocusedFinding(finding.id);
   });
-  if (!setupState) return <div className="startup-state" role="status"><img src="/logo.svg" width="40" height="40" alt="" /><h1>{identity.name}</h1>{error || refreshError ? <><p role="alert">{error || refreshError}</p><button className="secondary" disabled={refreshing} onClick={() => { setError(""); setRefreshError(""); void api("/session").then(() => { if (sessionReady) return refresh(); setSessionReady(true); }).catch((failure) => setError(failure.message)); }}>Try again</button></> : <p>Opening your workspace...</p>}</div>;
+  if (!setupState) return <div className="startup-state" role="status"><img src="/logo.svg" width="40" height="40" alt="" /><h1>{identity.name}</h1>{error || refreshError ? <><p role="alert">{error || refreshError}</p><button className="secondary" disabled={refreshing} onClick={() => { setError(""); setRefreshError(""); void api("/session").then(result => { if (sessionReady) return refresh(); setSession(result); }).catch((failure) => setError(failure.message)); }}>Try again</button></> : <p>Opening your workspace...</p>}</div>;
   if (page !== "Settings" && (!setupState.completed || !projects.length || newProject || editingSetup || setupState.draft)) return <ConnectionReview.Provider value={connectionRevisions}><Onboarding onEditState={setEditingSetup} projects={projects} connected={connected} profiles={profiles} refresh={refresh} draft={setupState.draft} savedProject={projects.find((project) => project.id === setupState.draft?.projectId)} cancel={projects.length && setupState.completed ? () => { setEditingSetup(false); setNewProject(false); } : undefined} finish={async (project, startVisibility, provider) => { setPreselectedProvider(startVisibility ? provider : undefined); if (startVisibility) setJobDialog("measure"); setEditingSetup(false); setNewProject(false); changePage("Overview"); await loadWebsite(project.id); }} /></ConnectionReview.Provider>;
   const audited = !!w?.presentation.audit.pages, measured = !!w?.metrics.completed;
   const completedCheck = w?.jobs.find(completedBrandMeasurement);

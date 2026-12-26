@@ -1,17 +1,22 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { subscribeWorkspaceLock, workspaceLock } from '../api';
 
 /** Native modal isolation keeps background controls inert for both drawers and confirmations. */
 export function Dialog({ title, close, children, dismissible = true, variant = 'modal' }: { title: string; close: () => void; children: ReactNode; dismissible?: boolean; variant?: 'modal' | 'drawer' }) {
   const ref = useRef<HTMLDialogElement>(null), titleId = useId();
+  const locked = useSyncExternalStore(subscribeWorkspaceLock, workspaceLock);
   const pressedOutside = useRef(false);
   useEffect(() => {
+    // A failed save can open a drawer after the lock. Keep its fields mounted
+    // without letting it cover the sign-in dialog in the browser's top layer.
+    if (locked || workspaceLock()) return;
     const element = ref.current!;
     const previous = document.activeElement as HTMLElement | null;
     element.showModal();
     return () => { element.close(); if (previous?.isConnected) previous.focus(); };
-  }, []);
+  }, [locked]);
   return createPortal(<dialog ref={ref} tabIndex={-1} className={'modal native-dialog ' + (variant === 'drawer' ? 'detail-drawer' : '')} aria-labelledby={titleId} onPointerDown={event => {
     const bounds = event.currentTarget.getBoundingClientRect();
     pressedOutside.current = event.target === event.currentTarget && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom);

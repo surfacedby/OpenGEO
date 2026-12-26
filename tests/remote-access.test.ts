@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -8,7 +8,7 @@ import { createApp } from "../server/app.js";
 import { Store } from "../server/storage.js";
 import { Vault } from "../server/vault.js";
 import { remoteConfig } from "../server/remote-access.js";
-import { api, RequestError } from "../src/api.js";
+import { api, concealWorkspace, recheckWorkspace, RequestError, workspaceLock } from "../src/api.js";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 const origin = "https://opengeo.example.test", host = new URL(origin).host;
@@ -64,6 +64,28 @@ test("remote mode protects bootstrap, private assets, APIs and mutations even on
     assert.equal(local.statusCode, 200); assert.equal(local.headers["set-cookie"], undefined);
     assert.ok(!local.body.includes(f.localToken));
     assert.equal((await f.request("/api/projects", { headers: { authorization: "Bearer " + f.localToken } })).statusCode, 401);
+  } finally { await f.close(); }
+});
+
+test("opening another login keeps the first form valid and expired forms can recover without reflecting the key", async () => {
+  const f = await fixture();
+  try {
+    const first = await f.request("/login");
+    const logo = readFileSync(new URL("../public/logo.svg", import.meta.url), "utf8").replaceAll("\r", "");
+    assert.ok(first.body.includes(logo.slice(logo.indexOf("<defs>"), logo.indexOf("</svg>"))));
+    const second = await f.request("/login", { headers: { cookie: cookie(first) } });
+    assert.equal(hidden(second.body), hidden(first.body));
+    assert.equal(second.headers["set-cookie"], undefined);
+    const signIn = (page: typeof first) => f.request("/login", { method: "POST", headers: { origin, cookie: cookie(page) },
+      payload: { key: f.key, csrf: hidden(page.body) } });
+    assert.equal((await signIn(first)).statusCode, 303);
+    const expired = await f.request("/login", { method: "POST", headers: { origin, accept: "text/html" },
+      payload: { key: f.key, csrf: hidden(first.body) } });
+    assert.equal(expired.statusCode, 403);
+    assert.match(expired.body, /sign-in page expired/);
+    assert.ok(!expired.body.includes(f.key));
+    assert.notEqual(hidden(expired.body), hidden(first.body));
+    assert.equal((await signIn(expired)).statusCode, 303);
   } finally { await f.close(); }
 });
 
@@ -146,15 +168,69 @@ test("login rate bound cannot be bypassed with spoofed IPs and invalid submissio
 
 test("expired remote authorization preserves the browser's explicit retry flow instead of bootstrapping access", async () => {
   const f = await fixture(), originalFetch = globalThis.fetch;
-  let requests = 0;
+  let requests = 0, current = "";
   globalThis.fetch = async (input, options) => {
     requests++;
-    const response = await f.request(String(input), { method: options?.method ?? "GET", headers: options?.headers, payload: options?.body });
+    const response = await f.request(String(input), { method: options?.method ?? "GET", headers: { ...options?.headers, origin, cookie: current }, payload: options?.body });
     return new Response(response.body, { status: response.statusCode, headers: { "Content-Type": "application/json" } });
   };
   try {
     await assert.rejects(api("/projects"), (error: unknown) => error instanceof RequestError && error.message.includes("Open /login in another tab"));
-    assert.equal(requests, 2); assert.equal(f.store.projects().length, 0);
+    assert.equal(requests, 1, "explicit remote refusal must not attempt local renewal");
+    assert.equal(workspaceLock(), "sign-in");
+    await assert.rejects(api("/projects", {}), RequestError);
+    assert.equal(requests, 1, "no requests leave a locked workspace");
+    await assert.rejects(recheckWorkspace(), RequestError);
+    assert.equal(workspaceLock(), "sign-in");
+    current = (await f.login()).cookie;
+    await recheckWorkspace();
+    assert.equal(workspaceLock(), undefined);
+    current = "";
+    await assert.rejects(api("/projects", { domain: "example.com", brand: "Example" }), RequestError);
+    assert.equal(workspaceLock(), "sign-in");
+    assert.equal(requests, 4);
+    current = (await f.login()).cookie;
+    await recheckWorkspace();
+    assert.equal(requests, 5, "only the two rejected requests and three explicit rechecks");
+    assert.equal(f.store.projects().length, 0);
+  } finally { globalThis.fetch = originalFetch; await f.close(); }
+});
+
+test("an intermediary refusing a write cannot trigger automatic session renewal", async () => {
+  const f = await fixture(), originalFetch = globalThis.fetch;
+  try {
+    const session = await f.login();
+    const requests: string[] = [];
+    globalThis.fetch = async input => {
+      requests.push(String(input));
+      if (String(input) !== "/api/session") return new Response("Sign in first", { status: 401 });
+      const response = await f.request("/api/session", { headers: { cookie: session.cookie } });
+      return new Response(response.body, { status: response.statusCode });
+    };
+    await assert.rejects(api("/projects", { domain: "example.com", brand: "Example" }), /Access was refused/);
+    assert.deepEqual(requests, ["/api/projects"]);
+    assert.equal(workspaceLock(), "unconfirmed");
+    await recheckWorkspace();
+    assert.deepEqual(requests, ["/api/projects", "/api/session"]);
+    assert.equal(workspaceLock(), undefined);
+  } finally { globalThis.fetch = originalFetch; await f.close(); }
+});
+
+test("a backup started before the browser locked cannot download after sign-in", async () => {
+  const f = await fixture(), originalFetch = globalThis.fetch;
+  try {
+    const session = await f.login();
+    globalThis.fetch = async input => {
+      const response = await f.request(String(input), { headers: { cookie: session.cookie } });
+      assert.equal(response.statusCode, 200);
+      const body = new Response(response.body, { status: response.statusCode });
+      if (String(input) !== "/api/backup") return body;
+      concealWorkspace();
+      await recheckWorkspace();
+      return body;
+    };
+    await assert.rejects(api("/backup"), /Request a new backup/);
+    assert.equal(workspaceLock(), undefined);
   } finally { globalThis.fetch = originalFetch; await f.close(); }
 });
 
