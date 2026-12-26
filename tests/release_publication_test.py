@@ -87,6 +87,87 @@ class LocalMatching(unittest.TestCase):
                         scan(report_file, pack, private)
 
 
+class WorkflowCoverage(unittest.TestCase):
+    # Matrix names and inactive phases as returned for the previous public beta.
+    gates = {
+        'prepare': ('release.yml', [
+            'candidate (windows-2022, windows-x64, win, x64)',
+            'candidate (macos-15, macos-arm64, mac, arm64)',
+            'candidate (macos-15-intel, macos-x64, mac, x64)',
+            'docker (ubuntu-24.04)', 'docker (ubuntu-24.04-arm)',
+        ], ['audit', 'publish', 'inspect']),
+        'audit': ('release.yml', ['audit (macos-x64)', 'audit (windows-x64)', 'audit (macos-arm64)'],
+                  ['candidate', 'docker', 'publish', 'inspect']),
+        'applicationRun': ('verify.yml', [
+            'keychain (macos-15-intel)', 'keychain (macos-15)', 'application (ubuntu-24.04)',
+            'application (ubuntu-24.04-arm)', 'application (windows-2022)',
+            'application (macos-15-intel)', 'application (macos-15)',
+        ], []),
+        'remoteRun': ('verify-remote-access.yml', ['remote'], []),
+    }
+    commit = 'a' * 40
+
+    def evidence(self, gate):
+        path, ran, skipped = self.gates[gate]
+        workflow = dict(id=123, path='.github/workflows/' + path, head_sha=self.commit, head_branch='master',
+                        event='workflow_dispatch', run_attempt=1, status='completed', conclusion='success')
+        jobs = [dict(name=name, head_sha=self.commit, run_id=123, run_attempt=1, status='completed',
+                     conclusion='success' if name in ran else 'skipped') for name in ran + skipped]
+        return workflow, jobs
+
+    def verify(self, gate, workflow, jobs, total=None):
+        pages = [dict(total_count=len(jobs) if total is None else total, jobs=jobs[start:start+100])
+                 for start in range(0, max(1, len(jobs)), 100)]
+        route = 'repos/surfacedby/OpenGEO/actions/runs/123'
+        with patch.object(review, 'source', self.commit), patch.object(review, 'api', side_effect=[workflow, *pages]) as api:
+            review.require_successful_run('123', gate)
+            self.assertEqual([call.args[0] for call in api.call_args_list], [route] + [
+                f'{route}/jobs?filter=all&per_page=100&page={n+1}' for n in range(len(pages))])
+
+    def test_complete_runs_pass_and_each_missing_or_skipped_required_job_fails(self):
+        for gate, (_, ran, _) in self.gates.items():
+            workflow, jobs = self.evidence(gate)
+            self.verify(gate, workflow, jobs)
+            for index, name in enumerate(ran):
+                with self.subTest(gate=gate, missing=name), self.assertRaises(AssertionError):
+                    self.verify(gate, workflow, jobs[:index] + jobs[index+1:])
+                with self.subTest(gate=gate, skipped=name), self.assertRaises(AssertionError):
+                    self.verify(gate, workflow, jobs[:index] + [{**jobs[index], 'conclusion': 'skipped'}] + jobs[index+1:])
+
+    def test_wrong_branch_event_source_or_job_identity_never_qualifies(self):
+        workflow, jobs = self.evidence('prepare')
+        for values in [dict(head_branch='develop'), dict(head_sha='b' * 40), dict(id=124), dict(event='push'),
+                       dict(path='.github/workflows/verify.yml'), dict(status='in_progress'), dict(conclusion='failure'),
+                       dict(run_attempt=2)]:
+            with self.subTest(workflow=values), self.assertRaises(AssertionError):
+                self.verify('prepare', {**workflow, **values}, jobs)
+        for values in [dict(run_id=124), dict(head_sha='b' * 40), dict(status='in_progress'), dict(run_attempt=2)]:
+            with self.subTest(job=values), self.assertRaises(AssertionError):
+                self.verify('prepare', workflow, [{**jobs[0], **values}, *jobs[1:]])
+        for extra in [jobs[0], {**jobs[0], 'name': 'unexpected'}, {**jobs[0], 'name': 'missing', 'conclusion': 'cancelled'}]:
+            with self.subTest(extra=extra), self.assertRaises(AssertionError):
+                self.verify('prepare', workflow, [*jobs, extra])
+        with self.assertRaises(AssertionError):
+            self.verify('prepare', workflow, jobs, total=len(jobs)-1)
+        with self.assertRaises(AssertionError):
+            self.verify('audit', workflow, jobs)
+
+    def test_partial_retry_retains_earlier_success_but_never_masks_a_later_failure(self):
+        workflow, jobs = self.evidence('applicationRun')
+        workflow['run_attempt'] = 2
+        retry = {**jobs[0], 'run_attempt': 2}
+        self.verify('applicationRun', workflow, [retry, {**jobs[0], 'conclusion': 'failure'}, *jobs[1:]])
+        for result in ['failure', 'skipped', 'cancelled']:
+            with self.subTest(result=result), self.assertRaises(AssertionError):
+                self.verify('applicationRun', workflow, [{**retry, 'conclusion': result}, *jobs])
+
+    def test_all_pages_contribute_to_qualification(self):
+        workflow, jobs = self.evidence('remoteRun')
+        workflow['run_attempt'] = 101
+        retries = [{**jobs[0], 'run_attempt': n, 'conclusion': 'failure'} for n in range(1, 101)]
+        self.verify('remoteRun', workflow, [*retries, {**jobs[0], 'run_attempt': 101}])
+
+
 class DraftDiscovery(unittest.TestCase):
     def test_draft_on_later_page_is_read_by_id(self):
         first = [{'tag_name': 'older-' + str(i), 'id': i} for i in range(100)]

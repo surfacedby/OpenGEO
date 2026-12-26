@@ -16,6 +16,23 @@ from release_files import api, digest, download_asset, extract_bundle, git, inve
 from release_updates import update_feeds
 
 TARGETS = ['windows-x64', 'macos-arm64', 'macos-x64']
+# GitHub reports expanded matrix names for jobs that ran and the bare job ID
+# for other phases skipped by release.yml. Update these with any workflow change.
+REQUIRED_RUNS = {
+    'prepare': ('release.yml', {
+        'candidate (windows-2022, windows-x64, win, x64)',
+        'candidate (macos-15, macos-arm64, mac, arm64)',
+        'candidate (macos-15-intel, macos-x64, mac, x64)',
+        'docker (ubuntu-24.04)', 'docker (ubuntu-24.04-arm)',
+    }, {'audit', 'inspect', 'publish'}),
+    'audit': ('release.yml', {f'audit ({target})' for target in TARGETS}, {'candidate', 'docker', 'inspect', 'publish'}),
+    'applicationRun': ('verify.yml', {
+        'keychain (macos-15)', 'keychain (macos-15-intel)',
+        'application (windows-2022)', 'application (macos-15)', 'application (macos-15-intel)',
+        'application (ubuntu-24.04)', 'application (ubuntu-24.04-arm)',
+    }, set()),
+    'remoteRun': ('verify-remote-access.yml', {'remote'}, set()),
+}
 source = os.environ.get('REVIEW_SOURCE', '')
 run = os.environ.get('CANDIDATE_RUN', '')
 phase = sys.argv[1] if len(sys.argv) > 1 else ''
@@ -49,6 +66,42 @@ def release_for_tag(tag):
     return release
 
 
+def require_successful_run(run_id, gate):
+    """A green workflow can skip every required job. Check each job's last actual attempt."""
+    assert re.fullmatch('[1-9][0-9]*', str(run_id)), 'Invalid qualification run ID'
+    path, required, skipped = REQUIRED_RUNS[gate]
+    route = 'repos/surfacedby/OpenGEO/actions/runs/' + str(run_id)
+    workflow = api(route)
+    assert (workflow['id'], workflow['head_sha'], workflow['path'], workflow['head_branch'], workflow['event']) == (
+        int(run_id), source, '.github/workflows/' + path, 'master', 'workflow_dispatch'
+    ), f'{gate} must be dispatched on the exact release source on master'
+    assert workflow['status'] == 'completed' and workflow['conclusion'] == 'success', f'{gate} did not pass'
+    # A partial rerun may leave successful jobs only on earlier attempts. The API
+    # does not promise attempt order, so never let an earlier pass mask a later skip.
+    latest, seen = {}, set()
+    page, total = 1, None
+    while True:
+        batch = api(f'{route}/jobs?filter=all&per_page=100&page={page}')
+        if total is None:
+            total = batch['total_count']
+        assert total == batch['total_count'] and batch['jobs'], f'Incomplete or changing {gate} job list'
+        for job in batch['jobs']:
+            name, attempt = job['name'], job['run_attempt']
+            assert job['run_id'] == workflow['id'] and job['head_sha'] == source and job['status'] == 'completed'
+            assert 1 <= attempt <= workflow['run_attempt'] and (name, attempt) not in seen, f'Ambiguous {gate} attempt'
+            seen.add((name, attempt))
+            if name not in latest or latest[name]['run_attempt'] < attempt:
+                latest[name] = job
+        assert len(seen) <= total, f'Inconsistent {gate} job count'
+        if len(seen) == total:
+            break
+        page += 1
+    successes = {name for name, job in latest.items() if job['conclusion'] == 'success'}
+    assert successes == required, f'{gate} job coverage differs: {sorted(successes ^ required)}'
+    assert all(name in skipped and latest[name]['conclusion'] == 'skipped' for name in latest.keys() - required)
+    assert any(latest[name]['run_attempt'] == workflow['run_attempt'] for name in required), f'Stale {gate} job list'
+
+
 def scope():
     assert re.fullmatch('[0-9a-f]{40}', source) and re.fullmatch('[0-9]+', os.environ['REVIEW_RELEASE'])
     if phase == 'publish':
@@ -59,9 +112,7 @@ def scope():
     review_release()
     if phase != 'scope':
         assert re.fullmatch('[0-9]+', run)
-        prepared = api('repos/surfacedby/OpenGEO/actions/runs/' + run)
-        assert prepared['head_sha'] == source and prepared['path'] == '.github/workflows/release.yml'
-        assert prepared['conclusion'] == 'success', 'Complete native and Docker preparation must pass first'
+        require_successful_run(run, 'prepare')
 
 
 def seven_extract(archive, output):
@@ -246,9 +297,7 @@ def publish():
     assert approval['sourceCommit'] == source and approval['candidateRun'] == run and approval['approvedForUnsignedBeta'] is True
     assert set(approval['targets']) == set(TARGETS)
     for name in ['applicationRun', 'remoteRun']:
-        verified = api('repos/surfacedby/OpenGEO/actions/runs/' + str(approval[name]))
-        assert verified['head_sha'] == source and verified['conclusion'] == 'success'
-        assert verified['path'] == ('.github/workflows/verify.yml' if name == 'applicationRun' else '.github/workflows/verify-remote-access.yml')
+        require_successful_run(approval[name], name)
     version = json.loads(git('show', source + ':package.json'))['version']
     assert re.fullmatch(r'\d+\.\d+\.\d+-beta\.\d+', version)
     tag = 'v' + version
@@ -256,14 +305,16 @@ def publish():
     assert public['draft'] and public['prerelease'] and public['target_commitish'] == source and not public['assets']
     published = []
     update_installers = {}
+    checked_audits = set()
     for target in TARGETS:
         approved = approval['targets'][target]
         report_path = download_asset(approved['reviewFile'], out)
         assert digest(report_path) == approved['reviewSha256']
         report = json.loads(report_path.read_text())
         assert report['source'] == source and report['candidateRun'] == run and report['target'] == target
-        audited = api('repos/surfacedby/OpenGEO/actions/runs/' + str(report['auditRun']))
-        assert audited['head_sha'] == source and audited['path'] == '.github/workflows/release.yml' and audited['conclusion'] == 'success'
+        if report['auditRun'] not in checked_audits:
+            require_successful_run(report['auditRun'], 'audit')
+            checked_audits.add(report['auditRun'])
         assert report['auditExit'] == 0 and not report['audit']['findings']
         assert report['audit']['clean'] and report['audit']['commit'] == source
         from release_confidentiality import verify_local_receipt
