@@ -238,6 +238,74 @@ test('the whole ask request is immutable across concurrent retries and unavailab
   } finally { await f.close(); }
 });
 
+test('Ask approvals follow just the selected accounts and lost receipts survive an account switch', async () => {
+  const f = await fixture();
+  try {
+    const expectedConnections = f.store.connectionRevisions();
+    const preview = { question, engines: ['chatgpt', 'surfacedby-gemini'], expectedConnections };
+    const payload = { ...preview, maxCostUsd: 1 };
+    const key = randomUUID();
+    f.runner.providers.vault.set('console', { key: 'synthetic-other-account' });
+    for (const denied of [
+      await f.app.inject({ method: 'POST', url: `/api/projects/${f.project.id}/asks/estimate`, headers, payload: preview }),
+      await f.ask(payload, key),
+      await f.ask({ ...payload, expectedConnections: { chatgpt: expectedConnections.chatgpt } }, key),
+    ]) {
+      assert.equal(denied.statusCode, 409, denied.body);
+      assert.equal(denied.json().code, 'connection_changed');
+    }
+    assert.equal(f.state.domainReads, 0);
+    assert.equal(f.state.estimates.length, 0);
+    assert.deepEqual(f.store.jobs(), []);
+    assert.equal((await f.ask({ question, engines: ['chatgpt'], expectedConnections })).statusCode, 200);
+    const approved = { ...payload, expectedConnections: f.store.connectionRevisions() };
+    const accepted = await f.ask(approved, key);
+    assert.equal(accepted.statusCode, 200, accepted.body);
+    assert.equal(accepted.json().jobs.length, 2);
+    f.runner.providers.vault.set('console', { key: 'synthetic-third-account' });
+    for (const retry of [approved, { ...payload, expectedConnections: f.store.connectionRevisions() }, { ...payload, expectedConnections: undefined }])
+      assert.deepEqual((await f.ask(retry, key)).json(), accepted.json());
+    assert.equal(f.state.estimates.length, 1);
+    assert.equal('expectedConnections' in f.state.estimates[0], false);
+    assert.ok(f.store.jobs().every(job => !('expectedConnections' in job)));
+    assert.equal(f.store.jobs().length, 3);
+    assert.equal(f.state.purchases.length, 0);
+  } finally { await f.close(); }
+});
+
+test('changes during discovery, domain lookup or quoting stop the entire Ask, including direct API requests', async () => {
+  const f = await fixture();
+  const remote = globalThis.fetch;
+  try {
+    for (const endpoint of ['/capabilities', '/domains', '/measurement/estimate']) {
+      for (const preview of [true, false]) {
+        let switched = false;
+        const prior = f.state.estimates.length;
+        globalThis.fetch = async (url, init) => {
+          const response = await remote(url, init);
+          if (new URL(String(url)).pathname.endsWith(endpoint)) {
+            switched = true;
+            f.runner.providers.vault.set('console', { key: randomUUID() });
+          }
+          return response;
+        };
+        const input = { question, engines: ['chatgpt', 'surfacedby-gemini'] };
+        const denied = preview
+          ? await f.app.inject({ method: 'POST', url: `/api/projects/${f.project.id}/asks/estimate`, headers,
+            payload: { ...input, expectedConnections: f.store.connectionRevisions() } })
+          : await f.ask({ ...input, maxCostUsd: 1 });
+        assert.ok(switched);
+        assert.equal(denied.statusCode, 409, denied.body);
+        assert.equal(denied.json().code, 'connection_changed');
+        assert.equal(f.state.estimates.length - prior, endpoint === '/measurement/estimate' ? 1 : 0);
+        assert.deepEqual(f.store.jobs(), []);
+        assert.deepEqual(f.state.purchases, []);
+        assert.deepEqual(f.state.openai, []);
+      }
+    }
+  } finally { await f.close(); }
+});
+
 test('deleting an ask leaves a content-free retry tombstone and deleting its brand removes it', async () => {
   const f = await fixture();
   try {

@@ -25,7 +25,7 @@ export function AskBar({ ask, settingsButton }: { ask: AskController; settingsBu
   return <form role="search" className="ask-bar" onSubmit={event => { event.preventDefault(); if (ask.paid.length) ask.setOpen(true); else void ask.submit(); }}>
     <Search size={16} />
     <label htmlFor="ask-question" className="visually-hidden">Ask every engine</label>
-    <input id="ask-question" value={ask.question} onFocus={() => void ask.ensureCatalog()} onChange={event => ask.setQuestion(event.target.value)} placeholder="Ask any question" maxLength={500} autoComplete="off" />
+    <input id="ask-question" disabled={ask.busy} value={ask.question} onFocus={() => void ask.ensureCatalog()} onChange={event => ask.setQuestion(event.target.value)} placeholder="Ask any question" maxLength={500} autoComplete="off" />
     {settings}
     <button type="submit" className="ask-submit" disabled={ask.busy || ask.refreshingPrices}>Ask</button>
   </form>;
@@ -61,7 +61,7 @@ export function AskDrawer({ ask, brand, domain, locale }: {
     }
     return value === null ? (ask.estimating ? 'Checking price...' : 'Estimate unavailable') : (engine.price === 'metered' ? 'Up to ' : 'est. ') + usd(value);
   };
-  const askLabel = 'Ask ' + engineCount(ask.choice.length);
+  const askLabel = ask.choice.length ? 'Ask ' + engineCount(ask.choice.length) : 'Ask';
   return <Dialog title="Ask a question" close={close} variant="drawer" dismissible={!ask.busy}>
     <section id="ask-settings" className="ask-drawer" aria-label="Ask settings" aria-busy={ask.busy}>
       <form onSubmit={event => { event.preventDefault(); void ask.submit(); }}>
@@ -71,15 +71,25 @@ export function AskDrawer({ ask, brand, domain, locale }: {
         </div>
         <label className="ask-question-field">
           <span>Question</span>
-          <textarea autoFocus disabled={ask.busy} rows={3} maxLength={500} value={ask.question} placeholder="What would your customer ask?"
+          <textarea aria-invalid={ask.invalidQuestion} autoFocus disabled={ask.busy} rows={3} maxLength={500} value={ask.question} placeholder="What would your customer ask?"
             onChange={event => ask.setQuestion(event.target.value)}
             onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void ask.submit(); } }} />
         </label>
+        {ask.invalidQuestion && <p role="alert" className="inline-error">Type a question of at least 3 characters.</p>}
+        {ask.needsReview ? <div className="ask-over-limit" role="alert">
+          <AlertTriangle size={18} />
+          <div><strong>A connection or price changed</strong>
+            <span>Choose your engines again before checking prices or sending this question.</span>
+            <div className="button-row">
+              <button className="secondary" type="button" disabled={ask.busy} onClick={ask.reviewConnections}>Review engines</button>
+            </div>
+          </div>
+        </div> : <>
         <fieldset className="ask-engines" disabled={ask.busy || ask.refreshingPrices}>
           <legend>Engines</legend>
           {consoleEstimateValidity !== undefined &&
             <p className="ask-muted">SurfacedBy estimates are free and valid for {estimateDuration(consoleEstimateValidity)}. Unused reserved credits are returned.</p>}
-          {!ask.catalog && <p className="ask-muted" role="status">Checking your connections...</p>}
+          {!ask.catalog && !ask.catalogError && <p className="ask-muted" role="status">Checking your connections...</p>}
           {ask.catalog?.availabilityNote && <p className="ask-muted" role="status">{ask.catalog.availabilityNote}</p>}
           <div className="ask-engine-grid">
             {available.map(engine => {
@@ -97,9 +107,10 @@ export function AskDrawer({ ask, brand, domain, locale }: {
             </div>)}
           </div>
         </fieldset>
-        {(ask.catalog?.consoleConnected || priceUnavailable || ask.refreshingPrices) && <div className="button-row">
+        {ask.catalogError && <p role="alert" className="inline-error">{ask.catalogError}</p>}
+        {(ask.catalogError || ask.catalog?.consoleConnected || priceUnavailable || ask.refreshingPrices) && <div className="button-row">
           <button type="button" className="text-button" disabled={ask.busy || ask.refreshingPrices} onClick={() => void ask.refreshPrices()}>
-            <RefreshCw size={15} />{ask.refreshingPrices ? 'Refreshing engines and prices...' : 'Refresh engines and prices'}
+            <RefreshCw size={15} />{ask.refreshingPrices ? 'Refreshing engines and prices...' : ask.catalogError ? 'Retry loading engines' : 'Refresh engines and prices'}
           </button>
         </div>}
         {ask.paid.length > 0 && ask.priced && ask.fit.overLimit && <div className="ask-over-limit" role="alert">
@@ -118,14 +129,15 @@ export function AskDrawer({ ask, brand, domain, locale }: {
             <span><span aria-hidden="true">$</span><input disabled={ask.busy} inputMode="decimal" value={ask.limit} onChange={event => ask.setLimit(event.target.value)} aria-describedby="ask-estimate" /></span>
           </label>}
           <span id="ask-estimate" className="ask-estimate" role="status">{ask.quoteNotice ?? (ask.paid.length
-            ? <>{ask.totalUsd === null ? <>Some prices are unavailable. SurfacedBy rechecks each quote before work starts.</> : <>Estimated <strong>{usd(ask.totalUsd)}</strong> total. Your limit covers all selected engines.</>} {ask.paid.some(engine => engine.provider === 'dataforseo') && <>DataForSEO uses your saved estimate; its actual charge may differ.</>}</>
-            : <>Uses your ChatGPT plan. Your plan limits apply.</>)}
+            ? <>{ask.totalUsd === null ? (ask.estimating ? 'Checking prices…' : ask.question.trim().length < 3 ? 'Enter a question to see your estimate.' : 'Refresh prices or choose another engine.') : <>Estimated <strong>{usd(ask.totalUsd)}</strong> total. Your limit covers all selected engines.</>} {ask.paid.some(engine => engine.provider === 'dataforseo') && <>DataForSEO uses your saved estimate; its actual charge may differ.</>}</>
+            : ask.choice.length ? <>Uses your ChatGPT plan. Your plan limits apply.</> : available.length ? 'Choose an engine to ask your question.' : ask.catalog && 'Connect a provider in App settings to ask a question.')}
             {ask.menuPrices.length > 0 && <> SurfacedBy confirms its published prices after registering this website.</>}
             {ask.paid.some(engine => engine.provider === 'deepseek') && <> DeepSeek includes an allowance for web searches. Recorded costs are estimated from its reported usage.</>}
             {ask.estimateExpiresAt && <> Quote expires at {new Date(ask.estimateExpiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Refreshed automatically.</>}
           </span>
-          <button type="submit" className="primary" disabled={ask.busy || ask.refreshingPrices || !ask.choice.length || (ask.paid.length > 0 && (!ask.priced || ask.fit.overLimit))}><Search size={15} />{ask.busy ? 'Starting...' : askLabel}</button>
+          <button type="submit" className="primary" disabled={ask.busy || ask.refreshingPrices || !!ask.catalogError || !ask.choice.length || (ask.paid.length > 0 && (!ask.priced || ask.fit.overLimit))}><Search size={15} />{ask.busy ? 'Starting...' : askLabel}</button>
         </div>
+        </>}
       </form>
     </section>
   </Dialog>;

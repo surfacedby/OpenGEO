@@ -371,7 +371,8 @@ test("setup records preserve row selections, deduplicate requests, snapshot inpu
   try {
     const row = { id: randomUUID(), text: "Which support tools suit small teams?", selected: false };
     const draft = { step: 2, provider: "chatgpt", localOnly: false, projectId: f.project.id, questionRows: [row], expectedPrompts: promptSnapshot(f.project) };
-    assert.equal((await app.inject({ method: "PUT", url: "/api/onboarding/draft", headers, payload: draft })).statusCode, 200);
+    const savedDraft = await app.inject({ method: "PUT", url: "/api/onboarding/draft", headers, payload: draft });
+    assert.equal(savedDraft.statusCode, 200);
     const request = { method: "POST" as const, url: "/api/onboarding/questions", headers, payload: { projectId: f.project.id, provider: "chatgpt" } };
     const first = (await app.inject(request)).json(), again = (await app.inject(request)).json();
     assert.equal(first.id, again.id);
@@ -391,15 +392,16 @@ test("setup records preserve row selections, deduplicate requests, snapshot inpu
     assert.equal(f.store.job(afterFailure.auditJobId).status, "queued");
     const other = f.store.createProject(projectInput.parse({ domain: "other.example", brand: "Other" }));
     assert.equal((await app.inject({ method: "PUT", url: "/api/onboarding/draft", headers, payload: { ...draft, projectId: other.id, discoveryJobId: first.id } })).statusCode, 409);
-    const launch = () => app.inject({ method: "POST", url: "/api/onboarding/check", headers, payload: { projectId: f.project.id, expectedPrompts: promptSnapshot(f.store.project(f.project.id)) } });
+    const launch = (revision = savedDraft.json().revision) => app.inject({ method: "POST", url: "/api/onboarding/check", headers, payload: { projectId: f.project.id, revision, expectedPrompts: promptSnapshot(f.store.project(f.project.id)) } });
     const check = (await launch()).json();
     assert.equal(check.provider, "chatgpt"); assert.equal(check.maxCostUsd, 0); assert.equal(check.discoverCompetitors, true);
     assert.equal(check.prepareRecommendations, true);
     assert.equal((await launch()).json().id, check.id);
     f.store.updateProject(f.project.id, { ...f.store.project(f.project.id), domain: "changed.example" });
-    assert.equal((await launch()).statusCode, 409, "Do not overlap the unchanged provider's active check");
+    assert.equal((await launch()).json().id, check.id, "The original approval always recovers the saved check");
+    assert.equal((await launch(check.draftRevision)).statusCode, 409, "Do not overlap the unchanged provider's active check");
     f.store.updateJob(check.id, { status: "completed" });
-    const changedResponse = await launch();
+    const changedResponse = await launch(check.draftRevision);
     assert.equal(changedResponse.statusCode, 200, changedResponse.body);
     const changed = changedResponse.json();
     assert.notEqual(changed.id, check.id, "Revised website context cannot reuse another website's first check");

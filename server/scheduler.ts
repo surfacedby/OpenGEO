@@ -2,7 +2,7 @@ import { CronExpressionParser } from "cron-parser";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { Store } from "./storage.js";
-import { jobInput, ProviderError, type Job } from "./contracts.js";
+import { expectedConnectionsSchema, jobInput, ProviderError, type Job } from "./contracts.js";
 import { topicScope } from "./topics.js";
 import { remainingUsd, withinUsdBudget } from './usd.js';
 export const scheduleInput = z
@@ -17,12 +17,14 @@ export const scheduleInput = z
   })
   .strict()
   .refine((schedule) => schedule.job.kind !== "ask", "An ask runs once. Track its question to check it on a schedule.");
+const scheduleRequest = scheduleInput.safeExtend({ expectedConnections: expectedConnectionsSchema.optional() });
 export type Schedule = z.infer<typeof scheduleInput> & {
   id: string;
   nextAt: string;
   lastError?: string;
   lastMissed?: { dueAt: string; reason: string } | { dueAt: string; caughtUpAt: string };
   connectionId?: string | null;
+  measurementEstimateUsd?: number | null;
 };
 export type ScheduleWithHistory = Schedule & {
   lastSuccessfulAt?: string;
@@ -76,6 +78,10 @@ export class Scheduler {
     const schedules = this.list();
     let changed = false;
     for (const schedule of schedules) {
+      if (schedule.job.provider === "dataforseo" && schedule.measurementEstimateUsd === undefined) {
+        schedule.measurementEstimateUsd = store.measurementEstimateUsd();
+        changed = true;
+      }
       if (schedule.connectionId !== undefined || !schedule.job.provider || !store.connectionId) continue;
       // An explicit null keeps a later startup from silently adopting a different account.
       schedule.connectionId = store.connectionId(schedule.job.provider) ?? null;
@@ -131,7 +137,7 @@ export class Scheduler {
     return schedules;
   }
   add(raw: unknown, requestKey: string = randomUUID()) {
-    const input = scheduleInput.parse(raw);
+    const { expectedConnections, ...input } = scheduleRequest.parse(raw);
     const key = z.string().min(8).max(200).parse(requestKey);
     return this.store.db.transaction(() => {
       // Keep receipts after removal so a delayed retry cannot restart recurring paid work.
@@ -143,11 +149,13 @@ export class Scheduler {
         if (!existing) throw new ProviderError("setup", "This schedule was removed. Start a new schedule if you want to run it again.");
         return existing;
       }
+      this.store.assertReview(input.job.provider, expectedConnections);
       checkQuestions(this.store, input.job);
       if (input.job.provider && input.job.provider !== "chatgpt" && !withinUsdBudget(input.monthlyBudgetUsd, [input.job.maxCostUsd]))
         throw new z.ZodError([{ code: 'custom', path: ['monthlyBudgetUsd'], message: 'The monthly maximum must cover at least one run.' }]);
       const connectionId = input.job.provider && this.store.connectionId && this.store.approvedConnection(input.job.provider);
-      const s = { ...input, id: randomUUID(), nextAt: nextRun(input), ...(connectionId && { connectionId }) };
+      const s = { ...input, id: randomUUID(), nextAt: nextRun(input), ...(connectionId && { connectionId }),
+        ...(input.job.provider === "dataforseo" && { measurementEstimateUsd: this.store.measurementEstimateUsd() }) };
       this.store.set("schedules", [...this.list(), s]);
       this.store.set("scheduleRequest:" + key, { input, id: s.id });
       return s;
@@ -215,6 +223,7 @@ export class Scheduler {
         try {
           checkQuestions(this.store, s.job);
           job = this.store.enqueue(s.job, "schedule:" + s.id + ":" + due);
+          if (s.job.provider === "dataforseo") this.store.recordMeasurementEstimate(job.id, s.measurementEstimateUsd);
         } catch (error) {
           // A website's current state can refuse its occurrence while other schedules are due.
           if (!(error instanceof ProviderError)) throw error;

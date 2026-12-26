@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { ProviderError, jobInput, type Job, type Observation, type Project, type ProjectInput } from "./contracts.js";
+import { ProviderError, expectedConnectionsSchema, jobInput, type ConnectionRevisions, type Job, type Observation, type Project, type ProjectInput } from "./contracts.js";
 import { consoleCapabilities } from "./console-capabilities.js";
 import { appendPrompts, promptKey } from "./prompt-origins.js";
 import { completedMeasurement } from "./portable-results.js";
@@ -94,8 +94,20 @@ export const askEngineKey = z.union([
 ]);
 const engineList = z.array(askEngineKey).min(1, "Choose at least one engine").max(44)
   .refine(list => new Set(list).size === list.length, "Choose each engine once");
-const askInput = z.object({ question, engines: engineList, maxCostUsd: z.number().finite().min(0).max(1000).default(0) }).strict();
+const previewInput = z.object({ question, engines: engineList, expectedConnections: expectedConnectionsSchema.optional() }).strict();
+const askInput = previewInput.extend({ maxCostUsd: z.number().finite().min(0).max(1000).default(0) });
 const askRequestKey = z.string().min(8).max(200);
+
+/** A quote sends the question to SurfacedBy before any job exists. Pin the
+ * selected accounts through discovery, lookup, pricing and group acceptance.
+ * Direct API clients without a previous review bind to the start of this request. */
+function connectionReview(store: Store, engines: string[], expected: ConnectionRevisions = store.connectionRevisions()) {
+  const selected = new Set(engines.map(id => id.startsWith('surfacedby-') ? 'console' as const
+    : directEngines[id as keyof typeof directEngines]?.provider));
+  return () => {
+    for (const provider of selected) store.assertReview(provider, expected);
+  };
+}
 
 /** Quote the same single question without submitting a measurement job. */
 async function surfacedByQuote(deps: AskDeps, project: Project, domainId: string, text: string, platform: string) {
@@ -113,15 +125,19 @@ async function surfacedByQuote(deps: AskDeps, project: Project, domainId: string
 }
 
 export async function estimateAsk(deps: AskDeps, projectId: string, body: unknown) {
-  const input = z.object({ question, engines: engineList }).strict().parse(body);
+  const input = previewInput.parse(body);
   const project = deps.store.project(projectId);
+  const check = connectionReview(deps.store, input.engines, input.expectedConnections);
+  check();
   const catalog = await engineCatalog(deps);
-  const quote = questionQuoter(deps, project, input.question);
+  check();
+  const quote = questionQuoter(deps, project, input.question, check);
   const engines = await Promise.all(input.engines.map(async id => {
     const engine = catalog.engines.find(row => row.id === id);
     if (!engine?.available) return { id, estimateUsd: null, blocked: true, note: engine?.reason ?? 'This engine is not available on your connection.' };
     return { id, ...await quote(engine) };
   }));
+  check();
   const known = engines.every(row => row.estimateUsd !== null);
   const expiries = engines.flatMap(row => 'expiresAt' in row && typeof row.expiresAt === 'string' ? [row.expiresAt] : []);
   return { engines, expiresAt: expiries.length ? expiries.sort((a, b) => Date.parse(a) - Date.parse(b))[0] : null,
@@ -129,7 +145,7 @@ export async function estimateAsk(deps: AskDeps, projectId: string, body: unknow
 }
 
 /** Each group uses one domain lookup. Previewing an unregistered website never registers it. */
-function questionQuoter(deps: AskDeps, project: Project, text: string) {
+function questionQuoter(deps: AskDeps, project: Project, text: string, check: () => void) {
   let domainLookup: ReturnType<Runner['findConsoleDomain']> | undefined;
   return async (engine: EngineDefinition & { estimateUsd?: number }) => {
     if (engine.provider === 'chatgpt') return { estimateUsd: 0 };
@@ -138,11 +154,13 @@ function questionQuoter(deps: AskDeps, project: Project, text: string) {
     try {
       domainLookup ??= deps.runner.findConsoleDomain(project.domain, AbortSignal.timeout(15000));
       const domain = await domainLookup;
+      check();
       if (domain) return await surfacedByQuote(deps, project, domain.id, text, engine.platform);
       if (engine.estimateUsd !== undefined) return { estimateUsd: engine.estimateUsd, publishedPrice: true };
       return { estimateUsd: null, blocked: true,
         note: `SurfacedBy has not published a price for ${engine.label} on a new website. Refresh prices or choose another engine.` };
-    } catch {
+    } catch (error) {
+      if (error instanceof ProviderError && error.code === 'connection_changed') throw error;
       return { estimateUsd: null, blocked: true,
         note: `SurfacedBy couldn't confirm a price for ${engine.label}. Refresh prices, edit your question or deselect that engine.` };
     }
@@ -151,13 +169,17 @@ function questionQuoter(deps: AskDeps, project: Project, text: string) {
 
 /** Recheck estimates before atomically saving the shared approval. Execution still enforces each saved limit. */
 export async function createAsk(deps: AskDeps, projectId: string, body: unknown, key: string) {
-  const input = askInput.parse(body);
+  // A retry after a lost response must return its existing receipt across account changes.
+  const { expectedConnections, ...input } = askInput.parse(body);
   const project = deps.store.project(projectId);
   const askId = askIdFor(projectId, key);
   const inputHash = createHash('sha256').update(JSON.stringify({ ...input, engines: [...input.engines].sort() })).digest('hex');
   const previous = deps.store.askRequest(askId, inputHash);
   if (previous) return previous;
+  const check = connectionReview(deps.store, input.engines, expectedConnections);
+  check();
   const catalog = await engineCatalog(deps);
+  check();
   const chosen = input.engines.map(id => {
     const engine = catalog.engines.find(engine => engine.id === id);
     if (!engine) throw new ProviderError('capability', 'This engine is no longer available. Refresh the engine list before starting. Nothing was started.');
@@ -167,7 +189,8 @@ export async function createAsk(deps: AskDeps, projectId: string, body: unknown,
   if (unavailable) throw new ProviderError("capability", unavailable.label + " (" + unavailable.detail + "): " + unavailable.reason + ".");
   const paid = chosen.filter(engine => engine.price !== "free");
   if (paid.length && input.maxCostUsd <= 0) throw new ProviderError("budget", "Set a spending limit to ask paid engines. Nothing was started.");
-  const quotes = await Promise.all(paid.map(questionQuoter(deps, project, input.question)));
+  const quotes = await Promise.all(paid.map(questionQuoter(deps, project, input.question, check)));
+  check();
   for (const quote of quotes) {
     if ('blocked' in quote && quote.blocked) throw new ProviderError('estimate', quote.note);
   }

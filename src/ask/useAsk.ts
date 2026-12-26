@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { engineCatalog, estimateAsk, listAsks, readAsk } from '../../server/asks';
+import type { ConnectionRevisions } from '../../server/contracts';
 import { askFit } from '../../server/ask-scope';
 import { api } from '../api';
 import { useApiResource } from '../useApiResource';
@@ -37,7 +38,7 @@ const readAskReceipt = (projectId: string, key: string) =>
   api<AskReceipt>('/projects/' + projectId + '/asks/receipts/' + encodeURIComponent(key));
 
 /** One ask in progress: the question, the chosen engines and the limit, shared by the header and the settings drawer. */
-export function useAskController(projectId: string | undefined, onAsked: (askId: string) => void, connectionRevision = '') {
+export function useAskController(projectId: string | undefined, onAsked: (askId: string) => void, connections: ConnectionRevisions) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [question, setQuestion] = useState('');
   const [choice, setChoice] = useState<string[]>([]);
@@ -49,9 +50,24 @@ export function useAskController(projectId: string | undefined, onAsked: (askId:
   const [refreshingScope, setRefreshingScope] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [catalogError, setCatalogError] = useState('');
+  const [invalidQuestion, setInvalidQuestion] = useState(false);
+  const [review, setReview] = useState<ConnectionRevisions | null>(null);
   const freeOf = (list: Catalog | null) => list?.engines.filter(engine => engine.available && engine.price === 'free').map(engine => engine.id) ?? [];
   const freeChoice = useMemo(() => freeOf(catalog), [catalog]);
-  const scope = projectId + '|' + connectionRevision;
+  const chosen = catalog?.engines.filter(engine => choice.includes(engine.id)) ?? [];
+  const paid = chosen.filter(engine => engine.price !== 'free');
+  // Keep the reviewed connections while composing. A background refresh must
+  // never send a draft for pricing under an account selected in another tab.
+  const expectedConnections = review ?? connections;
+  const scope = projectId + '|' + JSON.stringify(expectedConnections);
+  const needsReview = chosen.some(({ provider }) => expectedConnections[provider] !== connections[provider]) ||
+    (!chosen.length && JSON.stringify(expectedConnections) !== JSON.stringify(connections));
+  const editing = open || !!question.trim() || !!paid.length;
+  useEffect(() => {
+    if (!editing) setReview(null);
+    else if (!review) setReview(connections);
+  }, [editing, review, connections]);
   const refreshingPrices = refreshingScope === scope;
   const currentScope = useRef(scope);
   currentScope.current = scope;
@@ -66,7 +82,7 @@ export function useAskController(projectId: string | undefined, onAsked: (askId:
   const loading = useRef<{ scope: string; promise: Promise<Catalog | null> } | null>(null);
   // Recheck on interaction after a short window, and immediately after a connection or brand change.
   const ensureCatalog = useCallback((refresh = false) => {
-    if (!projectId) return Promise.resolve(null);
+    if (!projectId || needsReview) return Promise.resolve(null);
     if (!refresh && cache.current?.scope === scope && cache.current.expires > Date.now()) return Promise.resolve(cache.current.value);
     if (loading.current?.scope === scope) return loading.current.promise;
     const promise = api<Catalog>('/projects/' + projectId + '/asks/engines')
@@ -74,6 +90,7 @@ export function useAskController(projectId: string | undefined, onAsked: (askId:
         if (currentScope.current !== scope) return null;
         const first = cache.current?.scope !== scope;
         cache.current = { scope, value: next, expires: Date.now() + 30000 };
+        setCatalogError('');
         setCatalog(next);
         if (first) {
           setLimit(String(next.defaultLimitUsd));
@@ -84,14 +101,14 @@ export function useAskController(projectId: string | undefined, onAsked: (askId:
         else setChoice(previous => previous.filter(id => next.engines.some(engine => engine.id === id && engine.available)));
         return next;
       })
-      .catch(failure => { if (currentScope.current === scope) setError((failure as Error).message); return null; })
+      .catch(failure => { if (currentScope.current === scope) setCatalogError((failure as Error).message); return null; })
       .finally(() => { if (loading.current?.promise === promise) loading.current = null; });
     loading.current = { scope, promise };
     return promise;
-  }, [projectId, scope]);
-  useEffect(() => { cache.current = null; setCatalog(null); setChoice([]); setOpen(false); setEstimate(null); setRefreshingScope(null); setError(''); }, [scope]);
-  useEffect(() => { setQuestion(''); }, [projectId]);
-  useEffect(() => { if (open) void ensureCatalog(); }, [open, ensureCatalog]);
+  }, [projectId, scope, needsReview]);
+  useEffect(() => { cache.current = null; setCatalog(null); setChoice([]); setEstimate(null); setRefreshingScope(null); setError(''); setCatalogError(''); }, [scope]);
+  useEffect(() => { setQuestion(''); setOpen(false); setReview(null); }, [projectId]);
+  useEffect(() => { if (open && !catalogError) void ensureCatalog(); }, [open, ensureCatalog, catalogError]);
   useEffect(() => {
     if (!projectId) return;
     let active = true;
@@ -114,24 +131,23 @@ export function useAskController(projectId: string | undefined, onAsked: (askId:
     return () => { active = false; };
   }, [projectId, scope]);
 
-  const chosen = catalog?.engines.filter(engine => choice.includes(engine.id)) ?? [];
-  const paid = chosen.filter(engine => engine.price !== 'free');
   const trimmed = question.trim();
+  useEffect(() => { if (trimmed.length >= 3 || !open) setInvalidQuestion(false); }, [trimmed, open]);
   const estimateKey = scope + '|' + trimmed + '|' + paid.map(engine => engine.id).join(',');
   useEffect(() => {
     let current = true;
     setEstimating(false);
-    if (!projectId || refreshingPrices || !paid.length || trimmed.length < 3) return;
+    if (!projectId || catalogError || needsReview || refreshingPrices || !paid.length || trimmed.length < 3) return;
     if (estimate?.key === estimateKey && (!estimate.value.expiresAt || Date.parse(estimate.value.expiresAt) > Date.now())) return;
     const timer = setTimeout(() => {
       setEstimating(true);
-      api<Estimate>('/projects/' + projectId + '/asks/estimate', { question: trimmed, engines: paid.map(engine => engine.id) })
+      api<Estimate>('/projects/' + projectId + '/asks/estimate', { question: trimmed, engines: paid.map(engine => engine.id), expectedConnections })
         .then(value => { if (current) setEstimate({ key: estimateKey, value }); })
         .catch(failure => { if (current) setError((failure as Error).message); })
         .finally(() => { if (current) setEstimating(false); });
     }, 600);
     return () => { current = false; clearTimeout(timer); };
-  }, [estimateKey, priceRevision, refreshingPrices]);
+  }, [estimateKey, priceRevision, refreshingPrices, needsReview, catalogError]);
 
   useEffect(() => {
     if (!estimate?.value.expiresAt || estimate.key !== estimateKey) return;
@@ -139,7 +155,7 @@ export function useAskController(projectId: string | undefined, onAsked: (askId:
     return () => clearTimeout(timer);
   }, [estimate, estimateKey]);
 
-  const current = !refreshingPrices && estimate?.key === estimateKey && (!estimate.value.expiresAt || Date.parse(estimate.value.expiresAt) > Date.now()) ? estimate.value : null;
+  const current = !needsReview && !refreshingPrices && estimate?.key === estimateKey && (!estimate.value.expiresAt || Date.parse(estimate.value.expiresAt) > Date.now()) ? estimate.value : null;
   const priceOf = (id: string) => {
     const engine = catalog?.engines.find(row => row.id === id);
     if (engine?.price === 'free') return 0;
@@ -158,15 +174,18 @@ export function useAskController(projectId: string | undefined, onAsked: (askId:
     setRefreshingScope(scope);
     setError('');
     // Refresh the engine list first so a withdrawn engine cannot request another quote.
-    await ensureCatalog(true);
+    const refreshed = await ensureCatalog(true);
     if (currentScope.current !== scope) return;
-    setEstimate(null);
     setRefreshingScope(null);
+    if (!refreshed) return;
+    setEstimate(null);
     setPriceRevision(value => value + 1);
   }
 
   async function submit(requested?: string[]) {
+    if (needsReview) { setOpen(true); return; }
     if (submitting.current || refreshingPrices) return;
+    if (trimmed.length < 3) { setInvalidQuestion(true); setOpen(true); return; }
     submitting.current = true;
     setBusy(true); setError('');
     try {
@@ -176,8 +195,8 @@ export function useAskController(projectId: string | undefined, onAsked: (askId:
       const engines = requested ?? (catalog ? choice : initialSelection ?? freeOf(loaded));
       const picked = loaded?.engines.filter(engine => engines.includes(engine.id)) ?? [];
       const paying = picked.some(engine => engine.price !== 'free');
-      if (!projectId || !loaded || currentScope.current !== scope) return;
-      if (trimmed.length < 3) { setError('Type a question of at least 3 characters.'); return; }
+      if (!projectId || currentScope.current !== scope) return;
+      if (!loaded) { setOpen(true); return; }
       if (!picked.length) { setOpen(true); setError('Choose at least one engine.'); return; }
       if (paying && (!catalog || !priced || fit.overLimit)) { setOpen(true); return; }
       const input = { question: trimmed, engines: [...engines].sort(), maxCostUsd: paying ? limitUsd : 0 };
@@ -188,7 +207,7 @@ export function useAskController(projectId: string | undefined, onAsked: (askId:
       attempts.current.set(fingerprint, requestKey);
       saveAskAttempt(projectId, fingerprint, requestKey);
       const result = await api<{ askId: string }>('/projects/' + projectId + '/asks',
-        input, 'POST', requestKey);
+        { ...input, expectedConnections }, 'POST', requestKey);
       attempts.current.delete(fingerprint);
       saveAskAttempt(projectId, fingerprint);
       if (currentScope.current !== scope) return;
@@ -202,6 +221,13 @@ export function useAskController(projectId: string | undefined, onAsked: (askId:
     catalog, ensureCatalog, question, setQuestion, choice, setChoice, limit, setLimit, open, setOpen, error, setError, busy,
     chosen, paid, priceOf, fit, totalUsd, estimating, priced, quoteNotice, menuPrices, freeChoice, submit, estimateExpiresAt: current?.expiresAt ?? null,
     refreshPrices, refreshingPrices,
+    needsReview, invalidQuestion, catalogError,
+    reviewConnections: () => {
+      preselected.current = null;
+      setChoice([]);
+      setCatalog(null);
+      setReview(connections);
+    },
     toggle: (id: string) => setChoice(list => list.includes(id) ? list.filter(item => item !== id) : [...list, id]),
     /** Opens settings with a question and engines filled in, for example to ask again with a higher limit. */
     prefill: (text: string, engines?: string[]) => {

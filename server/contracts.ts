@@ -7,6 +7,8 @@ export const providers = [
   "deepseek",
 ] as const;
 export type Provider = (typeof providers)[number];
+export const expectedConnectionsSchema = z.partialRecord(z.enum(providers), z.string().regex(/^[a-f0-9]{64}$/));
+export type ConnectionRevisions = z.infer<typeof expectedConnectionsSchema>;
 export const topicInput = z
   .object({
     id: z.string().uuid(),
@@ -61,7 +63,7 @@ export const setupDraft = z.object({
   checkJobId: z.string().uuid().optional(),
   questionRows: z.array(z.object({ id: z.string().uuid(), text: z.string().max(500), selected: z.boolean(), source: promptSource.optional() }).strict()).max(200).optional(),
 }).strict();
-export type SetupDraft = z.infer<typeof setupDraft>;
+export type SetupDraft = z.infer<typeof setupDraft> & { revision?: string };
 export type Citation = { url: string; title?: string; viewerUrl?: string };
 export const websiteCategories = ['organization', 'product', 'publisher', 'directory', 'marketplace', 'platform', 'community'] as const;
 export type WebsiteCategory = typeof websiteCategories[number];

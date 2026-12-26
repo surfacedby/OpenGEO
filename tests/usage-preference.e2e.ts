@@ -146,6 +146,121 @@ test("release checks wait for a delayed usage choice and persist an opt-out befo
   }
 });
 
+test("setup preserves a second editor and recovers the accepted check after an account change and a lost response", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "opengeo-setup-windows-"));
+  const store = new Store(directory);
+  const vault = new Vault(directory, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
+  const connect = (id: string) => vault.set("chatgpt", {
+    active: id, profiles: [{ id, email: id + "@example.com", access_token: "synthetic-token",
+      expiresAt: Date.now() + 3600000, scopes: ["chatgpt.tokens.use.direct"], planWelcomeAcknowledged: true }],
+  });
+  connect("first");
+  store.set("usageConsent", { enabled: false });
+  const project = store.createProject(projectInput.parse({ domain: "example.com", brand: "Example", prompts: ["What can I learn here?"] }));
+  store.set("setupDraft", { step: 2, provider: "chatgpt", localOnly: false, projectId: project.id, backgroundCrawl: false });
+  const { app } = await createApp(store, vault, undefined, resolve("dist"));
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address(); assert.ok(address && typeof address !== "string");
+    const origin = "http://127.0.0.1:" + address.port;
+    browser = await chromium.launch({ executablePath: process.env.OPENGEO_TEST_BROWSER || undefined });
+    const context = await browser.newContext();
+    await context.route("**/*", route => {
+      const url = new URL(route.request().url());
+      return url.origin === origin && !url.pathname.endsWith("/site-icon") ? route.continue() : route.abort();
+    });
+    const primary = await context.newPage(), second = await context.newPage();
+    const otherEdit = second.getByRole("textbox", { name: "Question 1", exact: true });
+    await Promise.all([primary.goto(origin), second.goto(origin)]);
+    await expect(otherEdit).toHaveText(project.prompts[0]);
+    const chosen = "Which workshops have a waiting list?", other = "Can I enrol on the day?";
+    await primary.getByRole("textbox", { name: "Question 1", exact: true }).fill(chosen);
+    await expect.poll(() => store.setting<any>("setupDraft", null)?.questionRows?.[0]?.text).toBe(chosen);
+    await otherEdit.fill(other);
+    await expect(second.getByRole("alert")).toContainText("Another window changed this setup");
+    await expect(otherEdit).toHaveText(other);
+    await primary.getByRole("button", { name: "Review check", exact: true }).click();
+    const launch = primary.getByRole("button", { name: "Check my questions", exact: true });
+    await expect(launch).toBeEnabled();
+    connect("second");
+    const approve = primary.getByRole("button", { name: "Use current settings", exact: true });
+    await expect(approve).toBeVisible({ timeout: 10000 });
+    await expect(launch).toBeDisabled();
+    await expect(primary.getByText("second@example.com", { exact: true })).toBeVisible();
+    assert.deepEqual(store.jobs(), []);
+    await approve.click();
+    let launches = 0;
+    await primary.route("**/api/onboarding/check", async route => {
+      launches++;
+      const accepted = await route.fetch();
+      assert.equal(accepted.status(), 200);
+      await route.abort();
+    });
+    await launch.click();
+    const finish = primary.getByRole("button", { name: "Open dashboard", exact: true });
+    await expect(finish).toBeEnabled();
+    assert.equal(launches, 1);
+    assert.deepEqual(store.jobs().map(job => job.kind), ["measure"]);
+    assert.equal(JSON.parse(store.step(store.jobs()[0].id, "connection")!.body!), "second");
+    assert.deepEqual(store.project(project.id).prompts, [chosen]);
+    await finish.click();
+    await expect(primary.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+    assert.equal(store.setting("setupDraft", null), null);
+    await second.waitForResponse(response => new URL(response.url()).pathname === "/api/onboarding" && response.ok());
+    await second.waitForResponse(response => new URL(response.url()).pathname.endsWith("/workspace") && (response.ok() || response.status() === 304));
+    await expect(otherEdit).toHaveText(other);
+  } finally {
+    await browser?.close(); await app.close(); store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("a changed suggestion connection requires a fresh budget while the chosen measurement connection stays available", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "opengeo-setup-secondary-"));
+  const store = new Store(directory);
+  const vault = new Vault(directory, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
+  vault.set("dataforseo", { login: "synthetic-user", password: "synthetic-password" });
+  vault.set("openrouter", { key: "synthetic-previous" });
+  const project = store.createProject(projectInput.parse({ domain: "example.com", brand: "Example", prompts: ["What can I learn here?"] }));
+  store.set("setupDraft", { step: 2, provider: "dataforseo", localOnly: false, projectId: project.id });
+  const { app } = await createApp(store, vault, undefined, resolve("dist"));
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address(); assert.ok(address && typeof address !== "string");
+    const origin = "http://127.0.0.1:" + address.port;
+    browser = await chromium.launch({ executablePath: process.env.OPENGEO_TEST_BROWSER || undefined });
+    const page = await browser.newPage();
+    await page.route("**/*", route => {
+      const url = new URL(route.request().url());
+      return url.origin === origin && !url.pathname.endsWith("/site-icon") ? route.continue() : route.abort();
+    });
+    await page.goto(origin);
+    const budget = page.getByRole("spinbutton", { name: "Maximum for suggestions (USD)", exact: true });
+    await budget.fill("0.75");
+    const suggest = page.getByRole("button", { name: "Suggest questions with OpenRouter", exact: true });
+    await expect(suggest).toBeEnabled();
+    vault.set("openrouter", { key: "synthetic-replacement" });
+    await expect(page.getByRole("alert")).toContainText("OpenRouter connection", { timeout: 10000 });
+    await expect(suggest).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Review check", exact: true })).toBeEnabled();
+    await page.getByRole("button", { name: "Use current settings", exact: true }).click();
+    await expect(budget).toHaveValue("");
+    await expect(suggest).toBeDisabled();
+    await budget.fill("0.50");
+    await suggest.click();
+    await expect.poll(() => store.jobs().some(job => job.kind === "discover")).toBe(true);
+    const job = store.jobs().find(job => job.kind === "discover")!;
+    assert.equal(job.provider, "openrouter");
+    assert.equal(job.maxCostUsd, 0.5);
+    assert.equal(JSON.parse(store.step(job.id, "connection")!.body!), vault.connectionId("openrouter"));
+  } finally {
+    await browser?.close(); await app.close(); store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("a saved suggestion request requires separate retry and account approvals after a connection change", async () => {
   const directory = mkdtempSync(join(tmpdir(), "opengeo-approval-browser-"));
   const store = new Store(directory);

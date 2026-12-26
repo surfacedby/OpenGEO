@@ -1,3 +1,4 @@
+import { useReviewedConnection } from './ConnectionReview';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Flag, Globe, LoaderCircle, MessagesSquare, Plus, Save, Search, Sparkles } from 'lucide-react';
 import type { Topic, Job, Project, Provider, PromptSource } from '../server/contracts';
@@ -48,6 +49,7 @@ export function PromptWorkspace({ project, jobs, connected, refresh, openConnect
   const origins = new Map(project.promptOrigins?.map(row => [row.text, row.source]));
   const channels = [...new Set(project.prompts.map(text => origins.get(text) ?? 'unknown'))];
   const activeOrigin = channels.length > 1 && channels.some(value => value === origin) ? origin : '';
+  const connection = useReviewedConnection(tab === 'suggested' ? provider : undefined);
   const access = useSuggestionAccess(provider, tab === 'suggested' && connected[provider]);
   const [picks, setPicks] = useState(new Map<string, string[]>());
   const [topicSelection, setTopicSelection] = useState<string[]>([]);
@@ -187,13 +189,14 @@ export function PromptWorkspace({ project, jobs, connected, refresh, openConnect
       {pending && discovery ? <div className="question-discovery" role="status"><LoaderCircle size={21} className={discovery.status === 'paused' ? '' : 'loading-spin'} /><div><strong>{discovery.status === 'queued' && reading && reading.status !== 'completed' ? 'Reading your website' :
         discovery.status === 'paused' ? 'Your suggestions need attention' : 'Finding questions for your website'}</strong><p>{discovery.status === 'paused' ? 'Review this saved run below to continue.' : 'Your progress is saved. You can leave this page and come back.'}</p></div></div>
       : options.length ? <form className="prompt-discovery-controls" onSubmit={event => { event.preventDefault(); void perform(async () => {
-        if (!access.allowed) return;
+        if (connection.changed || !access.allowed) return;
         request.current ??= crypto.randomUUID();
-        await api('/onboarding/questions', { projectId: project.id, provider, maxCostUsd: provider === 'chatgpt' ? 0 : Number(budget), requestId: request.current });
+        await api('/onboarding/questions', { projectId: project.id, provider, expectedConnections: connection.expectedConnections, maxCostUsd: provider === 'chatgpt' ? 0 : Number(budget), requestId: request.current });
         setSuggestionRun('');
         request.current = null;
-      }); }}><label>Suggest with<Select label="Suggestion provider" value={provider} options={options} onChange={value => { setProvider(value as Provider); request.current = null; }} /></label>{provider !== 'chatgpt' && <label>Spending limit (USD)<input type="number" min={access.minimum} max="100" step={access.minimum} required value={budget} onChange={event => { setBudget(event.target.value); request.current = null; }} /></label>}<button className="primary" disabled={busy || !access.allowed}><Sparkles size={16} />{busy ? 'Starting...' : suggestions.length ? 'Find more suggestions' : 'Suggest prompts'}</button><small>{provider === 'chatgpt' ? 'Uses your connected ChatGPT plan. Its usage limits apply.' : 'Your spending limit applies. Managed work asks you to approve its price before starting.'}</small></form>
+      }); }}><label>Suggest with<Select label="Suggestion provider" value={provider} options={options} onChange={value => { setProvider(value as Provider); request.current = null; }} /></label>{provider !== 'chatgpt' && <label>Spending limit (USD)<input type="number" min={access.minimum} max="100" step={access.minimum} required value={budget} onChange={event => { setBudget(event.target.value); request.current = null; }} /></label>}<button className="primary" disabled={busy || connection.changed || !access.allowed}><Sparkles size={16} />{busy ? 'Starting...' : suggestions.length ? 'Find more suggestions' : 'Suggest prompts'}</button><small>{provider === 'chatgpt' ? 'Uses your connected ChatGPT plan. Its usage limits apply.' : 'Your spending limit applies. Managed work asks you to approve its price before starting.'}</small></form>
       : <EmptyState icon={Globe} title="Connect AI to discover prompts" action={<button className="primary" onClick={openConnections}>Choose a connection<ArrowRight size={15} /></button>}>Use ChatGPT, SurfacedBy or OpenRouter. You can also add prompts yourself in Tracked prompts.</EmptyState>}
+      {!pending && connected[provider] && connection.notice}
       {provider === 'console' && connected.console && !pending && !access.allowed && <p className="small" role="status">{access.message} {access.retry && <button type="button" className="text-button" onClick={access.retry}>Try again</button>}</p>}
       {runControls}
       {completedDiscoveries.length > 1 && <Toolbar><Select label="Suggestion history" compact searchable={false} value={selectedDiscovery?.id ?? ''} onChange={setSuggestionRun} options={completedDiscoveries.map(job => ({ value: job.id, label: dateTime(job.createdAt), detail: ((job.result as { questions?: Suggestion[] })?.questions?.length ?? 0) + ' suggestions' }))} /></Toolbar>}

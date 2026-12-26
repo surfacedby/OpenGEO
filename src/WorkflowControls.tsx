@@ -1,3 +1,4 @@
+import { useReviewedConnection, useConnectionRevisions } from "./ConnectionReview";
 import { useEffect, useRef, useState } from "react";
 import { api, download } from "./api";
 import { Select } from "./Select";
@@ -397,6 +398,7 @@ export function ScheduleControls({ run, connected, initialWebsite, onChanged }: 
     [frequency, setFrequency] = useState("weekly"), [saving, setSaving] = useState(false), [message, setMessage] = useState(""),
     [discoveryError, setDiscoveryError] = useState(""), [discoveryRevision, setDiscoveryRevision] = useState(0);
   const availability = useConsoleCapabilities(connected.console);
+  const connections = useConnectionRevisions();
   const platforms = availability.platforms;
   function openSchedule() {
     submission.current = null;
@@ -417,6 +419,7 @@ export function ScheduleControls({ run, connected, initialWebsite, onChanged }: 
   const contentChoices = providerOptions({ ...connected, console: availability.content }, ["chatgpt", "console", "openrouter"]);
   const choices = kind === "content" ? contentChoices : answerChoices;
   const local = kind === "audit";
+  const connection = useReviewedConnection(adding && !local ? provider : undefined);
   const needsPrompts = kind === "recheck" && website?.prompts.length === 0;
   const workflows = [{ value: "audit", label: "Website health", detail: "No provider required" },
     ...(answerChoices.length ? [{ value: "recheck", label: "Visibility recheck" }] : []),
@@ -425,14 +428,22 @@ export function ScheduleControls({ run, connected, initialWebsite, onChanged }: 
     const timer = setInterval(() => setRevision(value => value + 1), 15000);
     return () => clearInterval(timer);
   }, []);
-  useEffect(() => {
-    if (!choices.some((choice) => choice.value === provider) && choices.length) setProvider(choices[0].value as Provider);
-  }, [kind, connected.chatgpt, connected.console, connected.dataforseo, connected.openrouter, connected.deepseek, availability.content, platforms.length]);
+  function changeWorkflow(value: string) {
+    onChanged(true);
+    setKind(value);
+    // Re-evaluate defaults only on an explicit choice. A lost connection must
+    // never switch a recurring payment to the next provider in the list.
+    const available = value === "content" ? contentChoices : answerChoices;
+    if (value !== "audit" && available.length && !available.some(choice => choice.value === provider)) {
+      setProvider(available[0].value as Provider);
+      setPlatform("chat_gpt");
+    }
+  }
   const answerPlatform = provider === "deepseek" ? "deepseek"
     : provider === "console" ? platforms.find(entry => entry.key === platform)?.key ?? platforms[0]?.key ?? ""
     : provider === "dataforseo" ? platform : "chat_gpt";
   const needsEstimate = adding && !local && provider === "dataforseo" && connected.dataforseo;
-  const estimate = useApiResource<{ measurementRequestEstimateUsd: number }>(needsEstimate ? "/providers" : null, String(discoveryRevision));
+  const estimate = useApiResource<{ measurementRequestEstimateUsd: number }>(needsEstimate ? "/providers" : null, String(discoveryRevision), 0, connections.dataforseo);
   const estimateMissing = needsEstimate && (estimate.loading || !!estimate.error || !estimate.data?.measurementRequestEstimateUsd);
   useEffect(() => {
     let stopped = false;
@@ -444,7 +455,7 @@ export function ScheduleControls({ run, connected, initialWebsite, onChanged }: 
     });
     void request.catch((failure) => { if (!stopped) setDiscoveryError(failure.message); }).finally(() => { if (!stopped) setLoading(false); });
     return () => { stopped = true; };
-  }, [adding, provider, answerPlatform, local, kind, connected[provider], discoveryRevision]);
+  }, [adding, provider, answerPlatform, local, kind, connected[provider], connections[provider], discoveryRevision]);
   return <section className="panel">
     <div className="panel-heading"><h2>Schedules</h2><button className="secondary" disabled={saving || !ready || !projects.length || adding} onClick={openSchedule}><Plus size={15} />Add schedule</button></div>
     <p className="small schedule-intro">Schedules run while {identity.name} is open. If the app was closed, each overdue schedule runs at most once when you reopen it.</p>
@@ -457,6 +468,9 @@ export function ScheduleControls({ run, connected, initialWebsite, onChanged }: 
         <strong>{projects.find((project) => project.id === entry.job.projectId)?.domain ?? "Website unavailable"}</strong>
         <p className="small">{entry.job.kind === "audit" ? "Website health" : entry.job.kind === "content" ? "Content draft" : "Visibility recheck"}, {entry.frequency === "daily" ? "daily" : "weekly"}{entry.job.provider ? " with " + providerLabels[entry.job.provider as Provider] : ""}</p>
         <ScheduleTiming entry={entry} />
+        {entry.job.provider === "dataforseo" && <small>{entry.measurementEstimateUsd
+          ? "Budget checks use " + usd(entry.measurementEstimateUsd) + " per answer or your current estimate, whichever is higher."
+          : "No price was saved. Check your DataForSEO estimate and create a new schedule."}</small>}
         {entry.job.maxCostUsd > 0 && <small>Limits of {usd(entry.job.maxCostUsd)} per run and {usd(entry.monthlyBudgetUsd)} per month</small>}
         {entry.enabled && !entry.connectionIssue && entry.job.provider && !connected[entry.job.provider] && <p className="small">Reconnect this provider before the next run.</p>}
       </div>
@@ -475,17 +489,17 @@ export function ScheduleControls({ run, connected, initialWebsite, onChanged }: 
           frequency, hour: Number(data.get("hour")), weekday: Number(data.get("weekday") ?? 1), timezone: data.get("timezone"),
           monthlyBudgetUsd: local || provider === "chatgpt" ? 0 : Number(data.get("monthly")),
         };
-        if (!ready || !website || needsPrompts || estimateMissing) return;
+        if (connection.changed || !ready || !website || needsPrompts || estimateMissing) return;
         const fingerprint = JSON.stringify(request);
         if (submission.current?.fingerprint !== fingerprint) submission.current = { fingerprint, key: crypto.randomUUID() };
-        await api("/schedules", request, "POST", submission.current.key);
+        await api("/schedules", { ...request, expectedConnections: connection.expectedConnections }, "POST", submission.current.key);
         scheduleList.retry(); closeSchedule(); setMessage("Schedule saved.");
       });
     }}>
       <fieldset className="form-fields" disabled={saving}>
         <div className="form-grid">
           <label>Website<Select label="Scheduled website" value={websiteId} onChange={value => { onChanged(true); setWebsiteId(value); }} name="project" {...feedback.field("projectId")} options={projects.map((project) => ({ value: project.id, label: project.domain, detail: project.brand }))} placeholder="Choose a website" /></label>
-          <label>Workflow<Select label="Scheduled workflow" {...feedback.field("kind")} value={kind} onChange={value => { onChanged(true); setKind(value); }} searchable={false} options={workflows} /></label>
+          <label>Workflow<Select label="Scheduled workflow" {...feedback.field("kind")} value={kind} onChange={changeWorkflow} searchable={false} options={workflows} /></label>
           {!local && choices.length > 0 && <><label>Connection<Select label="Schedule connection" {...feedback.field("provider")} value={provider} onChange={(value) => { onChanged(true); setProvider(value as Provider); setPlatform("chat_gpt"); }} options={choices} placeholder="Connect a provider first" /></label>
             {["dataforseo", "console"].includes(provider) && kind !== "content" && <label>Answer platform<Select label="Schedule answer platform" {...feedback.field("platform")} value={answerPlatform} onChange={value => { onChanged(true); setPlatform(value); }} options={(provider === "console" ? platforms : [{ key: "chat_gpt", name: "ChatGPT" }, { key: "gemini", name: "Gemini" }, { key: "perplexity", name: "Perplexity" }]).map((entry) => ({ value: entry.key, label: entry.name, icon: <ProviderIcon provider={entry.key} size={18} /> }))} /></label>}
             {provider !== "console" && <ModelSelector models={models} value={model} onChange={value => { onChanged(true); setModel(value); }} loading={loading} validation={feedback.field("model")} />}
@@ -500,6 +514,8 @@ export function ScheduleControls({ run, connected, initialWebsite, onChanged }: 
       </fieldset>
       {ready && !website && <p role="alert">The selected website is no longer available. Choose another website before saving.</p>}
       {ready && needsPrompts && <p role="alert" className="inline-error">Save at least one question in Prompts for {website?.domain} before scheduling a visibility check.</p>}
+      {!local && choices.length > 0 && !choices.some(choice => choice.value === provider) && !availability.loading && <p role="alert" className="inline-error">This connection is unavailable. Choose another provider or reconnect in Settings.</p>}
+      {connected[provider] && connection.notice}
       {!local && !choices.length && <p role="status">Connect a provider in Connections before scheduling AI work.</p>}
       {availability.loading && <p className="small" role="status">Checking SurfacedBy workflows…</p>}
       {availability.error && <div><p className="inline-error" role="alert">SurfacedBy availability could not be checked.</p><button type="button" className="secondary" disabled={saving} onClick={availability.retry}>Retry SurfacedBy availability</button></div>}
@@ -509,7 +525,7 @@ export function ScheduleControls({ run, connected, initialWebsite, onChanged }: 
         : estimate.loading ? "Checking your price per answer…" : !estimate.data?.measurementRequestEstimateUsd ? "Set your price per answer under Connections, then manage DataForSEO."
         : "DataForSEO estimate of " + usd(estimate.data.measurementRequestEstimateUsd) + " per answer."}</p>}
       {kind === "content" && provider === "console" && <p className="small">Scheduled drafts run automatically only when their estimate fits both approved maximums. Unused credits are returned after completion.</p>}
-      <div className="button-row"><button className="primary" disabled={saving || !ready || estimateMissing || !website || needsPrompts || loading || (!local && (!!discoveryError || !choices.length || !choices.some(choice => choice.value === provider) || (provider !== "console" && !model) || (provider === "console" && kind !== "content" && !answerPlatform)))}>{saving ? "Saving schedule..." : "Save schedule"}</button><button type="button" disabled={saving} className="secondary" onClick={closeSchedule}>Cancel</button></div>
+      <div className="button-row"><button className="primary" disabled={saving || connection.changed || !ready || estimateMissing || !website || needsPrompts || loading || (!local && (!!discoveryError || !choices.length || !choices.some(choice => choice.value === provider) || (provider !== "console" && !model) || (provider === "console" && kind !== "content" && !answerPlatform)))}>{saving ? "Saving schedule..." : "Save schedule"}</button><button type="button" disabled={saving} className="secondary" onClick={closeSchedule}>Cancel</button></div>
     </form>}
   </section>;
 }

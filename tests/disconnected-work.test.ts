@@ -54,6 +54,45 @@ test('a stale tab cannot approve a disconnected run or schedule for a future acc
   } finally { await app.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
+test('reviewed checks and schedules stay with the displayed account, including lost-response retries', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'opengeo-reviewed-'));
+  const { store, job, schedule } = fixture(directory);
+  const vault = new Vault(directory, protector);
+  vault.set('console', { key: 'synthetic-first' });
+  const { app, scheduler } = await createApp(store, vault, 'offline-approval');
+  try {
+    const snapshot = async () => (await app.inject({ url: '/api/providers', headers })).json().connectionRevisions;
+    const before = await snapshot();
+    const submit = (recurring: boolean, expectedConnections: Record<string, string>) => app.inject({
+      method: 'POST', url: recurring ? '/api/schedules' : '/api/jobs',
+      headers: { ...headers, 'idempotency-key': recurring ? 'review-schedule' : 'review-job' },
+      payload: { ...(recurring ? schedule : job), expectedConnections },
+    });
+    vault.set('console', { key: 'synthetic-second' });
+    for (const stale of [before, {}]) for (const recurring of [true, false]) {
+      const response = await submit(recurring, stale);
+      assert.equal(response.statusCode, 409, response.body);
+      assert.equal(response.json().code, 'connection_changed');
+    }
+    assert.equal(store.jobs().length, 0);
+    assert.equal(scheduler.list().length, 0);
+    const current = await snapshot();
+    assert.notEqual(current.console, before.console);
+    assert.ok(!JSON.stringify(current).includes(vault.connectionId('console')!));
+    vault.set('openrouter', { key: 'unrelated' });
+    const approved = await Promise.all([submit(true, current), submit(false, current)]);
+    vault.set('console', { key: 'synthetic-third' });
+    for (const [index, receipt] of approved.entries()) {
+      assert.equal(receipt.statusCode, 200, receipt.body);
+      assert.equal((await submit(index === 0, current)).json().id, receipt.json().id);
+      assert.ok(!receipt.body.includes(current.console));
+    }
+    assert.equal(store.jobs().length, 1);
+    assert.equal(scheduler.list().length, 1);
+    assert.ok(!JSON.stringify(store.setting('scheduleRequest:review-schedule', null)).includes(current.console));
+  } finally { await app.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
 test('saved ChatGPT profiles need plan access before approving, queuing or resuming work', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'opengeo-plan-access-'));
   const { store, job, schedule } = fixture(directory);

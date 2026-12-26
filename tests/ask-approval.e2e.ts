@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import { chromium, expect } from '@playwright/test';
+import { createApp } from '../server/app.js';
+import { projectInput } from '../server/contracts.js';
+import { Store } from '../server/storage.js';
+import { Vault } from '../server/vault.js';
+
+test('Ask preserves a draft across account changes and waits for a new engine choice before repricing', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'opengeo-ask-approval-'));
+  const store = new Store(directory);
+  store.createProject(projectInput.parse({ domain: 'example.com', brand: 'Example' }));
+  store.set('onboarding', { completed: true });
+  store.set('usageConsent', { enabled: false });
+  const vault = new Vault(directory, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
+  vault.set('deepseek', { key: 'synthetic-original' });
+  // DeepSeek prices are calculated locally. No runner or provider connection is started.
+  const { app } = await createApp(store, vault, undefined, resolve('dist'));
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    const origin = await app.listen({ host: '127.0.0.1', port: 0 });
+    browser = await chromium.launch({ executablePath: process.env.OPENGEO_TEST_BROWSER || undefined });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const quotes: string[] = [];
+    await page.route('**/*', route => {
+      const request = route.request(), url = new URL(request.url());
+      if (url.origin !== origin || url.pathname.endsWith('/site-icon')) return route.abort();
+      if (url.pathname.endsWith('/asks/estimate')) quotes.push(request.postDataJSON().expectedConnections?.deepseek);
+      return route.continue();
+    });
+    await page.goto(origin);
+    await page.locator('.ask-settings-button').click();
+    const drawer = page.getByRole('dialog', { name: 'Ask a question' });
+    const editor = drawer.getByRole('textbox', { name: 'Question', exact: true });
+    const engine = drawer.getByRole('checkbox', { name: /DeepSeek/ });
+    const question = 'Which tools produce reports?';
+    const submit = drawer.getByRole('button', { name: 'Ask 1 engine', exact: true });
+    await editor.fill(question);
+    await engine.check();
+    await expect(submit).toBeEnabled();
+    const original = store.connectionRevisions().deepseek!;
+    assert.deepEqual(quotes, [original]);
+    vault.set('deepseek', { key: 'synthetic-new' });
+    const changed = store.connectionRevisions().deepseek!;
+    assert.notEqual(original, changed);
+    const review = drawer.getByRole('button', { name: 'Review engines' });
+    await expect(review).toBeVisible({ timeout: 10000 });
+    await editor.press('Enter');
+    await expect(review).toBeVisible();
+    await review.click();
+    await expect(editor).toHaveValue(question);
+    await expect(engine).toBeVisible();
+    await expect(engine).not.toBeChecked();
+    await page.waitForResponse(response => response.url().endsWith('/api/providers'), { timeout: 10000 });
+    assert.deepEqual(quotes, [original]);
+    assert.deepEqual(store.jobs(), []);
+    await engine.check();
+    await expect(submit).toBeEnabled();
+    assert.deepEqual(quotes, [original, changed]);
+    await submit.click();
+    await expect.poll(() => store.jobs().length).toBe(1);
+    assert.equal(JSON.parse(store.step(store.jobs()[0].id, 'connection')!.body!), vault.connectionId('deepseek'));
+  } finally {
+    await browser?.close(); await app.close(); store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('header Ask keeps invalid questions and failed engine lookups visible and recoverable', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'opengeo-ask-feedback-'));
+  const store = new Store(directory);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  store.createProject(projectInput.parse({ domain: 'example.com', brand: 'Example' }));
+  store.set('onboarding', { completed: true });
+  store.set('usageConsent', { enabled: false });
+  const vault = new Vault(directory, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
+  const { app } = await createApp(store, vault, undefined, resolve('dist'));
+  t.after(() => app.close());
+  const origin = await app.listen({ host: '127.0.0.1', port: 0 });
+  const browser = await chromium.launch({ executablePath: process.env.OPENGEO_TEST_BROWSER || undefined });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  let offline = true;
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin || url.pathname.endsWith('/site-icon')) return route.abort();
+    if (offline && url.pathname.endsWith('/asks/engines')) return route.abort();
+    return route.continue();
+  });
+  await page.goto(origin);
+  const field = page.locator('#ask-question');
+  await field.fill('A');
+  await field.press('Enter');
+  const drawer = page.getByRole('dialog', { name: 'Ask a question' });
+  await expect(drawer).toContainText('Type a question of at least 3 characters.');
+  await page.keyboard.press('Escape');
+  await field.fill('What do buyers compare?');
+  await field.press('Enter');
+  const retry = drawer.getByRole('button', { name: 'Retry loading engines' });
+  await expect(retry).toBeVisible();
+  await expect(drawer).not.toContainText('Uses your ChatGPT plan');
+  offline = false;
+  await retry.click();
+  await expect(drawer).toContainText('Connect a provider in App settings');
+  vault.set('deepseek', { key: 'synthetic-new' });
+  const review = drawer.getByRole('button', { name: 'Review engines' });
+  await expect(review).toBeVisible({ timeout: 10000 });
+  await review.click();
+  await expect(drawer.getByRole('checkbox', { name: /DeepSeek/ })).not.toBeChecked();
+  await expect(drawer.getByRole('textbox', { name: 'Question', exact: true })).toHaveValue('What do buyers compare?');
+  assert.deepEqual(store.jobs(), []);
+});

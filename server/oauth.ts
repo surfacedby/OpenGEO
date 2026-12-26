@@ -4,7 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { Vault } from "./vault.js";
 import { Store } from "./storage.js";
 import { providerJson } from "./network.js";
-import { ProviderError } from "./contracts.js";
+import { ProviderError, type Provider } from "./contracts.js";
 import { connectionPage } from "./connection-page.js";
 import identity from "../brand/identity.json";
 const issuer = "https://auth.openai.com",
@@ -20,15 +20,13 @@ type Pending = {
   server?: Server;
   expires: number;
   timer?: ReturnType<typeof setTimeout>;
-  epoch: number;
 };
 export class Connections {
   private pending = new Map<string, Pending>();
   private outcomes = new Map<string, { provider: "chatgpt" | "openrouter"; status: "pending" | "connected" | "identity" | "failed"; expires: number }>();
-  private latestAttempts = new Map<string, string>();
+  private latestAttempts = new Map<Provider, string>();
   private refreshing = new Map<string, Promise<string>>();
   private signingOut = new Set<string>();
-  private epochs = new Map<string, number>();
   private servers = new Set<Server>();
   constructor(
     readonly store: Store,
@@ -60,11 +58,28 @@ export class Connections {
     };
   }
   select(id: string) {
+    this.assertIdle("chatgpt");
     const c = this.vault.get("chatgpt");
     if (!c?.profiles?.some((p: any) => p.id === id))
       throw new Error("Profile not found");
     c.active = id;
     this.vault.set("chatgpt", c);
+    this.beginEdit("chatgpt");
+  }
+  /** API keys and OAuth edit the same account. Only the latest attempt may
+   * finish, even when both began before the first credential was saved. */
+  beginEdit(provider: Provider) {
+    const state = randomBytes(32).toString("base64url");
+    this.latestAttempts.set(provider, state);
+    for (const [attempt, outcome] of this.outcomes)
+      if (outcome.expires < Date.now() || outcome.provider === provider) this.outcomes.delete(attempt);
+    for (const [attempt, previous] of this.pending) {
+      if (previous.provider !== provider) continue;
+      if (previous.timer) clearTimeout(previous.timer);
+      previous.server?.close(() => { if (previous.server) this.servers.delete(previous.server); });
+      this.pending.delete(attempt);
+    }
+    return state;
   }
   async start(
     provider: "chatgpt" | "openrouter",
@@ -72,21 +87,13 @@ export class Connections {
     headless = false,
   ) {
     this.assertIdle(provider);
-    for (const [state, outcome] of this.outcomes) if (outcome.expires < Date.now() || outcome.provider === provider) this.outcomes.delete(state);
     const verifier = randomBytes(32).toString("base64url"),
-      state = randomBytes(32).toString("base64url"),
       nonce = randomBytes(32).toString("base64url");
     const saved = this.vault
       .get("chatgpt")
       ?.profiles?.find((p: any) => p.id === profileId);
     if (profileId && !saved) throw new Error("Profile not found");
-    this.latestAttempts.set(provider, state);
-    for (const [attempt, previous] of this.pending) {
-      if (previous.provider !== provider) continue;
-      if (previous.timer) clearTimeout(previous.timer);
-      previous.server?.close(() => { if (previous.server) this.servers.delete(previous.server); });
-      this.pending.delete(attempt);
-    }
+    const state = this.beginEdit(provider);
     const p: Pending = {
       provider,
       verifier,
@@ -95,7 +102,6 @@ export class Connections {
       clientId: saved?.client_id ?? "dynamic_agent_client",
       profileId,
       expires: Date.now() + 600000,
-      epoch: this.epochs.get(profileId ?? "") ?? 0,
     };
     if (provider === "chatgpt" || !headless) {
       const server = createServer(async (req, res) => {
@@ -234,13 +240,15 @@ export class Connections {
     }
   }
   private assertIdle(provider: "chatgpt" | "openrouter") {
+    if (provider === "chatgpt" && this.signingOut.size)
+      throw new ProviderError("busy", "Wait for ChatGPT to disconnect before changing accounts.");
     if (this.store.jobs().some((job) => job.provider === provider && job.status === "running"))
       throw new ProviderError("busy", "Stop the active workflow before changing this connection.");
   }
   /** A slow exchange must never replace credentials from a newer sign-in. */
-  private assertCurrent(provider: "chatgpt" | "openrouter", state: string) {
+  assertCurrent(provider: Provider, state: string) {
     if (this.latestAttempts.get(provider) !== state)
-      throw new Error("A newer connection attempt has replaced this one");
+      throw new ProviderError("connection_changed", "A newer connection attempt has replaced this one. Review the current connection before trying again.");
   }
   private async finishAttempt(state: string, params: URLSearchParams) {
     const p = this.pending.get(state);
@@ -322,8 +330,6 @@ export class Connections {
       (old?.subject && old.subject !== verified.payload.sub)
     )
       throw new Error("Identity did not match this sign-in");
-    if (p.profileId && ((this.epochs.get(p.profileId) ?? 0) !== p.epoch || this.signingOut.has(p.profileId)))
-      throw new Error("The account was disconnected during sign-in");
     const credentials = validTokens(result);
     const profile = {
       ...registration,
@@ -369,7 +375,7 @@ export class Connections {
         });
       } catch (error) {
         if (error instanceof ProviderError && ["invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused"].includes(error.remoteCode ?? "")) {
-          this.clearTokens(profile.id);
+          this.clearTokens(profile.id, profile.refresh_token);
           throw new ProviderError("auth", "Your ChatGPT connection expired. Reconnect the saved account.");
         }
         throw error;
@@ -390,9 +396,9 @@ export class Connections {
     try { return await operation; }
     finally { if (this.refreshing.get(profile.id) === operation) this.refreshing.delete(profile.id); }
   }
-  private clearTokens(id: string) {
+  private clearTokens(id: string, expectedRefresh: string | undefined) {
     const latest = this.vault.get("chatgpt"), current = latest?.profiles.find((entry: any) => entry.id === id);
-    if (!current) return;
+    if (!current || current.refresh_token !== expectedRefresh) return;
     for (const key of ["access_token", "refresh_token", "id_token", "expiresAt"]) delete current[key];
     this.vault.set("chatgpt", latest);
   }
@@ -404,9 +410,11 @@ export class Connections {
   }
   /** A rotating refresh must settle before revocation, so sign-out cannot resurrect credentials. */
   async signOut() {
+    this.assertIdle("chatgpt");
+    this.beginEdit("chatgpt");
     const id = this.vault.get("chatgpt")?.active;
     if (!id) return { revoked: true };
-    this.signingOut.add(id); this.epochs.set(id, (this.epochs.get(id) ?? 0) + 1);
+    this.signingOut.add(id);
     try {
       await this.refreshing.get(id)?.catch(() => {});
       const account = this.vault.get("chatgpt"), profile = account?.profiles.find((entry: any) => entry.id === id);
@@ -425,7 +433,7 @@ export class Connections {
           }
         } catch { revoked = false; }
       }
-      this.clearTokens(id);
+      this.clearTokens(id, profile?.refresh_token);
       return { revoked };
     } finally { this.signingOut.delete(id); }
   }

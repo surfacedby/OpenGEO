@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { ProviderError, contentTask } from "./contracts.js";
+import { ProviderError, contentTask, providers, type ConnectionRevisions } from "./contracts.js";
 import { topicNames } from "./topic-migration.js";
 import { PageCatalog } from './page-catalog.js';
 import { askScope } from './ask-scope.js';
@@ -27,6 +27,10 @@ import type {
 function requestFingerprint({ topicId: _topicId, ...input }: JobInput) {
   const ordered = Object.fromEntries(Object.entries(input).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
   return createHash('sha256').update(JSON.stringify(ordered)).digest('hex');
+}
+
+function validEstimate(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }
 
 /** A saved terminal receipt closes the Ask even when it arrived after an interruption. */
@@ -105,6 +109,11 @@ export class Store {
       throw error;
     }
     for (const job of this.jobs()) {
+      // Older releases kept only a global price. Pin it before Settings can
+      // change it, without touching terminal history or replacing a receipt.
+      if (job.provider === "dataforseo" && ["queued", "running", "paused"].includes(job.status)
+          && !this.step(job.id, "dataforseo-estimate"))
+        this.recordMeasurementEstimate(job.id);
       const settled = closeSettledConsoleAsk(job);
       if (settled !== job) {
         this.updateJob(job.id, { status: settled.status, error: settled.error, progress: settled.progress });
@@ -276,7 +285,40 @@ export class Store {
     if (!connection) throw new ProviderError('auth', 'Connect your provider in Settings, then review and submit again. No work was scheduled or started.');
     return connection;
   }
-  enqueue(input: JobInput, key: string, expectedProjectRevision?: string, requireConnection = false): Job {
+
+  measurementEstimateUsd(): number | null {
+    return validEstimate(this.setting("measurementRequestEstimateUsd", null));
+  }
+  /** A scheduled occurrence inherits its recurring approval even after the
+   * schedule is deleted. An unpriced approval requires review before spending. */
+  recordMeasurementEstimate(jobId: string, approved?: number | null) {
+    const current = this.measurementEstimateUsd();
+    const floor = approved === undefined ? current : validEstimate(approved);
+    const price = floor === null ? null : Math.max(floor, current ?? floor);
+    this.setStep(jobId, "dataforseo-estimate", "done", price);
+  }
+  approvedMeasurementEstimate(jobId: string): number | null {
+    const saved = this.step(jobId, "dataforseo-estimate");
+    return saved?.state === "done" && saved.body ? validEstimate(JSON.parse(saved.body)) : null;
+  }
+
+  activeProfile?: () => string | null;
+  /** Bind a displayed offer to its account and user-entered price without exporting
+   * credentials or turning a refresh of the same account into a new approval. */
+  private connectionRevision(provider: Provider) {
+    const identity = this.connectionId?.(provider);
+    const profile = provider === 'chatgpt' ? this.activeProfile?.() : undefined;
+    const price = provider === 'dataforseo' ? this.setting('measurementRequestEstimateUsd', 0) : undefined;
+    return createHash('sha256').update(JSON.stringify([provider, identity, profile, price])).digest('hex');
+  }
+  connectionRevisions(): ConnectionRevisions {
+    return Object.fromEntries(providers.map(provider => [provider, this.connectionRevision(provider)]));
+  }
+  assertReview(provider: Provider | undefined, expected?: ConnectionRevisions) {
+    if (provider && expected && expected[provider] !== this.connectionRevision(provider))
+      throw new ProviderError('connection_changed', 'Your connection or price changed. Refresh and review the current settings before trying again.');
+  }
+  enqueue(input: JobInput, key: string, expectedProjectRevision?: string, requireConnection = false, expectedConnections?: ConnectionRevisions): Job {
     // DeepSeek answers only as itself. The platform is part of a check's comparison key and its label, so it is set
     // here for every caller (the check dialog sends its default "chat_gpt"), before the idempotency comparison.
     if (input.provider === "deepseek") input = { ...input, platform: "deepseek" };
@@ -294,6 +336,7 @@ export class Store {
           throw new ProviderError('idempotency', 'This request was already used with different settings. Open the saved run or start a new one.');
         return old;
       }
+      this.assertReview(input.provider, expectedConnections);
       const fingerprint = requestFingerprint(input);
       const project = this.project(input.projectId);
       if (expectedProjectRevision && expectedProjectRevision !== this.projectRevision(project))
@@ -360,6 +403,7 @@ export class Store {
       // Freeze each manual or scheduled occurrence at acceptance. A queued check
       // must never read a later edit to the website, locale or question set.
       if (approved) this.setStep(j.id, 'project', 'done', approved);
+      if (j.provider === "dataforseo") this.recordMeasurementEstimate(j.id);
       if (j.provider && (requireConnection || this.connectionId)) {
         const connection = requireConnection ? this.approvedConnection(j.provider) : this.connectionId?.(j.provider);
         this.setStep(j.id, 'connection', 'done', connection ?? null);

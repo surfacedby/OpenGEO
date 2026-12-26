@@ -1,7 +1,9 @@
+import { useReviewedConnection } from "./ConnectionReview";
 import { useEffect, useState, useRef } from "react";
 import { ModelSelector } from "./WorkflowControls";
 import { MessagesSquare, Link, Lightbulb, FileText, FilePenLine, ArrowUpRight, ChevronDown, Check, ArrowRight, Sparkles } from "lucide-react";
 import { shortDate, usd } from "./format";
+import { multiplyUsd } from "../server/usd";
 import { deepseekAnswerEstimate, deepseekCheckBudget } from "../server/deepseek-pricing";
 import { api } from "./api";
 import { Select } from "./Select";
@@ -79,6 +81,7 @@ export function JobDialog({
     [submitting, setSubmitting] = useState(false);
   // DeepSeek is paid per answer: suggest a budget that lets the whole check finish, until the person edits it.
   const questionCount = (topic ? topic.prompts : project.prompts).length;
+  const connection = useReviewedConnection(kind === 'audit' ? undefined : provider);
   const missingPrice = kind !== 'audit' && provider === 'dataforseo' && !(requestEstimate && Number.isFinite(requestEstimate) && requestEstimate > 0);
   const deepseekModel = provider === "deepseek" && ['measure', 'recheck'].includes(kind) ? models.find((entry) => entry.id === model) : undefined;
   const deepseekWorst = deepseekModel ? deepseekAnswerEstimate(deepseekModel, 1700, 4096) : null;
@@ -137,7 +140,7 @@ export function JobDialog({
     return () => {
       stopped = true;
     };
-  }, [provider, platform, connected[provider], discoveryRevision]);
+  }, [provider, platform, connected[provider], connection.expectedConnections[provider], discoveryRevision]);
   if (changed && !submitting) return (
     <Modal title="Review the latest changes" close={close}>
       <p role="alert">Your website, prompts or results changed while this window was open. Close it and review the updated details before starting.</p>
@@ -167,7 +170,7 @@ export function JobDialog({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (missingPrice || submitting || loading || discoveryError) return;
+          if (connection.changed || missingPrice || submitting || loading || discoveryError) return;
           const d = new FormData(e.currentTarget);
           setSubmitting(true);
           setError("");
@@ -193,7 +196,7 @@ export function JobDialog({
               };
               const fingerprint = JSON.stringify(request);
               if (submission.current?.fingerprint !== fingerprint) submission.current = { fingerprint, key: crypto.randomUUID() };
-              const started = await api<Job>("/jobs", request, "POST", submission.current.key);
+              const started = await api<Job>("/jobs", { ...request, expectedConnections: connection.expectedConnections }, "POST", submission.current.key);
               onStarted(started);
             close(); } catch (failure) { setError(failure); }
           }).finally(() => setSubmitting(false));
@@ -254,7 +257,7 @@ export function JobDialog({
             {!connected[provider] && (
               <p role="alert">{baseline ? 'The previous connection is unavailable. Reconnect it in Settings or choose another connection.' : 'Connect this provider in Settings first.'}</p>
             )}
-            {baseline && connected[provider] && !loading && !discoveryError && <p className="small" role="status">{provider === baseline.provider && platform === baseline.platform && (provider === 'console' || models.some(entry => entry.id === model && entry.previous)) && (provider !== 'chatgpt' || baseline.webSearch !== false) ? 'Keeps the previous connection and answer settings. Changes to your questions or website settings start a separate comparison.' : !model && provider !== 'console' ? 'Choose an available model. Different answer settings start a separate comparison.' : 'Different answer settings start a separate comparison.'}</p>}
+            {baseline && connected[provider] && !loading && !discoveryError && <p className="small" role="status">{provider === baseline.provider && platform === baseline.platform && (provider === 'console' || models.some(entry => entry.id === model && entry.previous)) && (provider !== 'chatgpt' || baseline.webSearch !== false) ? 'Uses the previous provider and answer settings. Changes to your questions or website settings start a separate comparison.' : !model && provider !== 'console' ? 'Choose an available model. Different answer settings start a separate comparison.' : 'Different answer settings start a separate comparison.'}</p>}
             {["dataforseo", "console"].includes(provider) && ['measure', 'recheck'].includes(kind) && (
               <label>
                 Answer platform
@@ -300,7 +303,7 @@ export function JobDialog({
                 />
                 <small>
                   {provider === "dataforseo"
-                    ? "Further calls stop at this budget. A single request can exceed its estimate; set a provider-side spending limit too."
+                    ? <>{!missingPrice && requestEstimate && <>Your estimate is {usd(requestEstimate)} per answer, {usd(multiplyUsd(requestEstimate, questionCount))} for {questionCount === 1 ? 'one prompt' : questionCount + ' prompts'}. </>}The check pauses if the next estimate exceeds your remaining budget. Actual charges can be higher. Set a limit with DataForSEO too.</>
                     : deepseekWorst !== null
                     ? `Suggested for ${questionCount} ${questionCount === 1 ? "question" : "questions"}. Allow up to ${usd(Math.ceil(deepseekWorst * 100) / 100)} per answer. The check pauses before exceeding your limit; actual usage may cost less.`
                     : "The workflow stops before a step that exceeds its estimated budget."}
@@ -310,11 +313,12 @@ export function JobDialog({
           </>
         )}
         {missingPrice && <p role="alert">Set your estimated price per answer in <button type="button" className="text-button" onClick={openConnections}>DataForSEO settings</button> before starting a paid check.</p>}
+        {connected[provider] && connection.notice}
         <FormFeedback feedback={feedback} />
         <button
           className="primary"
           disabled={
-            missingPrice || submitting ||
+            connection.changed || missingPrice || submitting ||
             loading ||
             !!discoveryError ||
             (provider === 'console' && ['measure', 'recheck'].includes(kind) && !platform) ||

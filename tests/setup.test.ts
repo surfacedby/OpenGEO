@@ -88,11 +88,12 @@ test("a late setup autosave or approval cannot replace or run another window's q
     })).json();
     const row = { id: randomUUID(), text: "Which workshops run on Saturday?", source: "manual", selected: true };
     const stale = { ...initial.draft, questionRows: [row], expectedPrompts: promptSnapshot(initial.project) };
-    assert.equal((await write("draft", stale)).statusCode, 200);
+    const autosave = await write("draft", stale);
+    assert.equal(autosave.statusCode, 200);
     const current = { ...row, text: "Which workshops run on Sunday?", source: "suggestion" };
     const review = await write("website", {
       project: { ...identity, prompts: [current.text], promptOrigins: [{ text: current.text, source: current.source }] },
-      draft: { ...initial.draft, step: 3, questionRows: [current] }, expectedPrompts: stale.expectedPrompts,
+      draft: { ...initial.draft, revision: autosave.json().revision, step: 3, questionRows: [current] }, expectedPrompts: stale.expectedPrompts,
     });
     assert.equal(review.statusCode, 200, review.body);
     const { project, draft } = review.json();
@@ -109,11 +110,151 @@ test("a late setup autosave or approval cannot replace or run another window's q
     assert.equal((await write("check", { projectId: project.id })).statusCode, 422);
     assert.equal((await write("draft", { ...draft, expectedPrompts: snapshot })).statusCode, 200);
     assert.deepEqual(await verifyDraft(), draft, "The request guard does not become part of the restored draft");
-    const checked = await write("check", { projectId: project.id, expectedPrompts: snapshot });
+    const checked = await write("check", { projectId: project.id, expectedPrompts: snapshot, revision: draft.revision });
     assert.equal(checked.statusCode, 200, checked.body);
     assert.deepEqual(JSON.parse(f.store.step(checked.json().id, "project")!.body!).prompts, [current.text]);
     assert.equal((await write("draft", { ...draft, expectedPrompts: snapshot })).statusCode, 409);
     assert.equal((await verifyDraft()).checkJobId, checked.json().id);
+    assert.equal(f.store.jobs().length, 1);
+  } finally { await f.close(); }
+});
+
+test("cancelling an old pre-website draft cannot erase newer setup work", async () => {
+  const f = await fixture();
+  try {
+    const write = (payload: object | string) => f.app.inject({ method: "PUT", url: "/api/onboarding/draft",
+      headers: { ...f.headers, "content-type": "application/json" }, payload });
+    const initial = { step: 1, localOnly: false, provider: "chatgpt" };
+    f.store.set("setupDraft", initial);
+    const before = (await f.app.inject({ url: "/api/onboarding", headers: f.headers })).json().draft;
+    const changed = await write({ ...before, provider: "console" });
+    assert.equal(changed.statusCode, 200, changed.body);
+    assert.equal((await write("null")).statusCode, 409);
+    assert.equal((await write({ clear: true, revision: before.revision })).statusCode, 409);
+    assert.deepEqual(f.store.setting("setupDraft", null), { ...initial, provider: "console" });
+    assert.equal((await write({ clear: true, revision: changed.json().revision })).statusCode, 200);
+    assert.equal(f.store.setting("setupDraft", null), null);
+  } finally { await f.close(); }
+});
+
+test("two setup windows cannot lose draft-only edits while the saved prompt snapshot stays identical", async () => {
+  const f = await fixture();
+  try {
+    const write = (action: string, payload: object) => f.app.inject({
+      method: action === "draft" ? "PUT" : "POST", url: "/api/onboarding/" + action, headers: f.headers, payload,
+    });
+    const identity = { domain: "example.com", brand: "Initial", prompts: ["Which workshops run on Saturday?"] };
+    const initial = (await write("website", {
+      project: identity, draft: { step: 2, localOnly: false, provider: "chatgpt" },
+    })).json();
+    const snapshot = promptSnapshot(initial.project);
+    const row = { id: randomUUID(), text: "Keep this note", selected: false };
+    const update = { ...initial.draft, questionRows: [row], expectedPrompts: snapshot };
+    const saved = await write("draft", update);
+    assert.equal(saved.statusCode, 200, saved.body);
+    assert.notEqual(saved.json().revision, initial.draft.revision);
+    assert.deepEqual((await write("draft", update)).json(), saved.json(), "retry the same autosave after a lost reply");
+    const stale = { ...update, questionRows: [{ ...row, text: "Do not overwrite the first tab" }] };
+    for (const [action, payload] of [
+      ["draft", stale],
+      ["website", { project: identity, draft: { ...initial.draft, step: 3 }, expectedPrompts: snapshot }],
+      ["start", { ...initial.draft, finishLater: true, expectedPrompts: snapshot }],
+      ["check", { projectId: initial.project.id, expectedPrompts: snapshot, revision: initial.draft.revision }],
+      ["questions", { projectId: initial.project.id, provider: "chatgpt", revision: initial.draft.revision }],
+    ] as const) {
+      const conflict = await write(action, payload);
+      assert.equal(conflict.statusCode, 409, conflict.body);
+      assert.match(conflict.json().error, /another window/i);
+    }
+    const read = async () => (await f.app.inject({ url: "/api/onboarding", headers: f.headers })).json().draft;
+    const next = await read();
+    assert.deepEqual(next.questionRows, [row]);
+    assert.equal(next.revision, saved.json().revision);
+    assert.deepEqual(f.store.jobs(), []);
+    f.store.updateProject(initial.project.id, { ...initial.project, brand: "Updated", competitors: ["other.example"] });
+    const review = { project: { ...identity, prompts: ["Which workshops run on Sunday?"] }, draft: { ...next, step: 3 }, expectedPrompts: snapshot };
+    const approved = await write("website", review);
+    assert.equal(approved.statusCode, 200, approved.body);
+    assert.equal(approved.json().project.brand, "Updated");
+    assert.deepEqual(approved.json().project.competitors, ["other.example"]);
+    assert.deepEqual((await write("website", review)).json(), approved.json(), "retry a review response without reapplying the edit");
+  } finally { await f.close(); }
+});
+
+test("setup rejects account replacement and recovers accepted suggestions and checks without charging a second account", async () => {
+  const f = await fixture();
+  try {
+    const connect = (id: string) => f.vault.set("chatgpt", { active: id, profiles: [{ id, access_token: "synthetic-access", expiresAt: Date.now() + 3600000, scopes: ["chatgpt.tokens.use.direct"] }] });
+    const send = (action: string, payload: object) => f.app.inject({ method: "POST", url: "/api/onboarding/" + action, headers: f.headers, payload });
+    connect("first");
+    const first = f.store.connectionRevisions();
+    const { project, draft } = (await send("website", {
+      project: { domain: "example.com", brand: "Example", prompts: ["When do the tours start?"] },
+      draft: { step: 3, localOnly: false, provider: "chatgpt" },
+    })).json();
+    const discover = { projectId: project.id, provider: "chatgpt", requestId: randomUUID(), revision: draft.revision, expectedConnections: first };
+    connect("replacement");
+    const refused = await send("questions", discover);
+    assert.equal(refused.statusCode, 409, refused.body);
+    assert.equal(refused.json().code, "connection_changed");
+    assert.deepEqual(f.store.jobs(), [], "failed approval rolls back the website audit too");
+    const accepted = { ...discover, expectedConnections: f.store.connectionRevisions() };
+    const suggestion = await send("questions", accepted);
+    assert.equal(suggestion.statusCode, 200, suggestion.body);
+    const check = { projectId: project.id, revision: suggestion.json().draftRevision, expectedPrompts: promptSnapshot(project), expectedConnections: first };
+    const blocked = await send("check", check);
+    assert.equal(blocked.statusCode, 409, blocked.body);
+    assert.equal(blocked.json().code, "connection_changed");
+    connect("first");
+    assert.deepEqual((await send("questions", accepted)).json(), suggestion.json());
+    const result = await send("check", check);
+    assert.equal(result.statusCode, 200, result.body);
+    f.store.updateProject(project.id, { ...project, brand: "New name" });
+    f.vault.remove("chatgpt");
+    assert.deepEqual((await send("check", check)).json(), result.json());
+    f.store.updateJob(result.json().id, { status: "completed" });
+    connect("first");
+    const retry = await send("check", check);
+    assert.equal(retry.statusCode, 200, retry.body);
+    assert.equal(retry.json().id, result.json().id);
+    assert.equal(retry.json().status, "completed");
+    assert.equal(JSON.parse(f.store.step(retry.json().id, "project")!.body!).brand, "Example");
+    assert.deepEqual(f.store.jobs().map(job => job.kind).sort(), ["audit", "discover", "measure"]);
+    const saved = f.store.setting<any>("setupDraft", null);
+    assert.equal(saved.checkJobId, result.json().id);
+    assert.equal(saved.discoveryJobId, suggestion.json().id);
+    assert.equal(saved.expectedConnections, undefined);
+    assert.equal(saved.revision, undefined);
+  } finally { await f.close(); }
+});
+
+test("competitor choices commit only with the current setup and cannot overwrite a later edit on retry", async () => {
+  const f = await fixture();
+  try {
+    const site = f.store.createProject(projectInput.parse({ domain: "example.com", brand: "Workshop" }));
+    const job = f.store.enqueue(jobInput.parse({ projectId: site.id, kind: "measure", provider: "chatgpt" }), "setup-finished-check");
+    f.store.updateJob(job.id, { status: "completed", result: { competitors: [{ domain: "other.example" }] } });
+    f.store.set("setupDraft", { projectId: site.id, step: 3, provider: "chatgpt", localOnly: false, checkJobId: job.id });
+    const draft = (await f.app.inject({ url: "/api/onboarding", headers: f.headers })).json().draft;
+    const finish = (expected: string[], selected: string[]) => f.app.inject({
+      method: "POST", url: "/api/onboarding/start", headers: f.headers,
+      payload: { ...draft, expectedPrompts: promptSnapshot(site), finishLater: true, competitorSelection: { expected, selected } },
+    });
+    f.store.updateProject(site.id, { ...site, competitors: ["already.example"] });
+    const conflict = await finish([], ["other.example"]);
+    assert.equal(conflict.statusCode, 409, conflict.body);
+    assert.match(conflict.json().error, /competitor list changed/);
+    assert.equal(f.store.setting<any>("setupDraft", null).checkJobId, job.id);
+    assert.deepEqual(f.store.project(site.id).competitors, ["already.example"]);
+    const accept = () => finish(["already.example"], ["already.example", "other.example"]);
+    const result = await accept();
+    assert.equal(result.statusCode, 200, result.body);
+    assert.deepEqual(result.json().project.competitors, ["already.example", "other.example"]);
+    assert.equal(f.store.setting("setupDraft", null), null);
+    assert.equal((await finish(["already.example"], [])).statusCode, 409);
+    f.store.updateProject(site.id, { ...site, competitors: ["later.example"] });
+    assert.equal((await accept()).statusCode, 200);
+    assert.deepEqual(f.store.project(site.id).competitors, ["later.example"]);
     assert.equal(f.store.jobs().length, 1);
   } finally { await f.close(); }
 });

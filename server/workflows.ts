@@ -343,6 +343,10 @@ export class Runner {
       this.store.setStep(id, managedStep(job, "approval"), "done", JSON.parse(quote.body!).id);
     }
     if (confirmedConnection) this.store.setStep(id, "connection", "done", confirmedConnection);
+    if (job.provider === "dataforseo") {
+      const approved = this.store.approvedMeasurementEstimate(id);
+      this.store.recordMeasurementEstimate(id, approved ?? undefined);
+    }
     return this.store.updateJob(id, {
       status: "queued",
       error: null,
@@ -541,6 +545,7 @@ export class Runner {
           "capability",
           "Select DataForSEO or SurfacedBy to collect visibility evidence.",
         );
+      const approvedEstimate = this.store.approvedMeasurementEstimate(job.id);
       const models = await this.providers.models("dataforseo", job.platform);
       const model = job.model ?? models[0]?.id;
       if (!model || !models.some((m) => m.id === model))
@@ -553,15 +558,15 @@ export class Runner {
         signal.throwIfAborted();
         if (this.store.step(job.id, "measure:" + i)?.state === "done") continue;
         const live = this.store.job(job.id);
-        const estimate = this.store.setting<number>(
-          "measurementRequestEstimateUsd",
-          0,
-        );
-        if (estimate <= 0)
+        const currentEstimate = this.store.measurementEstimateUsd();
+        if (currentEstimate === null || approvedEstimate === null)
           throw new ProviderError(
             "estimate",
-            "Set a conservative measurement request estimate in Settings before paid measurements. DataForSEO does not expose a per-request dollar ceiling.",
+            "Review your DataForSEO price per answer in Settings, then resume this check. DataForSEO does not enforce a per-request spending limit.",
           );
+        // Lowering a global estimate must never expand an approved batch.
+        // The provider's reported cost still takes precedence in the receipt.
+        const estimate = Math.max(approvedEstimate, currentEstimate);
         if (!withinUsdBudget(job.maxCostUsd, [live.spentUsd, estimate]))
           throw new ProviderError(
             "budget",

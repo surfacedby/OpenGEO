@@ -1,3 +1,5 @@
+import { ConnectionReview } from "./ConnectionReview";
+import type { ConnectionRevisions } from "../server/contracts";
 import { answerMatches, outcomeFilters, type AnswerFilter } from './answer-groups';
 import { focusResults } from './ui/focusResults';
 import { useEffect, useLayoutEffect, useState, useRef, type ReactNode } from "react";
@@ -99,6 +101,8 @@ export function App() {
     [mobileNavigation, setMobileNavigation] = useState(false),
     [workspace, setWorkspace] = useState<Workspace | null>(null),
     [requestEstimate, setRequestEstimate] = useState<number>(),
+    [connectionRevisions, setConnectionRevisions] = useState<ConnectionRevisions>({}),
+    [editingSetup, setEditingSetup] = useState(false),
     [connected, setConnected] = useState<Record<string, boolean>>({}),
     [profiles, setProfiles] = useState<ChatGPTProfiles>({ active: null, profiles: [] }),
     [error, setError] = useState(""),
@@ -162,6 +166,7 @@ export function App() {
       }
       setProjects(ps);
       setConnected(connection.connected);
+      setConnectionRevisions(connection.connectionRevisions);
       setRequestEstimate(connection.measurementRequestEstimateUsd);
       setProfiles(connection.chatgpt);
       setSetupState(setup);
@@ -291,7 +296,7 @@ export function App() {
     const panel = mainRef.current?.querySelector<HTMLElement>('.runs-panel');
     if (panel) focusResults(panel, panel.querySelector('button'));
   };
-  const ask = useAskController(selected || undefined, (id) => navigate(() => { setPage("Ask history"); setAskId(id); }), JSON.stringify(connected) + profiles.active);
+  const ask = useAskController(selected || undefined, (id) => navigate(() => { setPage("Ask history"); setAskId(id); }), connectionRevisions);
   const openConnections = () => navigate(() => {
     setPage("Settings");
     setQuery("");
@@ -307,7 +312,7 @@ export function App() {
     setActionView(finding.status === 'done' ? 'done' : 'review'); setPage('Opportunities'); setFocusedFinding(finding.id);
   });
   if (!setupState) return <div className="startup-state" role="status"><img src="/logo.svg" width="40" height="40" alt="" /><h1>{identity.name}</h1>{error || refreshError ? <><p role="alert">{error || refreshError}</p><button className="secondary" disabled={refreshing} onClick={() => { setError(""); setRefreshError(""); void api("/session").then(() => { if (sessionReady) return refresh(); setSessionReady(true); }).catch((failure) => setError(failure.message)); }}>Try again</button></> : <p>Opening your workspace...</p>}</div>;
-  if (page !== "Settings" && (!setupState.completed || !projects.length || newProject || setupState.draft)) return <Onboarding projects={projects} connected={connected} profiles={profiles} refresh={refresh} draft={setupState.draft} savedProject={projects.find((project) => project.id === setupState.draft?.projectId)} cancel={projects.length && setupState.completed ? () => setNewProject(false) : undefined} finish={async (project, startVisibility, provider) => { setPreselectedProvider(startVisibility ? provider : undefined); if (startVisibility) setJobDialog("measure"); setNewProject(false); changePage("Overview"); await loadWebsite(project.id); }} />;
+  if (page !== "Settings" && (!setupState.completed || !projects.length || newProject || editingSetup || setupState.draft)) return <ConnectionReview.Provider value={connectionRevisions}><Onboarding onEditState={setEditingSetup} projects={projects} connected={connected} profiles={profiles} refresh={refresh} draft={setupState.draft} savedProject={projects.find((project) => project.id === setupState.draft?.projectId)} cancel={projects.length && setupState.completed ? () => { setEditingSetup(false); setNewProject(false); } : undefined} finish={async (project, startVisibility, provider) => { setPreselectedProvider(startVisibility ? provider : undefined); if (startVisibility) setJobDialog("measure"); setEditingSetup(false); setNewProject(false); changePage("Overview"); await loadWebsite(project.id); }} /></ConnectionReview.Provider>;
   const audited = !!w?.presentation.audit.pages, measured = !!w?.metrics.completed;
   const completedCheck = w?.jobs.find(completedBrandMeasurement);
   const comparison = w?.comparison?.status === "comparable" && completedCheck?.id === w.measurement?.id ? w.comparison as { previousAt: string; mentionPoints: number | null; citationPoints: number | null } : null;
@@ -367,6 +372,7 @@ export function App() {
     .filter(group => !featuredAction || !group.findings.includes(featuredAction))
     .flatMap(group => group.findings) : [];
   return (
+    <ConnectionReview.Provider value={connectionRevisions}>
     <div className="shell">
       <a className="skip-link" href="#main-content">Skip to workspace</a>
       <aside className="sidebar">
@@ -440,7 +446,7 @@ export function App() {
           <ActivityNotice key={active.askId} title={active.question} detail={active.paused ? 'Ask needs your attention' : `Ask: ${active.collecting} collecting${active.needsAttention ? `, ${active.needsAttention} need attention` : ''}`}
             paused={active.paused} open={() => navigate(() => { setPage('Ask history'); setAskId(active.askId); })} />)}
         <main ref={mainRef} id="main-content" tabIndex={-1}>
-          {profiles.welcome && page === 'Overview' && <section className="plan-welcome" aria-label="ChatGPT plan usage"><ProviderIcon provider="chatgpt" size={20} /><div><h2>Your ChatGPT plan is connected</h2><p>Your plan limits apply.</p></div><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage <ArrowUpRight size={14} /></a><button className="icon-button" aria-label="Dismiss ChatGPT connection notice" onClick={() => void run(() => api("/connections/chatgpt/acknowledge-plan", {}))}><X size={16} /></button></section>}
+          {profiles.welcome && page === 'Overview' && <section className="plan-welcome" aria-label="ChatGPT plan usage"><ProviderIcon provider="chatgpt" size={20} /><div><h2>Your ChatGPT plan is connected</h2><p>Your plan limits apply.</p></div><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage <ArrowUpRight size={14} /></a><button className="icon-button" aria-label="Dismiss ChatGPT connection notice" onClick={() => void run(() => api("/connections/chatgpt/acknowledge-plan", { expectedConnections: connectionRevisions }))}><X size={16} /></button></section>}
           <PageHeader title={openTopic?.name ?? pageLabel(page)} description={openTopic ? openTopic.goal || "Questions checked together toward one goal." : page === 'Overview' ? (w?.observations.length ? overviewCaption(w.observations, w.metrics.missing, !!activeMeasurement) : identity.tagline) : descriptions[page]}>
             {page === "Reports" && w && measured && completedCheck && completedCheck.id === w.measurement?.id && <DownloadCSV presentation={w.presentation} />}
             {openTopic ? <div className="button-row page-heading-actions"><button className="secondary" onClick={() => setTopicEditor({ topic: openTopic })}>Edit topic</button>{headingAction && <button className="primary" disabled={busy} onClick={headingAction.action}>{headingAction.label === 'Check this topic' ? <Play size={14} /> : headingAction.label === 'Connect for AI checks' ? <Link size={15} /> : <ArrowRight size={15} />}{headingAction.label}</button>}</div>
@@ -797,6 +803,7 @@ export function App() {
       }} />}
       {mobileNavigation && <Modal title="Navigate workspace" close={() => setMobileNavigation(false)}><div className="mobile-navigation-menu">{navigation.map(([label, Icon]) => <button key={label} aria-current={page === label || page === 'Topics' && label === 'Prompts' ? "page" : undefined} onClick={() => { setMobileNavigation(false); changePage(label); }}><Icon size={20} /><span>{pageLabel(label)}</span><ArrowRight size={15} /></button>)}</div></Modal>}
     </div>
+    </ConnectionReview.Provider>
   );
 }
 const descriptions: Record<string, string> = {

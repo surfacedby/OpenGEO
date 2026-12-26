@@ -1,5 +1,7 @@
 # Connections and costs
 
+For each answer, OpenGEO checks the higher of your current estimate and the one saved with the run or schedule. Lowering your estimate won’t let a previous approval buy more answers. To use a lower estimate for future scheduled checks, remove the old schedule and create a new one.
+
 You can save a website, organize prompts and check public pages without an AI account. To collect answers, choose an **Answer connection** during setup or open **App settings > Connections**. A connection is available to every website on this installation. Choose which one to use each time you run a check.
 
 | Connection | What it adds | What you need |
@@ -13,6 +15,8 @@ You can save a website, organize prompts and check public pages without an AI ac
 ![App settings showing ChatGPT, SurfacedBy, DataForSEO, OpenRouter and DeepSeek before sign-in](../assets/provider-preview.webp)
 
 *This workspace has only a local website check for example.com. All five connections are optional.*
+
+Connections apply to every website on this installation. If someone changes an account while you’re reviewing a check, confirm the current settings before starting. In Ask, choose **Review engines** and select the engines again. Your question stays in the editor.
 
 Credentials are encrypted on your installation and excluded from project exports. After restoring a backup on a new device, reconnect the services you need before requesting new answers.
 
@@ -34,7 +38,7 @@ OpenRouter bills for the selected model. OpenGEO bounds output and estimates cos
 
 ## DataForSEO
 
-After connecting, choose **Manage** on the DataForSEO card, enter your **Spending estimate per answer (USD)** and choose **Save estimate**. This estimate applies to all websites. You can collect answers with DataForSEO alone. Connect OpenRouter as well for analysis and content. Results can differ from a conversation in a chat app. OpenGEO keeps the original settings privately so trends only compare matching checks.
+After connecting, choose **Manage** on the DataForSEO card, enter your **Spending estimate per answer (USD)** and choose **Save estimate**. This estimate applies to all websites. Disconnecting or replacing these credentials clears the estimate. Save a new one before collecting answers. You can collect answers with DataForSEO alone. Connect OpenRouter as well for analysis and content. Results can differ from a conversation in a chat app. OpenGEO keeps the original settings privately so trends only compare matching checks.
 
 A direct DataForSEO request has no per-request dollar cap. Its actual charge can exceed an estimate. Use conservative estimates in OpenGEO and spending controls in the provider account.
 
@@ -68,7 +72,7 @@ Open **Prompts > Search Console** to [turn Google search queries into prompts](s
 
 ## Spending, pauses and cancellation
 
-Ask uses your ChatGPT plan by default. Choose paid engines for each question. One spending limit covers them together. For example, two answers quoted at $0.10 and $0.30 fit a $0.40 limit.
+Ask selects your ChatGPT plan by default when it’s connected. Choose paid engines for each question. One spending limit covers them together. For example, two answers quoted at $0.10 and $0.30 fit a $0.40 limit.
 
 For a website already connected to SurfacedBy, OpenGEO checks each selected engine's quote before starting the group. If a quote fails, refresh prices, edit the question or deselect that engine.
 
@@ -81,6 +85,8 @@ SurfacedBy prices come from the connected service. When it supplies a single-ans
 If a response is lost, retry with the same settings. OpenGEO keeps the original request key and returns the same Ask instead of starting it twice. A request key cannot add engines or raise an existing Ask's approval. An Ask leaves the website's saved brand settings in SurfacedBy intact. One-off answers stay in Ask history even after you track the question, and future visibility checks collect their own answers.
 
 OpenGEO never silently substitutes a paid provider. If access expires or a quota is reached, affected work pauses with its progress preserved. A reset time is shown only when the service supplies one.
+
+If a schedule shows **On hold**, check the account in **App settings**. Switch back to the original ChatGPT profile if it’s still available. After replacing an API key, remove the old schedule and create a new one to approve the replacement.
 
 A run budget controls whether another provider request starts. It cannot undo a charge already incurred. Completed paid work is retained. For managed operations, an approved maximum can be held until the final receipt confirms the charge and release of unused credit.
 
