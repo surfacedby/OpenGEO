@@ -7,6 +7,7 @@ import test from 'node:test';
 import { chromium, expect } from '@playwright/test';
 import { createApp } from '../server/app.js';
 import { jobInput, projectInput } from '../server/contracts.js';
+import { Scheduler } from '../server/scheduler.js';
 import { Store } from '../server/storage.js';
 import { Vault } from '../server/vault.js';
 import { navigate } from '../scripts/ui-navigation.js';
@@ -75,12 +76,17 @@ test('An unconfirmed Console check offers review without offering to start it ag
     vault.set('openrouter', { key: 'synthetic-first' });
     const switched = store.enqueue(jobInput.parse({ projectId: project.id, provider: 'openrouter', kind: 'measure', maxCostUsd: 1 }), randomUUID());
     store.updateJob(switched.id, { status: 'paused', error: 'connection_changed', progress: 'Your connection changed.' });
+    const scheduler = new Scheduler(store);
+    scheduler.add({ job: { projectId: project.id, provider: 'openrouter', kind: 'recheck', maxCostUsd: 1 },
+      frequency: 'daily', hour: 5, timezone: 'UTC', monthlyBudgetUsd: 10 });
     vault.set('openrouter', { key: 'synthetic-second' });
     await page.getByRole('button', { name: 'Refresh workspace' }).click();
     const changed = page.locator('.job').filter({ hasText: 'Your connection changed.' });
     await changed.getByRole('button', { name: 'Resume', exact: true }).click();
     const consent = changed.getByRole('checkbox', { name: /current OpenRouter connection/ });
     await expect(consent).toBeVisible();
+    await expect(changed).toContainText('Check the account before you continue.');
+    await expect(changed).not.toContainText('Switch back');
     await changed.getByRole('button', { name: 'Resume run' }).click();
     assert.deepEqual(mutations, []);
     assert.equal(store.job(switched.id).status, 'paused');
@@ -90,6 +96,14 @@ test('An unconfirmed Console check offers review without offering to start it ag
     assert.deepEqual(mutations, ['/api/jobs/' + switched.id + '/resume']);
     assert.equal(JSON.parse(store.step(switched.id, 'connection')!.body!), vault.connectionId('openrouter'));
 
+    await navigate(page, 'App settings');
+    await page.getByRole('tab', { name: 'Schedules' }).click();
+    const scheduled = page.locator('.schedule-row');
+    await expect(scheduled).toContainText('On hold');
+    await expect(scheduled).toContainText('Remove this schedule and create a new one');
+    assert.equal(scheduler.list()[0].lastMissed, undefined);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await navigate(page, 'Visibility');
     vault.set('console', { key: 'synthetic-console-credential' });
     const priced = store.enqueue(jobInput.parse({ projectId: project.id, kind: 'content', provider: 'console',
       topic: 'A shared plan', maxCostUsd: .000004 }), randomUUID());

@@ -367,15 +367,16 @@ function ScheduleTiming({ entry }: { entry: ReturnType<typeof publicSchedule> })
   const missed = entry.lastMissed;
   return <>
     <dl className="schedule-timing">
-      <div><dt>Next run</dt><dd>{entry.enabled ? time(entry.nextAt) : "Schedule disabled"}</dd></div>
+      <div><dt>Next run</dt><dd>{!entry.enabled ? "Schedule disabled" : entry.connectionIssue ? "On hold" : time(entry.nextAt)}</dd></div>
       <div><dt>Last successful run</dt><dd>{entry.historyUnavailable ? "History unavailable" : entry.lastSuccessfulAt ? time(entry.lastSuccessfulAt) : "None yet"}</dd></div>
       <div><dt>Time zone</dt><dd>{entry.timezone.replaceAll("_", " ")}</dd></div>
     </dl>
     {entry.latestStatus && entry.latestStatus !== "completed" && <p className="small">Latest run {entry.latestStatus === "running" ? "in progress" : entry.latestStatus}.</p>}
+    {entry.connectionIssue && <p className="small" role="status">{entry.connectionIssue}</p>}
     {missed ? <p role="status" className="small">{"caughtUpAt" in missed
       ? <>Missed runs from {time(missed.dueAt)} were combined into one run queued on {time(missed.caughtUpAt)}.</>
       : <>Skipped {time(missed.dueAt)}. {missed.reason}</>}</p>
-      : entry.lastError && <p role="status" className="small">{entry.lastError}</p>}
+      : !entry.connectionIssue && entry.lastError && <p role="status" className="small">{entry.lastError}</p>}
   </>;
 }
 
@@ -446,7 +447,7 @@ export function ScheduleControls({ run, connected, initialWebsite, onChanged }: 
   }, [adding, provider, answerPlatform, local, kind, connected[provider], discoveryRevision]);
   return <section className="panel">
     <div className="panel-heading"><h2>Schedules</h2><button className="secondary" disabled={saving || !ready || !projects.length || adding} onClick={openSchedule}><Plus size={15} />Add schedule</button></div>
-    <p className="small schedule-intro">Runs while {identity.name} is open. Docker can run continuously on your host. Missed runs become one fresh run.</p>
+    <p className="small schedule-intro">Schedules run while {identity.name} is open. If the app was closed, each overdue schedule runs at most once when you reopen it.</p>
     {readFailed ? <div role="alert" className="inline-error">Couldn’t refresh your saved schedules and websites. {scheduleList.error || projectList.error} <button type="button" className="text-button" onClick={() => { scheduleList.retry(); projectList.retry(); }}>Try again</button></div>
       : !ready ? <p className="panel-padding" role="status">Loading schedules…</p>
       : !projects.length ? <p className="panel-padding">Save a website before scheduling a check.</p>
@@ -457,7 +458,7 @@ export function ScheduleControls({ run, connected, initialWebsite, onChanged }: 
         <p className="small">{entry.job.kind === "audit" ? "Website health" : entry.job.kind === "content" ? "Content draft" : "Visibility recheck"}, {entry.frequency === "daily" ? "daily" : "weekly"}{entry.job.provider ? " with " + providerLabels[entry.job.provider as Provider] : ""}</p>
         <ScheduleTiming entry={entry} />
         {entry.job.maxCostUsd > 0 && <small>Limits of {usd(entry.job.maxCostUsd)} per run and {usd(entry.monthlyBudgetUsd)} per month</small>}
-        {entry.job.provider && !connected[entry.job.provider] && <p className="small">Reconnect this provider before the next run.</p>}
+        {entry.enabled && !entry.connectionIssue && entry.job.provider && !connected[entry.job.provider] && <p className="small">Reconnect this provider before the next run.</p>}
       </div>
       <button aria-label={"Remove schedule for " + (projects.find((project) => project.id === entry.job.projectId)?.domain ?? "website")} className="icon-button" disabled={saving || !ready} onClick={() => void mutate(async () => {
         await api("/schedules/" + entry.id, undefined, "DELETE"); scheduleList.retry(); setMessage("Schedule removed.");

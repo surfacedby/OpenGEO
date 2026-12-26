@@ -71,7 +71,7 @@ test('a stale tab cannot dismiss failures or delete Ask history until the websit
   const directory = mkdtempSync(join(tmpdir(), 'opengeo-archive-'));
   const store = new Store(directory);
   const vault = new Vault(directory, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
-  vault.set('chatgpt', { active: 'fixture', profiles: [{ id: 'fixture', scopes: ['chatgpt.tokens.use.direct'] }] });
+  vault.set('chatgpt', { active: 'fixture', profiles: [{ id: 'fixture', access_token: 'synthetic-access', scopes: ['chatgpt.tokens.use.direct'] }] });
   const { app } = await createApp(store, vault, 'local-archive-test');
   const headers = { host: '127.0.0.1:4318', authorization: 'Bearer local-archive-test' };
   try {

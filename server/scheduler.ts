@@ -28,6 +28,7 @@ export type ScheduleWithHistory = Schedule & {
   lastSuccessfulAt?: string;
   latestStatus?: Job['status'];
   historyUnavailable?: true;
+  connectionIssue?: string;
 };
 
 function checkQuestions(store: Store, job: Schedule['job']) {
@@ -86,11 +87,27 @@ export class Scheduler {
   list() {
     return this.store.setting<Schedule[]>("schedules", []);
   }
+  /** The schedule screen and the worker must agree even before the next due time.
+   * Re-entering an API key rotates its approval. Only saved ChatGPT profiles can be switched back. */
+  private connectionIssue(schedule: Schedule, current: string | undefined) {
+    if (schedule.connectionId === null) return Scheduler.disconnected;
+    if (!schedule.connectionId || schedule.connectionId === current) return undefined;
+    if (schedule.job.provider === 'chatgpt')
+      return "The connection changed. Reconnect or select the original ChatGPT profile in App settings and allow plan usage.";
+    return current
+      ? "The connection changed. Remove this schedule and create a new one to use the current connection."
+      : "The connection changed. Reconnect in App settings, then remove this schedule and create a new one.";
+  }
   /** Only this schedule's own jobs count. Walk back to its latest completed run,
    * reading just the status and timestamp rather than loading saved answers. */
   listWithHistory(): ScheduleWithHistory[] {
     const schedules: ScheduleWithHistory[] = this.list();
     if (!schedules.length) return schedules;
+    for (const schedule of schedules) {
+      if (!schedule.enabled || !schedule.job.provider) continue;
+      const issue = this.connectionIssue(schedule, this.store.connectionId?.(schedule.job.provider));
+      if (issue) schedule.connectionIssue = issue;
+    }
     const runs = this.store.setting<Record<string, string[]>>('scheduleRuns', {});
     const byId = new Map(schedules.map(schedule => [schedule.id, schedule]));
     const read = this.store.db.prepare(`SELECT status,
@@ -182,10 +199,9 @@ export class Scheduler {
       const due = s.nextAt;
       s.nextAt = nextRun(s, now);
       const current = s.job.provider && this.store.connectionId?.(s.job.provider);
-      if (s.connectionId === null) {
-        s.lastError = Scheduler.disconnected;
-      } else if (s.connectionId && current !== s.connectionId) {
-        s.lastError = "The connection changed. Switch back or create a schedule for the new connection.";
+      const issue = this.connectionIssue(s, current);
+      if (issue) {
+        s.lastError = issue;
       } else if (
         s.job.provider &&
         s.job.provider !== "chatgpt" &&
@@ -219,7 +235,7 @@ export class Scheduler {
         if (Date.parse(nextRun(s, new Date(due))) <= now.getTime())
           s.lastMissed = { dueAt: due, caughtUpAt: now.toISOString() };
       }
-      if (s.lastError) s.lastMissed = { dueAt: due, reason: s.lastError };
+      if (s.lastError) s.lastMissed = { dueAt: due, reason: issue ? "The approved connection was unavailable." : s.lastError };
       changed = true;
     }
     if (changed) this.store.set("schedules", schedules);

@@ -7,7 +7,7 @@ import {
 } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import type { Provider } from "./contracts.js";
+import { providers, type Provider } from "./contracts.js";
 export type SecretProtector = {
   encrypt: (plain: string) => Buffer;
   decrypt: (sealed: Buffer) => string;
@@ -70,7 +70,12 @@ export class Vault {
    * Older sealed credentials keep their initial tag until first replacement. */
   connectionId(provider: Provider): string | undefined {
     if (!this.values[provider]) return undefined;
-    if (provider === "chatgpt") return this.values.chatgpt.active ?? undefined;
+    if (provider === "chatgpt") {
+      // Sign-out keeps the profile for reconnection. Its ID alone cannot authorize work.
+      const { active, profiles } = this.values.chatgpt;
+      const profile = profiles?.find((entry: { id: string }) => entry.id === active);
+      return profile?.access_token && profile.scopes?.includes("chatgpt.tokens.use.direct") ? active : undefined;
+    }
     return this.values.connectionIds?.[provider] ?? "original";
   }
   remove(provider: Provider) {
@@ -91,17 +96,6 @@ export class Vault {
     this.values = next;
   }
   status() {
-    return Object.fromEntries(
-      ["chatgpt", "openrouter", "dataforseo", "console", "deepseek"].map((p) => [
-        p,
-        p === "chatgpt"
-          ? Boolean(
-              this.values[p]?.profiles?.find(
-                (profile: any) => profile.id === this.values[p]?.active,
-              )?.access_token && this.values[p]?.profiles?.find((profile: any) => profile.id === this.values[p]?.active)?.scopes?.includes("chatgpt.tokens.use.direct"),
-            )
-          : Boolean(this.values[p]),
-      ]),
-    );
+    return Object.fromEntries(providers.map(provider => [provider, Boolean(this.connectionId(provider))]));
   }
 }

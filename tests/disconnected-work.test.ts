@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -50,6 +51,51 @@ test('a stale tab cannot approve a disconnected run or schedule for a future acc
     assert.equal((await add()).json().id, recurring.json().id);
     assert.equal(store.jobs().length, 1);
     assert.equal(scheduler.list().length, 1);
+  } finally { await app.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('saved ChatGPT profiles need plan access before approving, queuing or resuming work', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'opengeo-plan-access-'));
+  const { store, job, schedule } = fixture(directory);
+  const vault = new Vault(directory, protector);
+  const profile = { id: 'saved', access_token: 'synthetic-access', scopes: ['chatgpt.tokens.use.direct'], expiresAt: Date.now() + 3600000 };
+  const connect = (scopes = profile.scopes) => vault.set('chatgpt', { active: profile.id, profiles: [{ ...profile, scopes }] });
+  connect();
+  const { app, scheduler, runner } = await createApp(store, vault, 'offline-approval');
+  try {
+    const input = { ...job, provider: 'chatgpt' as const, maxCostUsd: 0 };
+    const recurring = scheduler.add({ ...schedule, job: input });
+    const queued = store.enqueue(input, 'before-signout');
+    const other = store.createProject(projectInput.parse({ domain: 'example.org', brand: 'Other', prompts: ['Which tools export reports?'] }));
+    await runner.providers.connections.signOut();
+    const checkHold = () => {
+      assert.equal(vault.get('chatgpt').active, profile.id);
+      assert.equal(vault.status().chatgpt, false);
+      assert.equal(vault.connectionId('chatgpt'), undefined);
+      assert.throws(() => scheduler.add({ ...schedule, job: input }), /Connect your provider/);
+      assert.throws(() => store.enqueue({ ...input, projectId: other.id }, randomUUID(), undefined, true), /Connect your provider/);
+      assert.equal(runner.resumePreview(queued.id).connectionChange, null);
+      assert.match(scheduler.listWithHistory()[0].connectionIssue!, /allow plan usage/);
+    };
+    await runner.tick();
+    assert.equal(store.job(queued.id).error, 'connection_changed');
+    assert.throws(() => runner.resume(queued.id, true), /Reconnect/);
+    checkHold();
+    scheduler.tick(new Date(recurring.nextAt));
+    connect(['openid']);
+    checkHold();
+    scheduler.tick(new Date(scheduler.list()[0].nextAt));
+    assert.equal(store.jobs().length, 1);
+    await runner.cancel(queued.id);
+    connect();
+    assert.equal(vault.connectionId('chatgpt'), recurring.connectionId);
+    assert.equal(scheduler.listWithHistory()[0].connectionIssue, undefined);
+    scheduler.tick(new Date(scheduler.list()[0].nextAt));
+    assert.equal(store.readyJobs().length, 1);
+    const [restored] = scheduler.listWithHistory();
+    assert.equal(restored.lastError, undefined);
+    assert.ok(restored.lastMissed && 'reason' in restored.lastMissed);
+    assert.equal(restored.lastMissed.reason, 'The approved connection was unavailable.');
   } finally { await app.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 

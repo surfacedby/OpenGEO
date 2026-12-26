@@ -378,7 +378,7 @@ export class Runner {
       if (change === null)
         throw new ProviderError('connection_changed', 'Connect your provider in Settings, then review this run before resuming.');
       if (change !== undefined)
-        throw new ProviderError('connection_changed', 'Your connection changed. Switch back or review the current account before continuing.');
+        throw new ProviderError('connection_changed', 'Confirm the current connection before this run continues.');
       const saved = this.store.step(job.id, "project");
       const project: Project = saved?.body
         ? JSON.parse(saved.body)

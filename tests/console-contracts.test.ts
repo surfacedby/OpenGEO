@@ -90,10 +90,10 @@ test('a connection reference survives reload and token refresh, and changes on a
     assert.notEqual(reopened.connectionId('console'), id);
     reopened.remove('console');
     assert.equal(reopened.connectionId('console'), undefined);
-    reopened.set('chatgpt', { active: 'first', profiles: [{ id: 'first', access_token: 'old' }] });
-    reopened.set('chatgpt', { active: 'first', profiles: [{ id: 'first', access_token: 'new' }] });
+    reopened.set('chatgpt', { active: 'first', profiles: [{ id: 'first', access_token: 'old', scopes: ['chatgpt.tokens.use.direct'] }] });
+    reopened.set('chatgpt', { active: 'first', profiles: [{ id: 'first', access_token: 'new', scopes: ['chatgpt.tokens.use.direct'] }] });
     assert.equal(reopened.connectionId('chatgpt'), 'first');
-    reopened.set('chatgpt', { active: 'second', profiles: [{ id: 'second', access_token: 'new' }] });
+    reopened.set('chatgpt', { active: 'second', profiles: [{ id: 'second', access_token: 'new', scopes: ['chatgpt.tokens.use.direct'] }] });
     assert.equal(reopened.connectionId('chatgpt'), 'second');
   } finally {
     rmSync(directory, { recursive: true, force: true });

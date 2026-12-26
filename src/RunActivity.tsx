@@ -146,7 +146,7 @@ export function Jobs({
           }}>
             {review.reason === "approval" ? <PriceReview review={review} topic={j.topic} /> : <>
               <h3>Resume this run</h3>
-              <p>{review.uncertainRequests ? "A previous request may have completed. Check your provider's activity before allowing another attempt." : review.connectionChange ? "The account changed since this run started. Switch back in Settings or confirm the new connection below." : j.error === "quota" ? "Resume when your provider's limits allow requests again. Saved results will be kept." : "Saved results will be kept. Resolve the issue shown above before continuing."}</p>
+              <p>{review.uncertainRequests ? "A previous request may have completed. Check your provider's activity before allowing another attempt." : review.connectionChange ? "This run needs your approval to use the current connection. Check the account before you continue." : j.error === "quota" ? "Resume when your provider's limits allow requests again. Saved results will be kept." : "Saved results will be kept. Resolve the issue shown above before continuing."}</p>
             </>}
             {review.uncertainRequests > 0 && <label className="checkbox-field"><input type="checkbox" name="reviewed" required />I reviewed provider activity and approve retrying uncertain requests.</label>}
             <ConnectionConsent review={review} />

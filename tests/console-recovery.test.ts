@@ -82,8 +82,16 @@ test('upgrading binds an older schedule before its first occurrence, even if the
     store.set('schedules', [legacy]);
     const scheduler = new Scheduler(store);
     assert.equal(scheduler.list()[0].connectionId, connectionId);
+    assert.equal(scheduler.listWithHistory()[0].connectionIssue, undefined);
     vault.set('console', { key: 'replacement' });
+    const hold = scheduler.listWithHistory()[0].connectionIssue;
+    assert.match(hold!, /Remove this schedule/);
+    assert.equal(scheduler.list()[0].lastMissed, undefined);
+    vault.set('console', { key: 'synthetic-console-key' });
+    assert.notEqual(vault.connectionId('console'), connectionId);
+    assert.equal(scheduler.listWithHistory()[0].connectionIssue, hold);
     scheduler.tick(new Date(legacy.nextAt));
+    assert.equal(scheduler.list()[0].lastError, hold);
     assert.match(scheduler.list()[0].lastError!, /connection changed/);
     assert.deepEqual(store.jobs(), []);
     assert.equal(new Scheduler(store).list()[0].connectionId, connectionId);
