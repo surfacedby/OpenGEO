@@ -1,7 +1,7 @@
 import test from "node:test";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -102,7 +102,6 @@ test("setup waits for the actual privacy preference to load and save before comp
 });
 
 test("release checks wait for a delayed usage choice and persist an opt-out before the first audit", async () => {
-  const declineReviewUsage = createRequire(import.meta.url)("../scripts/review-consent.cjs");
   const directory = mkdtempSync(join(tmpdir(), "opengeo-review-consent-"));
   const store = new Store(directory);
   const vault = new Vault(directory, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
@@ -111,6 +110,10 @@ test("release checks wait for a delayed usage choice and persist an opt-out befo
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   try {
+    // Docker runs this helper outside the source tree.
+    const helper = join(directory, "review-consent.cjs");
+    copyFileSync("scripts/review-consent.cjs", helper);
+    const declineReviewUsage = createRequire(import.meta.url)(helper);
     const project = store.createProject(projectInput.parse({ domain: "example.com", brand: "Example" }));
     store.set("onboarding", { completed: false });
     store.set("setupDraft", { step: 3, provider: "chatgpt", localOnly: true, projectId: project.id });

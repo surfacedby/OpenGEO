@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 
 /** A fresh review profile must opt out before setup, since restart flushes queued usage.
  * During loading the control is unchecked and disabled. Unchecking it then is a no-op. */
-module.exports = async function declineReviewUsage(page, product = require('../brand/identity.json').name) {
+module.exports = async function declineReviewUsage(page, product = 'AsCited') {
   const label = { name: 'Help improve ' + product + ' by sharing usage', exact: true };
   await page.getByRole('checkbox', { ...label, checked: true, disabled: false }).waitFor();
   const [response] = await Promise.all([
