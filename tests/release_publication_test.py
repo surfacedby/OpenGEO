@@ -161,6 +161,27 @@ class WorkflowCoverage(unittest.TestCase):
             with self.subTest(result=result), self.assertRaises(AssertionError):
                 self.verify('applicationRun', workflow, [{**retry, 'conclusion': result}, *jobs])
 
+    def test_unassigned_keychain_requires_a_complete_later_matrix(self):
+        workflow, jobs = self.evidence('applicationRun')
+        workflow['run_attempt'] = 2
+        cancelled = dict(jobs[1], conclusion='cancelled', runner_name=None, steps=[])
+        deferred = dict(cancelled, name='application', conclusion='skipped')
+        retry = [dict(job, run_attempt=2) for job in jobs]
+        self.verify('applicationRun', workflow, [*retry, jobs[0], cancelled, deferred])
+        for bad in [dict(deferred, conclusion='failure'), dict(deferred, steps=[{}]),
+                    dict(deferred, runner_name='host'), dict(deferred, run_attempt=2)]:
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                self.verify('applicationRun', workflow, [cancelled, bad, *retry])
+        for wrong in [[], [dict(cancelled, runner_name='host')], [dict(cancelled, conclusion='success')],
+                      [cancelled, jobs[2]]]:
+            with self.subTest(wrong=wrong), self.assertRaises(AssertionError):
+                self.verify('applicationRun', workflow, [*wrong, deferred, *retry])
+        for index in range(len(retry)):
+            others = retry[:index] + retry[index+1:]
+            for missing in [[], [dict(retry[index], conclusion='skipped')], [dict(retry[index], conclusion='failure')]]:
+                with self.subTest(job=retry[index]['name'], missing=missing), self.assertRaises(AssertionError):
+                    self.verify('applicationRun', workflow, [cancelled, deferred, *others, *missing])
+
     def test_all_pages_contribute_to_qualification(self):
         workflow, jobs = self.evidence('remoteRun')
         workflow['run_attempt'] = 101

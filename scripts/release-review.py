@@ -79,6 +79,7 @@ def require_successful_run(run_id, gate):
     # A partial rerun may leave successful jobs only on earlier attempts. The API
     # does not promise attempt order, so never let an earlier pass mask a later skip.
     latest, seen = {}, set()
+    unassigned, deferred = set(), set()
     page, total = 1, None
     while True:
         batch = api(f'{route}/jobs?filter=all&per_page=100&page={page}')
@@ -90,12 +91,26 @@ def require_successful_run(run_id, gate):
             assert job['run_id'] == workflow['id'] and job['head_sha'] == source and job['status'] == 'completed'
             assert 1 <= attempt <= workflow['run_attempt'] and (name, attempt) not in seen, f'Ambiguous {gate} attempt'
             seen.add((name, attempt))
+            if gate == 'applicationRun' and not job.get('runner_name') and job.get('steps') == []:
+                if name in required and name.startswith('keychain (') and job['conclusion'] == 'cancelled':
+                    unassigned.add(attempt)
+                if name == 'application' and job['conclusion'] == 'skipped':
+                    # GitHub records an unexpanded matrix when the prerequisite never gets a runner.
+                    # A retry must actually run every platform after this attempt.
+                    deferred.add(attempt)
+                    continue
             if name not in latest or latest[name]['run_attempt'] < attempt:
                 latest[name] = job
         assert len(seen) <= total, f'Inconsistent {gate} job count'
         if len(seen) == total:
             break
         page += 1
+    if deferred:
+        assert deferred <= unassigned, 'Missing unassigned Keychain prerequisite'
+        for name in required:
+            if name.startswith('application ('):
+                assert name in latest and latest[name]['run_attempt'] > max(deferred), 'Incomplete application retry'
+                assert not any((name, attempt) in seen for attempt in deferred), 'Ambiguous application matrix'
     successes = {name for name, job in latest.items() if job['conclusion'] == 'success'}
     assert successes == required, f'{gate} job coverage differs: {sorted(successes ^ required)}'
     assert all(name in skipped and latest[name]['conclusion'] == 'skipped' for name in latest.keys() - required)
