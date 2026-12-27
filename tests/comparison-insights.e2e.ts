@@ -158,6 +158,14 @@ test('competitor cells, source flow, platform evidence and page groups follow sa
     await expect(page.locator('.prompt-group-head')).toHaveCount(2);
     await expect(page.getByRole('button', { name: 'Connect for AI checks', exact: true })).toHaveCount(1);
     await expect(page.locator('.prompt-result')).toContainText(['0 mentions / 0 citations', '0 mentions / 1 citation']);
+    const results = page.getByRole('group', { name: 'Filter questions by result' });
+    await results.getByRole('button', { name: /^Cited your site/ }).click();
+    await expect(page.locator('.tracked-prompt-list > li')).toHaveCount(1);
+    await expect(page.locator('.tracked-prompt-list')).toContainText(prompts[1]);
+    await results.getByRole('button', { name: /^Without answers/ }).click();
+    await expect(page.locator('.tracked-prompt-list > li')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await expect(page.locator('.tracked-prompt-list > li')).toHaveCount(2);
     const topicFilter = page.getByRole('button', { name: 'Prompt topic', exact: true });
     await topicFilter.click();
     await page.getByRole('option', { name: /^Day passes/ }).click();

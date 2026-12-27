@@ -81,7 +81,7 @@ export function CoverageRing({ count, total, label }: { count: number; total: nu
     <circle className="coverage-ring-track" cx="60" cy="60" r={radius} fill="none" strokeWidth="8" />
     {total > 0 && <circle className="coverage-ring-value" cx="60" cy="60" r={radius} fill="none" strokeWidth="8" strokeLinecap="round" strokeDasharray={`${circumference * ratio} ${circumference}`} transform="rotate(-90 60 60)" />}
     <text x="60" y="58" textAnchor="middle" className="coverage-ring-number">{total > 0 ? `${Math.round(ratio * 100)}%` : 'Pending'}</text>
-    <text x="60" y="77" textAnchor="middle" className="coverage-ring-label">{total > 0 ? `${count} of ${total}` : 'first check'}</text>
+    <text x="60" y="77" textAnchor="middle" className="coverage-ring-label" style={String(count).length + String(total).length > 9 ? {fontSize:8} : undefined}>{total > 0 ? `${count} of ${total}` : 'first check'}</text>
   </svg>;
 }
 

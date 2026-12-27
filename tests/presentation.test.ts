@@ -58,6 +58,17 @@ test("answer outcomes are disjoint and missing requests never become absent ment
   assert.deepEqual(result.outcomes[0].observationIds, ["cited"]);
   assert.equal(result.prompts[0].missing, 1);
 });
+test("an uncited reference is a name mention only when every answer confirms it", () => {
+  const legacy = answer("old", "Question", [], true);
+  const named = { ...legacy, id: "new", namedInAnswer: true };
+  const group = (...rows: Observation[]) =>
+    workspacePresentation([], undefined, rows, null, rows.length).outcomes.find(row => row.kind === "mentioned")!;
+  assert.equal(group(named).label, "Named without a link");
+  assert.equal(group(legacy).label, "Brand present without a link");
+  assert.equal(group(named, legacy).label, "Brand present without a link");
+  assert.deepEqual(group(named, legacy).observationIds, ["new", "old"]);
+});
+
 const check = (id: string, at: string, key: string, missing = 0): Job => ({
   id,
   projectId: "project",

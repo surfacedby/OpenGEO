@@ -1,3 +1,4 @@
+import { Guide } from './ui/Guide';
 import { Loading } from './ui/Loading';
 import { WorkspaceBrands } from './BrandIcon';
 import { ConnectionReview } from "./ConnectionReview";
@@ -17,10 +18,11 @@ import { WebsiteDiscovery } from './WebsiteDiscovery';
 import { DesktopUpdates } from './DesktopUpdates';
 import { useCloseProtection, type EditState } from './useCloseProtection';
 import { Select } from "./Select";
+import { PageHealth } from './PageHealth';
 import { AuditPages } from './AuditPages';
 import { SourceWorkspace } from './SourceWorkspace';
 import { ProviderIcon, providerLabels, providerOptions, providerOrder } from "./provider-ui";
-import { AnswerDistribution, AuditEssentials, CheckHistory, CitationComparison, MeasurementScope, PromptTable, VisibilityChart } from "./DataPresentation";
+import { AnswerDistribution, CheckHistory, CitationComparison, MeasurementScope, PromptTable, VisibilityChart } from "./DataPresentation";
 import { SiteIcon } from "./SiteIcon";
 import type { PageFocus } from "../server/page-focus";
 import { AuditSummary, FirstCheck } from "./AuditSummary";
@@ -366,9 +368,9 @@ export function App() {
   const lensCheck = lens ? activeTopicCheck(lens.topic.id) : undefined;
   const headingAction = lensLoading ? null : page === "Topics" ? openTopic ? topicCheckAction(openTopic) : { label: "New topic", action: () => setTopicEditor({ topic: null }) }
     : lens ? page === 'Visibility' && lensCheck ? null : topicCheckAction(lens.topic)
-    : page === "Scans" ? activeAudit ? null : { label: "Check website health", action: () => setJobDialog("audit") }
-    : page === "Prompts" ? activeScan ? null : measurementAction
-    : page === "Visibility" ? activeScan ? null : measurementAction
+    : page === "Scans" ? activeAudit || (!w?.presentation.audit.pages && !w?.auditCoverage) ? null : { label: "Check website health", action: () => setJobDialog("audit") }
+    : page === "Prompts" ? activeScan || !p?.prompts.length ? null : measurementAction
+    : page === "Visibility" ? activeScan || !w?.measurement ? null : measurementAction
     : page === "Overview" ? activeScan || !measured ? null : { ...measurementAction, label: canMeasure && p?.prompts.length ? "Run check" : measurementAction.label }
     : page === "Opportunities" && measured && opportunities.length > 0 && !activeAnalysis && !pausedAnalysis && !consoleFullCheckAnalyzed ? { label: canAnalyze ? "Find opportunities" : "Connect for analysis", action: canAnalyze ? () => setJobDialog("diagnose") : openConnections }
     : page === "Content" && !!w?.presentation.audit.available && !!w?.content.length ? { label: "Create content", action: () => { setContentFinding(null); setContentTopic(""); setJobDialog("content"); } } : null;
@@ -529,17 +531,19 @@ export function App() {
                 </>
               )}
               {page === "Scans" && (
-                <><RunsPanel jobs={runsNeedingAttention(w.jobs, ["audit"])} run={run} />
-                  {w.auditId && <AuditEssentials audit={w.presentation.audit} />}
+                <><RunsPanel jobs={runsNeedingAttention(w.jobs, ["audit"]).filter(job => !job.background || job.id !== activeAudit?.id)} run={run} />
+                  {w.auditId && <PageHealth audit={w.presentation.audit} domain={p!.domain} projectId={p!.id} focus={pageFocus} choose={key => setPageFocus(pageFocus === key ? undefined : key)} />}
                   {w.auditCoverage && <AuditCoverageDetails coverage={w.auditCoverage} />}
-                  {w.presentation.audit.pages && w.auditId ? (
-                    <AuditPages focus={pageFocus} clearFocus={() => setPageFocus(undefined)} key={p!.id + ':' + w.auditId} checkId={w.auditId} revision={w.revision} projectId={p!.id} run={run} />
-                  ) : (
-                    <Empty title={w.auditCoverage ? "No pages could be inspected" : "Your website health check starts here"}>
-                      {w.auditCoverage ? "Review the coverage above before starting another run. Missing pages have not been assessed." : activeAudit ? 'Pages appear here as your check finishes. Follow its progress above.' : 'Start a website health check above. Results will show which pages need attention and what to improve.'}
-                    </Empty>
-                  )}
-                <WebsiteDiscovery key={p!.id} projectId={p!.id} jobs={w.jobs} run={run} /></>
+                  {!w.presentation.audit.pages && !activeAudit && (w.auditCoverage
+                    ? <Empty title="No pages could be inspected">Review the coverage above before starting another run. Missing pages have not been assessed.</Empty>
+                    : <section className="panel"><Guide path="pages" title="What can visitors find on your site?"
+                      action={<button className="primary" disabled={busy} onClick={() => setJobDialog("audit")}><ScanSearch size={16}/>Check website health</button>}>
+                      Start with up to 100 pages on {p!.domain} or adjust the limit. Find broken links, missing titles and descriptions.
+                    </Guide></section>)}
+                  <WebsiteDiscovery activeAudit={activeAudit} key={p!.id} projectId={p!.id} jobs={w.jobs} run={run} />
+                  {!!w.presentation.audit.pages && w.auditId && <AuditPages focus={pageFocus} clearFocus={() => setPageFocus(undefined)}
+                    key={p!.id + ':' + w.auditId} checkId={w.auditId} revision={w.revision} projectId={p!.id} run={run} />}
+                </>
               )}
               {page === "Visibility" && lens && <>
                 <RunsPanel jobs={runsNeedingAttention(w.jobs.filter(job => job.topicId === lens.topic.id), ['measure', 'recheck'])} run={run} />
@@ -548,9 +552,10 @@ export function App() {
               {page === "Visibility" && !lens && !lensLoading && (
                 <>
                   <RunsPanel jobs={runsNeedingAttention(w.jobs.filter(job => !job.topicId), ["measure", "recheck"])} run={run} />
-                  {!w.measurement && !activeScan && <section className="panel"><Empty title="Find out how AI answers your customers">
+                  {!w.measurement && !activeScan && <section className="panel"><Guide path="visibility" title="Find out how AI answers your customers"
+                    action={<button className="primary" disabled={busy} onClick={measurementAction.action}>{measurementAction.label}<ArrowRight size={15}/></button>}>
                     {p!.prompts.length ? 'Check your saved questions to see who gets recommended and which websites get cited. Repeat the check to see what changed.' : 'Choose a few questions your customers ask. We can suggest questions from your website.'}
-                  </Empty></section>}
+                  </Guide></section>}
                   {measured && <div className="metrics three">
                     <Metric
                       title="Brand presence"
@@ -600,16 +605,17 @@ export function App() {
                       answers={(lens ?? w).observations} ids={evidenceFilter?.ids} clearEvidence={() => setEvidenceFilter(null)}
                       topics={p!.topics} brand={measurementBrand ?? undefined} findings={w.findings} openFinding={openOpportunity} />
                   ) : (
-                    <Empty title="No collected answers">
-                      {(lens ? lensCheck : activeScan) ? 'Follow this check in Visibility. Saved answers will appear here.'
-                        : lens ? 'This topic has no saved answers yet. A topic check asks only its questions.'
-                        : <>See who gets recommended and follow the links in each answer.<br /><button className="primary" onClick={measurementAction.action}>{measurementAction.label}</button></>}
-                    </Empty>
+                    <Guide path="answers" title={(lens ? lensCheck : activeScan) ? "Waiting for answers" : "Who gets recommended instead?"}
+                      action={!lens && <button className="primary" disabled={busy} onClick={measurementAction.action}>{measurementAction.label}<ArrowRight size={15}/></button>}>
+                      {(lens ? lensCheck : activeScan) ? 'Saved answers appear here as the check runs.'
+                        : lens ? 'Check this topic to compare the answers to its questions.'
+                        : 'Compare what each engine says about ' + p!.brand + ', see which alternatives it suggests and follow the links it cites.'}
+                    </Guide>
                   )}
                 </section>
               )}
               {page === "Sources" && !lensLoading && (
-                <SourceWorkspace key={p!.id + ':' + (scoped ?? '') + ':' + ((lens ?? w).measurement?.id ?? '')} presentation={(lens ?? w).presentation} observations={(lens ?? w).observations} evidence={openEvidence} projectId={p!.id} ownDomain={p!.domain} competitors={p!.competitors} jobs={w.jobs} measurementId={(lens ?? w).measurement?.id} openVisibility={() => changePage('Visibility', lens?.topic.id ?? null)} active={!!(lens ? lensCheck : activeScan)} />
+                <SourceWorkspace firstAction={lens ? undefined : measurementAction} key={p!.id + ':' + (scoped ?? '') + ':' + ((lens ?? w).measurement?.id ?? '')} presentation={(lens ?? w).presentation} observations={(lens ?? w).observations} evidence={openEvidence} projectId={p!.id} ownDomain={p!.domain} competitors={p!.competitors} jobs={w.jobs} measurementId={(lens ?? w).measurement?.id} openVisibility={() => changePage('Visibility', lens?.topic.id ?? null)} active={!!(lens ? lensCheck : activeScan)} />
               )}
               {page === "Opportunities" && <>
                 <div className="section-tabs" role="group" aria-label="Action views">
@@ -645,8 +651,13 @@ export function App() {
                   revise={draft => { setRevision(draft); setJobDialog('revise'); }}
                   onDraftChange={edit => setUnsavedDraft(edit === null ? null : { projectId: p!.id, ...edit })} />
               </>}
-              {page === "Competitors" && !lensLoading && <Competitors key={lens?.topic.id} project={p!} jobs={w.jobs} scope={lens ?? undefined} run={run} activity={job => <Jobs jobs={[job]} run={run} />} review={measurementId => { setCompetitorCheck(measurementId); setJobDialog('competitors'); }} />}
+              {page === "Competitors" && !lensLoading && <Competitors firstAction={measurementAction} key={lens?.topic.id} project={p!} jobs={w.jobs} scope={lens ?? undefined} run={run} activity={job => <Jobs jobs={[job]} run={run} />} review={measurementId => { setCompetitorCheck(measurementId); setJobDialog('competitors'); }} />}
               {page === "Reports" && measured && completedCheck && completedCheck.id === w.measurement?.id && <ReportSummary project={p!} measurementBrand={w.measurementBrand} presentation={w.presentation} observations={w.observations} measurementId={completedCheck.id} evidence={openEvidence} />}
+              {page === "Reports" && !w.measurement && !activeScan && <section className="panel">
+                <Guide path="reports" title="Build your first visibility report" action={<button className="primary" onClick={measurementAction.action}>{measurementAction.label}<ArrowRight size={16}/></button>}>
+                  Check the questions you want to track. Your report will show which answers mention your brand and link to your site. Repeat the same check to compare results.
+                </Guide>
+              </section>}
               {page === "Reports" && (
                 <section className="panel">
                   <div className="panel-heading">
@@ -773,8 +784,8 @@ export function App() {
   );
 }
 const descriptions: Record<string, string> = {
-  "Ask history": "Ask any question once and read each engine's answer. Asks stay out of your rates.",
-  Scans: "See which pages are accessible and what needs attention. Website checks use no AI credits.",
+  "Ask history": "Compare one-off answers without changing your visibility results.",
+  Scans: "Review how visitors and search engines see your site. Website checks use no AI credits.",
   Prompts: "Choose the questions you want your brand to be found for.",
   Visibility: "Measure mentions and citations for the questions that matter.",
   Responses: "Compare how each platform answered the same question.",

@@ -12,6 +12,8 @@ export function useConsoleCapabilities(enabled: boolean) {
     loading: request.loading, error: request.error, retry: request.retry,
     platforms: data?.platforms.filter(platform => platform.enabled) ?? [],
     content: !!data?.content_available && data.operations.includes("content"),
+    analysis: data?.operations.includes("local_opportunities") === true,
+    checks: data?.operations.includes("full_check") === true,
     questions: data?.operations.includes("questions") === true,
   };
 }

@@ -8,7 +8,7 @@ import { deepseekAnswerEstimate, deepseekCheckBudget } from "../server/deepseek-
 import { api } from "./api";
 import { Select } from "./Select";
 import { FormFeedback, useFormFeedback } from "./FormFeedback";
-import { ProviderIcon, providerOptions } from "./provider-ui";
+import { directPlatforms, ProviderIcon, providerOptions } from "./provider-ui";
 import { SiteIcon } from "./SiteIcon";
 import { targetDomain } from "./finding-groups";
 import { Dialog as Modal } from './ui/Dialog';
@@ -117,7 +117,7 @@ export function JobDialog({
       }).catch((e) => { if (!stopped) setDiscoveryError(e.message); }).finally(() => { if (!stopped) setLoading(false); });
       return () => { stopped = true; };
     }
-    if (provider === 'dataforseo' && !['chat_gpt', 'gemini', 'perplexity'].includes(platform)) {
+    if (provider === 'dataforseo' && !directPlatforms.some(option => option.key === platform)) {
       setPlatform(baseline ? '' : 'chat_gpt');
       setLoading(false);
       return;
@@ -261,7 +261,7 @@ export function JobDialog({
             {["dataforseo", "console"].includes(provider) && ['measure', 'recheck'].includes(kind) && (
               <label>
                 Answer platform
-                <Select label="Answer platform" {...feedback.field("platform")} value={platform} options={(provider === "console" ? consolePlatforms : [{ key: "chat_gpt", name: "ChatGPT" }, { key: "gemini", name: "Gemini" }, { key: "perplexity", name: "Perplexity" }]).map((platform) => ({ value: platform.key, label: platform.name, icon: <ProviderIcon provider={platform.key} size={18} /> }))} onChange={setPlatform} />
+                <Select label="Answer platform" {...feedback.field("platform")} value={platform} options={(provider === "console" ? consolePlatforms : directPlatforms).map((platform) => ({ value: platform.key, label: platform.name, icon: <ProviderIcon provider={platform.key} size={18} /> }))} onChange={setPlatform} />
               </label>
             )}
             {provider !== "console" && (

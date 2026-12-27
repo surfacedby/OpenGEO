@@ -4,7 +4,7 @@ AsCited uses a shared visual foundation across the workspace, setup, settings an
 
 ## Foundation
 
-`src/ui/tokens.css` owns colors, typography, spacing, radii, shadows and responsive page spacing. Use semantic names such as `--citation`, `--muted` and `--panel-space` instead of choosing a new color or padding for each screen. Violet identifies primary actions and mentions. Teal identifies citations. Pair status colors with words or icons.
+`src/ui/tokens.css` owns colors, typography, spacing, radii, shadows and responsive page spacing. Use semantic names such as `--citation`, `--muted` and `--panel-space` instead of choosing a new color or padding for each screen. Green identifies primary actions and mentions. Blue identifies citations. Pair status colors with words or icons.
 
 The interface uses Inter, Lucide icons, quiet borders and a pale canvas. Cards group related evidence or a task. Avoid putting every label inside another card.
 
@@ -17,6 +17,8 @@ The interface uses Inter, Lucide icons, quiet borders and a pale canvas. Cards g
 | `CoverageRing` | A real count and denominator, with an accessible text equivalent |
 | `EmptyState` | Explain what is missing and offer a useful next step |
 | `Section` | A content surface with one heading and consistent body spacing; do not nest panels for padding |
+| `Guide` | Show what a first check produces, the steps involved and a single way to start. Use no invented results |
+| `OutcomeStrip` | Filter saved evidence by count. Use a common denominator and independent bars when outcomes overlap |
 | `Toolbar` | Search or context on the left, related list actions on the right |
 | `Tabs` | Shared tab navigation with arrow-key, Home and End support |
 | `Pagination` | The visible range, total and controls for moving through long lists |
@@ -28,7 +30,7 @@ The interface uses Inter, Lucide icons, quiet borders and a pale canvas. Cards g
 
 Panels, buttons, form controls, tabs and responsive tables share the base styles in `styles.css`. Feature styles own layout, not alternate themes. Dialog dropdowns portal into their nearest dialog so they remain interactive in its modal layer. Escape closes the dropdown first; closing a dialog returns focus to its opener.
 
-Put the main action in `PageHeader`. Do not repeat the page introduction in a bordered banner directly below it. Use tabs to switch related views, one surface for a list, and dividers between rows. Let whitespace separate sections; a border is not a substitute for spacing. Reusable structures belong in `src/ui`, not copied JSX across screens. Render and inspect desktop and mobile states after changing shared components, including empty, populated, loading and error states.
+Put the main action in `PageHeader` or in the first-use guide when the user needs context to get started. Show it once. Do not repeat the page introduction in a bordered banner directly below it. Use tabs to switch related views, one surface for a list, and dividers between rows. Let whitespace separate sections; a border is not a substitute for spacing. Reusable structures belong in `src/ui`, not copied JSX across screens. Render and inspect desktop and mobile states after changing shared components, including empty, populated, loading and error states.
 
 ## Screen patterns
 
@@ -41,12 +43,12 @@ Put the main action in `PageHeader`. Do not repeat the page introduction in a bo
 | Answers | Search and filter by outcome. An answer can recommend a brand and cite its website. Group results by question to compare engines |
 | Sources | Follow citations from platforms to domains, then inspect individual pages and the answers behind them |
 | Competitors | Compare named choices and recommendations. Keep websites that appear only in citations separate |
-| Pages | Website health, automatic page discovery and a searchable page list grouped by type |
+| Pages | Availability across inspected pages, metadata coverage on readable pages and links to exact matches. Keep discovery controls above the grouped catalog |
 | Actions | Suggested changes, supporting evidence, progress and a handoff to Content |
 | Content | Draft library, document editor, review and unsaved-change protection |
 | Reports | Compare results over time, read the answers behind each measure and export the data |
 | Brand | Selected website's name, language, competitors, business context and deletion |
-| App settings | Shared connections, schedules, privacy and updates, available without a brand |
+| App settings | Compare connection status, capabilities, engines and billing across websites. Keep schedules, privacy and updates available without a brand |
 | Setup | The same controls and surfaces with a short, explicit progress sequence |
 
 ## Evidence and scope

@@ -1,3 +1,4 @@
+import { Guide } from './ui/Guide';
 import { Loading } from './ui/Loading';
 import { useReviewedConnection, useConnectionRevisions } from "./ConnectionReview";
 import { useEffect, useRef, useState } from "react";
@@ -7,7 +8,7 @@ import { useCloseProtection } from './useCloseProtection';
 import { useConsoleCapabilities } from './useConsoleCapabilities';
 import { useApiResource } from './useApiResource';
 import { FormFeedback, useFormFeedback } from "./FormFeedback";
-import { ProviderIcon, providerOptions, providerLabels } from "./provider-ui";
+import { directPlatforms, ProviderIcon, providerOptions, providerLabels } from "./provider-ui";
 import { AnswerCard } from "./DataPresentation";
 import { SiteIcon } from "./SiteIcon";
 import { Disclosure } from "./ui/Primitives";
@@ -469,7 +470,7 @@ export function ScheduleControls({ run, connected, initialWebsite, onChanged }: 
     {readFailed ? <div role="alert" className="inline-error">Couldn’t refresh your saved schedules and websites. {scheduleList.error || projectList.error} <button type="button" className="text-button" onClick={() => { scheduleList.retry(); projectList.retry(); }}>Try again</button></div>
       : !ready ? <Loading label="Loading schedules" shape="rows"/>
       : !projects.length ? <p className="panel-padding">Save a website before scheduling a check.</p>
-      : !schedules.length && !adding && <div className="empty"><CalendarClock size={28} /><h3>Schedule your first check</h3><p>Choose a website, task and time. Schedule a website health check or an AI visibility check with a connected provider.</p></div>}
+      : !schedules.length && !adding && <Guide path="schedule" title="Schedule your first check">Choose a website, then run a health check or repeat a visibility check daily or weekly. For paid checks, review the spending limits before saving.</Guide>}
     {schedules.map((entry) => <div className="schedule-row" key={entry.id}>
       <CalendarClock size={18} /><div>
         <strong>{projects.find((project) => project.id === entry.job.projectId)?.domain ?? "Website unavailable"}</strong>
@@ -508,7 +509,7 @@ export function ScheduleControls({ run, connected, initialWebsite, onChanged }: 
           <label>Website<Select label="Scheduled website" value={websiteId} onChange={value => { onChanged(true); setWebsiteId(value); }} name="project" {...feedback.field("projectId")} options={projects.map((project) => ({ value: project.id, label: project.domain, detail: project.brand }))} placeholder="Choose a website" /></label>
           <label>Workflow<Select label="Scheduled workflow" {...feedback.field("kind")} value={kind} onChange={changeWorkflow} searchable={false} options={workflows} /></label>
           {!local && choices.length > 0 && <><label>Connection<Select label="Schedule connection" {...feedback.field("provider")} value={provider} onChange={(value) => { onChanged(true); setProvider(value as Provider); setPlatform("chat_gpt"); }} options={choices} placeholder="Connect a provider first" /></label>
-            {["dataforseo", "console"].includes(provider) && kind !== "content" && <label>Answer platform<Select label="Schedule answer platform" {...feedback.field("platform")} value={answerPlatform} onChange={value => { onChanged(true); setPlatform(value); }} options={(provider === "console" ? platforms : [{ key: "chat_gpt", name: "ChatGPT" }, { key: "gemini", name: "Gemini" }, { key: "perplexity", name: "Perplexity" }]).map((entry) => ({ value: entry.key, label: entry.name, icon: <ProviderIcon provider={entry.key} size={18} /> }))} /></label>}
+            {["dataforseo", "console"].includes(provider) && kind !== "content" && <label>Answer platform<Select label="Schedule answer platform" {...feedback.field("platform")} value={answerPlatform} onChange={value => { onChanged(true); setPlatform(value); }} options={(provider === "console" ? platforms : directPlatforms).map((entry) => ({ value: entry.key, label: entry.name, icon: <ProviderIcon provider={entry.key} size={18} /> }))} /></label>}
             {provider !== "console" && <ModelSelector models={models} value={model} onChange={value => { onChanged(true); setModel(value); }} loading={loading} validation={feedback.field("model")} />}
           </>}
           <label>Frequency<Select label="Schedule frequency" {...feedback.field("frequency")} value={frequency} onChange={value => { onChanged(true); setFrequency(value); }} searchable={false} options={[{ value: "weekly", label: "Weekly" }, { value: "daily", label: "Daily" }]} /></label>

@@ -1,5 +1,5 @@
 import { Loading } from './ui/Loading';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpRight, CalendarClock, Check, Database, KeyRound, Link, Plus, Settings, ShieldCheck, X, LogOut, RefreshCw } from "lucide-react";
 import { api, concealWorkspace } from "./api";
 import { useConsoleCapabilities } from "./useConsoleCapabilities";
@@ -10,7 +10,7 @@ import { usd } from "./format";
 import { BackupControls, ScheduleControls } from "./WorkflowControls";
 import { Select } from "./Select";
 import { FormFeedback, useFormFeedback } from "./FormFeedback";
-import { Capabilities, ProviderIcon, providerLabels, providerOrder } from "./provider-ui";
+import { directPlatforms, Capabilities, ProviderIcon, providerLabels, providerOrder } from "./provider-ui";
 import identity from "../brand/identity.json";
 import { version } from '../package.json';
 import { UsagePreference } from "./UsagePreference";
@@ -25,14 +25,17 @@ export type ChatGPTProfiles = { active: string | null; welcome?: boolean; profil
 type Run = (f: () => Promise<unknown>) => Promise<void>;
 type ConnectionEdit = { expectedConnections: ConnectionRevisions; saved: (next?: ConnectionRevisions) => void };
 const tabs = [["Connections", Link], ["Schedules", CalendarClock], ["Data & privacy", Database], ["About", Settings]] as const;
-const descriptions = {
-  chatgpt: "Connect your ChatGPT subscription to track AI visibility, find improvements and create content.",
-  console: "See your visibility across AI search, understand what holds you back and get prioritized improvements through one connection.",
-  dataforseo: "Collect AI answers and citations. Pair with OpenRouter to turn your results into analysis and content.",
-  openrouter: "Check questions with your choice of model, analyze answers or draft content.",
-  deepseek: "Check your visibility in DeepSeek and ask it one-off questions. It answers with DeepSeek's own web search, using your DeepSeek API key.",
+const services: Record<Provider, { purpose: string; cost: string }> = {
+  chatgpt: { purpose: "Use your ChatGPT plan", cost: "Plus or Pro required. Plan limits apply." },
+  console: { purpose: "Compare answers across engines", cost: "Pay per check with SurfacedBy credits." },
+  dataforseo: { purpose: "Track answers and citations", cost: "Billed by DataForSEO." },
+  openrouter: { purpose: "Choose your own model", cost: "Billed at the selected model's rate." },
+  deepseek: { purpose: "Ask DeepSeek with web search", cost: "DeepSeek charges for tokens and searches." },
 };
+const serviceFilters = ["All services", "Connected", "Available"] as const;
 export function ConnectionSettings({ connected, profiles, run: execute, variant = "settings", provider = "chatgpt", connectionsRequest = 0, beforeConnect, onEditState, initialWebsite }: { connected: Record<string, boolean>; profiles: ChatGPTProfiles; run: Run; variant?: "settings" | "onboarding"; provider?: Provider; connectionsRequest?: number; initialWebsite?: string; onEditState?: (state: EditState) => void; beforeConnect?: () => Promise<void> }) {
+  const [filter, setFilter] = useState<typeof serviceFilters[number]>('All services');
+  const linked = providerOrder.filter(key => connected[key]);
   const [tab, setTab] = useState<string>('Connections'),
     [editor, setEditor] = useState<{ provider: Provider; revisions: ConnectionRevisions } | null>(null),
     [pending, setPending] = useState<any>(null), [notice, setNotice] = useState(""),
@@ -42,13 +45,20 @@ export function ConnectionSettings({ connected, profiles, run: execute, variant 
   // show the same "Connected" badge. Only a deliberate review may rebind edits.
   const current = useConnectionRevisions();
   const expanded = editor?.provider;
+  // Keep an open form mounted if a second window changes the connection while editing.
+  const visible = variant === 'onboarding' ? provider === 'dataforseo' || provider === 'openrouter'
+    ? ['dataforseo', 'openrouter'] as Provider[] : [provider]
+    : providerOrder.filter(key => expanded === key || filter === 'All services' || Boolean(connected[key]) === (filter === 'Connected'));
   const changed = editor && editor.revisions[editor.provider] !== current[editor.provider];
   const edit: ConnectionEdit = {
     expectedConnections: editor?.revisions ?? current,
-    saved: revisions => setEditor(revisions && expanded ? { provider: expanded, revisions } : null),
+    saved: revisions => {
+      setFilter("All services");
+      setEditor(revisions && expanded ? { provider: expanded, revisions } : null);
+    },
   };
-  const { platforms: consolePlatforms, content: consoleContent, loading: loadingCapabilities, error: capabilityError, retry: retryPlatforms } =
-    useConsoleCapabilities(tab === "Connections" && connected.console);
+  const managed = useConsoleCapabilities(tab === "Connections" && connected.console);
+  const { platforms: consolePlatforms, content: consoleContent, loading: loadingCapabilities, error: capabilityError, retry: retryPlatforms } = managed;
   const mutationPending = useRef(false);
   const access = useApiResource<{ remote: boolean }>("/access", "");
   const feedback = useFormFeedback();
@@ -108,6 +118,7 @@ export function ConnectionSettings({ connected, profiles, run: execute, variant 
         setPending(null);
         setNotice(result.status === "connected" ? providerLabels[pending.provider as Provider] + " connected." : result.status === "identity" ? "Signed in, but ChatGPT plan access was not enabled. Reconnect and review the permissions." : result.status === "expired" ? "This sign-in expired. Start a new connection." : "Sign-in did not complete. Your previous connection was kept; try again.");
         if (result.status === "connected" || result.status === "identity") {
+          setFilter("All services");
           setEditor(previous => previous?.provider === pending.provider ? null : previous);
           await execute(async () => {});
         }
@@ -127,23 +138,35 @@ export function ConnectionSettings({ connected, profiles, run: execute, variant 
       <FormFeedback feedback={feedback} />
       {variant === 'settings' && tab === 'About' && <DesktopUpdates />}
       {tab === "Connections" && <>
-        {variant === "settings" && <div className="connection-intro"><h2>Your connections</h2><p>Connections are shared across all websites. Choose one when you run a check. Website health works without an AI account.</p></div>}
+        {variant === "settings" && <div className="connection-intro">
+          <div><h2>Your connections</h2>
+            <p>{linked.length ? "Choose a service for each check. Connections work across all your websites." : "Choose ChatGPT to use your plan or SurfacedBy to compare engines. Website health checks work without a connection."}</p>
+          </div>
+          <div className="service-filters" role="group" aria-label="Filter connections">
+            {serviceFilters.map((name, index) => <button key={name} type="button" aria-pressed={filter === name} disabled={busy} onClick={() => {
+              if (name !== filter) guard(() => { setCredentialsChanged(false); setEditor(null); feedback.setError(""); setFilter(name); });
+            }}>{name}<span>{[providerOrder.length, linked.length, providerOrder.length - linked.length][index]}</span></button>)}
+          </div>
+        </div>}
         {notice && <div className={"alert " + (notice.includes(" connected.") ? "connection-notice-success" : "")} role="status">{notice}<button aria-label="Dismiss notice" onClick={() => setNotice("")}><X size={16} /></button></div>}
         {pending && <section className="panel" aria-label="Pending provider connection"><div className="panel-padding"><h2>Finish connecting {providerLabels[pending.provider as Provider]}</h2><p className="small">Complete sign-in in your browser. This workspace updates when it succeeds.</p><a className="secondary" href={pending.url} target="_blank" rel="noreferrer">Open sign-in <ArrowUpRight size={14} /></a>{pending.manualCallback && <form onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget, callback = new FormData(form).get("callback"); void run(async () => { await api("/connections/chatgpt/finish", { state: pending.state, callback }); form.reset(); }); }}><p className="small">After ChatGPT sign-in, your browser may show that the local callback page cannot be reached. Copy that full address from the address bar and paste it here. It contains a one-time code; do not share it.</p><label>Sign-in redirect URL<input disabled={busy} name="callback" type="password" {...feedback.field("callback")} autoComplete="off" required /></label><button className="primary">Complete connection</button></form>}{pending.headless && <form onSubmit={(event) => { event.preventDefault(); const code = new FormData(event.currentTarget).get("code"); void run(async () => { await api("/connections/openrouter/finish", { state: pending.state, code }); setPending(null); }); }}><label>Authorization code<input disabled={busy} name="code" {...feedback.field("code")} autoComplete="off" required /></label><button className="primary">Complete connection</button></form>}</div></section>}
-        <div className="provider-grid">{(variant === "onboarding" ? provider === "dataforseo" || provider === "openrouter" ? ["dataforseo", "openrouter"] as Provider[] : [provider] : providerOrder).map((provider) => <Fragment key={provider}>{provider === "dataforseo" && <div className="connection-pair-summary"><div><ProviderIcon provider="dataforseo" /><Plus size={14} /><ProviderIcon provider="openrouter" /></div><p><strong>DataForSEO + OpenRouter</strong><span>Measurements + analysis and content</span></p><span className="pair-state">{connected.dataforseo && connected.openrouter ? "Both connected" : connected.dataforseo ? "Add OpenRouter" : connected.openrouter ? "Add DataForSEO" : "Connect both for the full workflow"}</span></div>}<section className={"provider-card " + provider}>
-          <div className="provider-card-heading"><div className="provider-avatar"><ProviderIcon provider={provider} size={28} /></div><div><h2>{providerLabels[provider]}</h2><span className="small">{provider === "chatgpt" ? "Your subscription" : provider === "console" ? "Managed measurement & insights" : provider === "dataforseo" ? "Direct measurement" : provider === "deepseek" ? "Your API key" : "Your model choice"}</span></div><span className={"connection-status " + (connected[provider] ? "is-connected" : "")}>{connected[provider] && <Check size={13} />}{connected[provider] ? "Connected" : "Not connected"}</span></div>
-          <p className="provider-description">{descriptions[provider]}</p>
-          <Capabilities provider={provider} consoleContent={consoleContent} />
+        {!visible.length && <div className="service-none"><p>{linked.length ? 'All services are connected.' : 'You have no connected services yet.'}</p><button className="secondary" onClick={() => setFilter('All services')}>Show all services</button></div>}
+        <div className="provider-grid">{visible.map(provider => <section key={provider} className={"provider-card " + provider}>
+          <div className="provider-card-heading"><div className="provider-avatar"><ProviderIcon provider={provider} size={28} /></div><div><h2>{providerLabels[provider]}</h2><span className="small">{services[provider].purpose}</span></div><span className={"connection-status " + (connected[provider] ? "is-connected" : "")}>{connected[provider] && <Check size={13} />}{connected[provider] ? "Connected" : "Not connected"}</span></div>
+          <div className="service-features">
+          <Capabilities provider={provider} managed={managed} />
           <div className="platform-list" aria-label={providerLabels[provider] + " supported platforms"}>
-            {(provider === "chatgpt" ? [{ key: "chat_gpt", name: "ChatGPT only" }] : provider === "dataforseo" ? [{ key: "chat_gpt", name: "ChatGPT" }, { key: "gemini", name: "Gemini" }, { key: "perplexity", name: "Perplexity" }] : provider === "deepseek" ? [{ key: "deepseek", name: "DeepSeek" }] : provider === "console" && connected.console ? consolePlatforms : []).map((platform) => <span key={platform.key}><ProviderIcon provider={platform.key} size={15} />{platform.name}</span>)}
+            {(provider === "chatgpt" ? [{ key: "chat_gpt", name: "ChatGPT only" }] : provider === "dataforseo" ? directPlatforms : provider === "deepseek" ? [{ key: "deepseek", name: "DeepSeek" }] : provider === "console" && connected.console ? consolePlatforms : []).map((platform) => <span key={platform.key}><ProviderIcon provider={platform.key} size={15} />{platform.name}</span>)}
             {provider === "console" && !connected.console && <span>Connect to see available engines</span>}
             {provider === "console" && connected.console && !consolePlatforms.length && !capabilityError && <span>{loadingCapabilities ? "Checking availability..." : "No platforms are currently enabled"}</span>}
             {provider === "openrouter" && <span><ProviderIcon provider="openrouter" size={15} />Choose from available models after connecting</span>}
           </div>
+          {provider === "dataforseo" && <small>Pair with OpenRouter for analysis and drafts.</small>}
           {provider === "console" && capabilityError && <div className="button-row"><p role="status" className="small">Platform availability could not be checked.</p><button className="text-button" disabled={loadingCapabilities} onClick={retryPlatforms}>Retry platform check</button></div>}
           {provider === "console" && connected.console && !consoleContent && !loadingCapabilities && !capabilityError && <p className="provider-availability">Content is not available on this connection yet.</p>}
-          <div className="provider-footer"><small>{provider === "chatgpt" ? "Plus or Pro plan required. Your plan limits apply." : provider === "console" ? "Pay as you go." : provider === "dataforseo" ? "DataForSEO usage charges apply." : provider === "deepseek" ? "Pay DeepSeek for tokens and searches. Recommendations and content stay with your other connections." : "Pay for the model usage you choose."}</small>
-            <button disabled={busy} className={provider === "chatgpt" && !connected.chatgpt && pending?.provider !== "chatgpt" ? "primary" : "secondary"} onClick={() => { feedback.setError(""); guard(() => {
+          </div>
+          <div className="provider-footer"><small>{services[provider].cost}</small>
+            <button disabled={busy} aria-expanded={provider === "chatgpt" && !connected.chatgpt ? undefined : expanded === provider} className={provider === "chatgpt" && !connected.chatgpt && pending?.provider !== "chatgpt" ? "primary" : "secondary"} onClick={() => { feedback.setError(""); guard(() => {
               if (provider === "chatgpt" && !connected.chatgpt) { setEditor(null); connect("chatgpt"); }
               else setEditor(expanded === provider ? null : { provider, revisions: current });
             }); }}><KeyRound size={14} />{connected[provider] ? "Manage" : provider === "chatgpt" ? openingProvider === provider ? "Opening sign-in..." : pending?.provider === "chatgpt" ? "Start sign-in again" : "Continue with ChatGPT" : "Connect"}</button></div>
@@ -161,11 +184,11 @@ export function ConnectionSettings({ connected, profiles, run: execute, variant 
               {provider === "dataforseo" && connected.dataforseo && <MeasurementEstimate key={current.dataforseo} run={run} disabled={busy} feedback={feedback} edit={edit} />}
             </>}
           </div>}
-        </section></Fragment>)}</div>
+        </section>)}</div>
         {variant === "settings" && <p className="connection-privacy"><ShieldCheck size={16} />Credentials stay encrypted on this installation.</p>}
       </>}
       {tab === "Schedules" && <ScheduleControls connected={connected} run={run} initialWebsite={initialWebsite} onChanged={setScheduleChanged} />}
-      {tab === "Data & privacy" && <><UsagePreference /><WebsiteIconPreference /><BackupControls run={run} /><section className="panel"><div className="panel-padding"><h2>Your data stays under your control</h2><p>Projects, answers and drafts are stored on the computer running AsCited. Anyone with workspace access can see them. Credentials are excluded from exports. You can turn usage sharing off anytime. Selected provider calls send the task inputs needed for that operation.</p></div></section></>}
+      {tab === "Data & privacy" && <><div className="privacy-pair"><UsagePreference /><WebsiteIconPreference /></div><BackupControls run={run} /><section className="panel"><div className="panel-padding"><h2>Your data stays under your control</h2><p>Projects, answers and drafts are stored on the computer running AsCited. Anyone with workspace access can see them. Credentials are excluded from exports. You can turn usage sharing off anytime. Selected provider calls send the task inputs needed for that operation.</p></div></section></>}
       {tab === "About" && <section className="panel"><div className="about-product"><img src="/logo.svg" width="56" height="56" alt="" /><h2>{identity.name}</h2><span className="badge">Version {version}</span><p>{identity.tagline}</p><p>Free, open source software, with no artificial project limits.</p><small>Maintained by SurfacedBy. Managed services are optional.</small><div className="button-row"><a className="secondary" href="https://github.com/surfacedby/AsCited/releases" target="_blank" rel="noreferrer">Downloads and updates <ArrowUpRight size={14} /></a><a className="secondary" href="https://github.com/surfacedby/AsCited/issues" target="_blank" rel="noreferrer">Report a problem <ArrowUpRight size={14} /></a></div><p className="small">Your projects and connections are kept when you update the app. You can export a backup in Data & privacy.</p></div></section>}
       {access.error && <p role="alert" className="small">Couldn’t check browser access. <button type="button" className="text-button" onClick={access.retry}>Retry access check</button></p>}
       {access.data?.remote && <p className="small"><a href="/logout" onClick={concealWorkspace} target="_blank" rel="noopener noreferrer">Lock this browser</a>. Projects and running tasks stay on the server.</p>}

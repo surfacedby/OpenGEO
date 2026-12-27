@@ -5,6 +5,7 @@ import { AnswerList } from './Answers';
 import { answerGroups, answerMatches, outcomeFilters, searchAnswers, type AnswerFilter } from './answer-groups';
 import { platformLabel, ProviderIcon } from './provider-ui';
 import { Select } from './Select';
+import { OutcomeStrip } from './ui/OutcomeStrip';
 import { EmptyState } from './ui/Primitives';
 
 type Props = Omit<ComponentProps<typeof AnswerList>, 'observations' | 'summaryAnswers' | 'compact'> & {
@@ -12,6 +13,11 @@ type Props = Omit<ComponentProps<typeof AnswerList>, 'observations' | 'summaryAn
   ids?: string[];
   clearEvidence: () => void;
 };
+
+const outcomeTones = {
+  all:'green', recommended:'purple', cited:'blue', named:'green',
+  presence:'blue', ambiguous:'amber', others:'purple', absent:'amber',
+} as const;
 
 export function AnswerExplorer({ answers, ids, clearEvidence, ...context }: Props) {
   const [query, setQuery] = useState('');
@@ -26,10 +32,11 @@ export function AnswerExplorer({ answers, ids, clearEvidence, ...context }: Prop
   const [compact, setCompact] = useState(scope.length > 40);
   const searched = useMemo(() => searchAnswers(scope, platform, query), [scope, platform, query]);
   const filters = outcomeFilters.map(option => ({
-    ...option, count: searched.filter(row => answerMatches(row, option.value)).length,
+    ...option, tone: outcomeTones[option.value], count: searched.filter(row => answerMatches(row, option.value)).length,
   })).filter(({value, count}) => count || value === status || value === 'all' ||
-    (value === 'recommended' ? searched.some(row => row.explicitRecommendation !== undefined)
-      : !['ambiguous','presence','others'].includes(value)));
+    (value === 'recommended' && scope.some(row => row.explicitRecommendation !== undefined)) ||
+    (value === 'named' && scope.some(row => row.namedInAnswer !== undefined)) ||
+    value === 'cited' || value === 'absent');
   const matches = searched.filter(answer => answerMatches(answer, status));
   const reset = () => {
     setQuery('');
@@ -54,10 +61,7 @@ export function AnswerExplorer({ answers, ids, clearEvidence, ...context }: Prop
           <button type="button" aria-pressed={!compact} onClick={() => setCompact(false)}><Rows3 size={15}/>Details</button>
         </div>
       </div>
-      <div className="filter-chips" role="group" aria-label="Filter answers by outcome">
-        {filters.map(option => <button key={option.value} type="button" aria-pressed={status === option.value}
-          onClick={() => setStatus(option.value)}>{option.label}<span>{option.count}</span></button>)}
-      </div>
+      <OutcomeStrip label="Filter answers by outcome" options={filters} total={searched.length} value={status} select={setStatus} />
       <Select label="Filter answers by outcome" value={status} searchable={false}
         options={filters.map(o => ({value:o.value,label:o.label+' ('+o.count+')'}))}
         onChange={key => setStatus(key as AnswerFilter)} />

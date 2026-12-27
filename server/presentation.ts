@@ -255,6 +255,8 @@ export function workspacePresentation(
   auditPages: PageSummary[] = [],
 ): Presentation {
   const availablePages = auditPages.filter(pageAvailable);
+  // Historical checks recorded presence without distinguishing the name from the domain.
+  const unlinked = observations.filter(answer => answer.mentioned && !answer.cited);
   return {
     ...sourceCoverage(observations),
     prompts: promptCoverage(prompts, observations, requested),
@@ -276,11 +278,10 @@ export function workspacePresentation(
           answers: observations.filter((answer) => answer.cited),
         },
         {
-          label: "Named without a link",
+          label: unlinked.length && unlinked.every(answer => answer.namedInAnswer)
+            ? "Named without a link" : "Brand present without a link",
           kind: "mentioned",
-          answers: observations.filter(
-            (answer) => answer.mentioned && !answer.cited,
-          ),
+          answers: unlinked,
         },
         {
           label: observations.some(answer => answer.ambiguousName) ? "No confirmed brand mention" : "Brand not detected",

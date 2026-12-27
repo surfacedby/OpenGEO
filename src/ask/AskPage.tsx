@@ -1,3 +1,4 @@
+import { Guide } from '../ui/Guide';
 import { Loading } from '../ui/Loading';
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Plus, Search, Trash2 } from 'lucide-react';
@@ -26,14 +27,14 @@ function AskHistory({ projectId, version, setAskId, ask }: { projectId: string; 
   const retry = error && <p className="inline-error" role="alert">{error} <button className="text-button" onClick={reload}>Try again</button></p>;
   if (error && !list) return retry;
   if (!list) return <Loading label="Loading your questions" shape="rows"/>;
-  if (!list.asks.length) return <EmptyState title="Ask a question the way a person would search it" icon={Search}
+  if (!list.asks.length) return <section className="panel"><Guide path="ask" title="Ask a question the way a person would search it"
     action={<div className="ask-empty-actions">
       <button className="primary" onClick={() => ask.setOpen(true)}><Search size={15} />Ask a question</button>
       {list.suggestions.length > 0 && <div className="ask-suggestions"><span>Or try one of your suggested questions</span>
         {list.suggestions.map(text => <button key={text} type="button" className="secondary" onClick={() => ask.prefill(text)}>{text}</button>)}</div>}
     </div>}>
-    Each engine you choose answers once, and you see whether your brand is mentioned and your website is cited. Nothing here changes your rates.
-  </EmptyState>;
+    Compare answers side by side before adding a question to your regular checks. One-off questions stay out of visibility reports.
+  </Guide></section>;
   const matching = list.asks.filter(row => row.question.toLowerCase().includes(query.trim().toLowerCase()));
   const currentPage = Math.min(page, Math.max(0, Math.ceil(matching.length / 20) - 1));
   return <section className="panel ask-history" aria-label="Past asks">

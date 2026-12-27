@@ -92,6 +92,16 @@ test('a local-only site keeps its review on Overview, in Pages and across archiv
     await expect(page.locator('.page-title-button')).toHaveCount(2);
     assert.equal(await search.evaluate(input => input.getBoundingClientRect().y), searchY);
     await expect(page.getByText('Documentation', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('img', { name: '1 of 2 inspected pages available' })).toBeVisible();
+    await page.getByRole('button', { name: /Review 1 unavailable/ }).click();
+    await expect(page.locator('.page-title-button')).toHaveCount(1);
+    await expect(page.locator('.page-address')).toContainText('/missing');
+    await expect(page.getByRole('region', { name: 'Page results' })).toBeFocused();
+    await button('Show all pages').click();
+    await expect(page.getByRole('region', { name: 'Page results' })).toBeFocused();
+    await page.getByRole('button', { name: /Descriptions.*1 missing/ }).click();
+    await expect(page.locator('.page-title-button')).toHaveText('Documentation');
+    await button('Show all pages').click();
     await button('Brand').click();
     await button('Archive website').click();
     await button('Keep active').click();

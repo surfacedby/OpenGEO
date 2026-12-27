@@ -44,7 +44,7 @@ export function isActiveCheck(job: Job) {
 }
 export const checkProgressLabel = (job: Job) => job.status === 'paused' ? 'Review paused check' : 'View current check';
 /** A run's live status. A check with every answer saved is only finishing follow-up work. */
-function jobSummary(job: Job) {
+export function jobSummary(job: Job) {
   if (job.kind === 'audit' && ['queued', 'paused'].includes(job.status) && job.availableAt && Date.parse(job.availableAt) > Date.now())
     return job.progress + ' Next attempt no earlier than ' + dateTime(job.availableAt) + '.';
   if (!completedMeasurement(job)) return job.progress;

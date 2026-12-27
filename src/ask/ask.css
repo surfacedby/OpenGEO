@@ -44,7 +44,7 @@
 .ask-drawer-footer .primary { margin-left: auto; }
 
 /* Ask history */
-.ask-empty-actions { display: grid; justify-items: center; gap: 14px; }
+.ask-empty-actions { display: grid; grid-template-columns:minmax(0,1fr); justify-items: start; gap: 14px; }
 .ask-suggestions { display: grid; gap: 8px; width: min(520px, 100%); }
 .ask-suggestions > span { font-size: 12px; font-weight: 600; color: var(--muted); }
 .ask-suggestions .secondary { text-align: left; white-space: normal; line-height: 1.4; height: auto; padding: 10px 14px; }

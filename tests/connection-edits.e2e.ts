@@ -42,10 +42,17 @@ test("an open DataForSEO editor cannot silently switch to another account or pri
   const { store, vault, page } = await openWorkspace(t);
   await navigate(page, "App settings");
   const card = page.locator(".provider-card.dataforseo");
+  const filters = page.getByRole("group", { name: "Filter connections" });
+  await filters.getByRole("button", { name: /^Connected/ }).click();
+  await expect(card).toBeVisible();
+  await expect(page.locator(".provider-card")).toHaveCount(1);
   await card.getByRole("button", { name: "Manage", exact: true }).click();
   const estimate = card.getByLabel("Spending estimate per answer (USD)", { exact: true });
   await expect(estimate).toHaveValue("0.01");
   await estimate.fill("0.05");
+  await filters.getByRole("button", { name: /^All services/ }).click();
+  await page.getByRole("button", { name: "Keep editing" }).click();
+  await expect(estimate).toHaveValue("0.05");
 
   // Hold only this tab's submitted edit while another window replaces the account.
   const submitted = page.waitForRequest("**/api/settings/measurement-estimate");

@@ -10,6 +10,8 @@ import { QuestionRows, QuestionSaveButton, type QuestionRow } from './QuestionRo
 import { FormFeedback, useFormFeedback } from './FormFeedback';
 import { Select } from './Select';
 import { platformLabel, ProviderIcon, providerOptions } from './provider-ui';
+import { OutcomeStrip } from './ui/OutcomeStrip';
+import { Guide } from './ui/Guide';
 import { EmptyState, Section, Tabs, Toolbar } from './ui/Primitives';
 import { focusResults } from './ui/focusResults';
 import type { EditState } from './useCloseProtection';
@@ -94,7 +96,7 @@ export function PromptWorkspace({ project, jobs, connected, refresh, openConnect
       throw new RequestError(message, [{ path: ['prompts'], message }]);
     }
     await api('/projects/' + project.id, { ...patch, promptOrigins: selectedOrigins(rows), expectedPrompts: baseline.current }, 'PATCH');
-    setQuery(''); setFilter(null); setOrigin(''); setTopicSelection([]);
+    setQuery(''); setFilter(null); setOrigin(''); setResultFilter('all'); setTopicSelection([]);
     setEditing(false);
     setMessage(patch.prompts.length ? 'Prompts saved. Your next visibility check will use this list.' : 'No prompts tracked. Add a question to run a visibility check.');
   }
@@ -109,7 +111,7 @@ export function PromptWorkspace({ project, jobs, connected, refresh, openConnect
   const topicsByPrompt = useMemo(() => {
     const index = new Map<string, Topic[]>();
     for (const topic of activeTopics) {
-      for (const text of topic.prompts) index.set(text, [...(index.get(text) ?? []), topic]);
+      for (const text of new Set(topic.prompts)) index.set(text, [...(index.get(text) ?? []), topic]);
     }
     return index;
   }, [activeTopics]);
@@ -117,19 +119,25 @@ export function PromptWorkspace({ project, jobs, connected, refresh, openConnect
     if (!activeTopics.length) return [];
     const summaries = new Map(topics.map(summary => [summary.id, summary]));
     const rows: PromptGroup[] = activeTopics.map(topic => ({
-      id: topic.id, name: topic.name, prompts: topic.prompts, topic, summary: summaries.get(topic.id),
+      id: topic.id, name: topic.name, prompts: [...new Set(topic.prompts)], topic, summary: summaries.get(topic.id),
     }));
-    const loose = project.prompts.filter(text => !topicsByPrompt.has(text));
+    const loose = [...new Set(project.prompts)].filter(text => !topicsByPrompt.has(text));
     if (loose.length) rows.push({ id: 'loose', name: 'No topic', prompts: loose, topic: null });
     return rows;
   }, [activeTopics, project.prompts, topics, topicsByPrompt]);
   const activeFilter = groups.find(group => group.id === filter)?.id ?? null;
-  const filtering = Boolean(activeFilter || activeOrigin || query.trim());
+  const [requestedResult, setResultFilter] = useState<'all' | 'answered' | 'cited' | 'unanswered'>('all');
+  const resultFilter = observations.length ? requestedResult : 'all';
+  const results = useMemo(() => promptResults(observations), [observations]);
+  const filtering = Boolean(resultFilter !== 'all' || activeFilter || activeOrigin || query.trim());
   function showGroup(id: string | null) {
-    setFilter(id); setQuery(''); setOrigin('');
+    setFilter(id); setQuery(''); setOrigin(''); setResultFilter('all');
     focusResults(content.current);
   }
-  const filtered = project.prompts.filter(text => {
+  const tracked = [...new Set(project.prompts)];
+  const filtered = tracked.filter(text => {
+    const result = results.get(text);
+    if ((resultFilter === "unanswered" && result) || (resultFilter === "answered" && !result) || (resultFilter === "cited" && !result?.citations)) return false;
     if (activeOrigin && activeOrigin !== (origins.get(text) ?? 'unknown')) return false;
     const matches = topicsByPrompt.get(text) ?? [];
     if (activeFilter && (activeFilter === 'loose' ? matches.length > 0 : !matches.some(topic => topic.id === activeFilter))) return false;
@@ -149,7 +157,7 @@ export function PromptWorkspace({ project, jobs, connected, refresh, openConnect
     return index;
   }, [observations, platformMetric]);
   const selectedPrompts = topicSelection.filter(prompt => project.prompts.includes(prompt));
-  const results = useMemo(() => promptResults(observations), [observations]);
+  const answered = tracked.filter(text => results.has(text)).length;
   function renderPrompts(prompts: string[]) {
     return <ol className="tracked-prompt-list">{prompts.map(text => {
       const result = results.get(text);
@@ -169,13 +177,19 @@ export function PromptWorkspace({ project, jobs, connected, refresh, openConnect
       if (importState.busy || importState.dirty) { feedback.setError('Finish importing or clear your selected queries before switching tabs.'); return; }
       if (busy || dirty) { feedback.setError('Save or cancel your prompt changes before switching tabs.'); return; }
       feedback.setError(''); setMessage(''); setEditing(false);
-      if (value === 'tracked') { setOrigin(''); setFilter(null); setQuery(''); }
+      if (value === 'tracked') { setOrigin(''); setResultFilter('all'); setFilter(null); setQuery(''); }
       setTab(value);
-    }} items={[{ value: 'tracked', label: 'Tracked prompts', count: project.prompts.length }, { value: 'topics', label: 'Topics', icon: Flag, count: activeTopics.length }, { value: 'suggested', label: 'Suggested by AI', icon: Sparkles }, { value: 'searches', label: 'AI searches', icon: Search }, { value: 'google', label: 'Search Console', icon: Globe }]} />
+    }} items={[{ value: 'tracked', label: 'Tracked prompts', count: tracked.length }, { value: 'topics', label: 'Topics', icon: Flag, count: activeTopics.length }, { value: 'suggested', label: 'Suggested by AI', icon: Sparkles }, { value: 'searches', label: 'AI searches', icon: Search }, { value: 'google', label: 'Search Console', icon: Globe }]} />
     <FormFeedback feedback={feedback} />{message && <p role="status" className="save-notice">{message}</p>}
     <div ref={content} id="prompt-content" role="tabpanel" aria-label={tab === 'google' ? 'Search Console' : tab === 'topics' ? 'Topics' : tab === 'tracked' ? 'Tracked prompts' : tab === 'searches' ? 'AI searches' : 'Suggested by AI'} tabIndex={0}>
     {tab === 'google' ? <SearchConsolePrompts key={project.id} project={project} refresh={refresh} onPending={onPending} /> : tab === 'topics' ? topicsContent : tab === 'searches' ? <PromptSearches key={project.id} project={project} refresh={refresh} onPending={onPending} observations={observations} evidence={evidence} /> : tab === 'tracked' ? <>
       <Section className="prompt-panel" title={!editing && project.prompts.length ? !observations.length ? 'Your tracked prompts' : showRecommendations ? 'Who recommends you?' : countsNames ? 'Who mentions you?' : 'Where do you appear?' : undefined}>
+      {!editing && !!observations.length && !!tracked.length && <OutcomeStrip label="Filter questions by result" value={resultFilter} select={setResultFilter} total={tracked.length} options={[
+        { value: 'all', label: 'Unique questions', count: tracked.length },
+        { value: 'answered', label: 'With answers', count: answered, tone:'purple' },
+        { value: 'cited', label: 'Cited your site', count: tracked.filter(text => results.get(text)?.citations).length, tone:'blue' },
+        { value: 'unanswered', label: 'Without answers', count: tracked.length - answered, tone:'amber' },
+      ]}/>}
       {!editing && project.prompts.length > 0 && <Toolbar actions={<button className="secondary" disabled={busy} onClick={editPrompts}><Plus size={15} />Add or edit prompts</button>}>
         <label className="search"><Search size={16} /><input aria-label="Search tracked prompts" placeholder="Find a prompt..." value={query} onChange={event => setQuery(event.target.value)} /></label>
         {!!groups.length && <Select compact searchable={groups.length > 8} label="Prompt topic" value={activeFilter ?? ''} onChange={id => setFilter(id || null)}
@@ -183,7 +197,7 @@ export function PromptWorkspace({ project, jobs, connected, refresh, openConnect
         {channels.length > 1 && <Select compact searchable={false} label="Prompt source" value={activeOrigin} onChange={setOrigin} options={[{ value: '', label: 'All sources' }, ...channels.map(value => ({ value, label: originLabels[value] }))]} />}
       </Toolbar>}
       {!editing && filtering && <div className="prompt-selection">
-        <span role="status">{filtered.length} of {project.prompts.length} prompts shown. Filters only change this list.</span>
+        <span role="status">{filtered.length} of {tracked.length} prompts shown. Filters only change this list.</span>
         <button className="text-button" onClick={() => showGroup(null)}>Clear filters</button>
       </div>}
       {!editing && selectedPrompts.length > 0 && <div className="prompt-selection">
@@ -202,17 +216,17 @@ export function PromptWorkspace({ project, jobs, connected, refresh, openConnect
         {observations.length > 0 && <p className="prompt-result-note">{showRecommendations ? 'Icons show which engines recommended your brand.' : countsNames ? 'Icons show who mentioned your brand.' : 'Icons show which engines named your brand or included your website.'} Citations link to your website.</p>}
         <div className="prompt-list-label">
           <button className="text-button" disabled={!filtered.length} onClick={() => setTopicSelection(current => [...new Set([...current, ...filtered])])}>Select {filtering ? 'matching' : 'all'} prompts</button>
-          <span>Current check</span>
+          {!!observations.length && <span>Current check</span>}
         </div>
         {renderPrompts(filtered)}
         {!filtered.length && <p>No prompts match these filters.</p>}
       </>
-      : <EmptyState icon={MessagesSquare} title="What would your customers ask?" action={<div className="button-row">
+      : <Guide path="prompts" title="What would your customers ask?" action={<div className="button-row">
           <button className="primary" onClick={editPrompts}><Plus size={16} />Add a question</button>
           <button className="secondary" onClick={() => setTab(options.length ? 'suggested' : 'google')}>
             {options.length ? <><Sparkles size={16} />Find suggestions</> : <><Globe size={16} />Import Google searches</>}
           </button>
-        </div>}>Track questions here to see when AI recommends your brand and cites your website.</EmptyState>}
+        </div>}>Start with a question someone asks before choosing {project.brand}. Add more as you learn which questions lead people to your site.</Guide>}
     </Section>
     {!editing && !!groups.length && <PromptGroups groups={groups} topicCheckAction={topicCheckAction} edit={editTopic} create={prompts => editTopic(null, prompts)} filter={activeFilter} select={showGroup} />}
     </> : <Section className="prompt-panel" title="Questions to consider" description="Suggestions use your website and brand details. Nothing is tracked until you choose it.">
@@ -245,7 +259,7 @@ export function PromptWorkspace({ project, jobs, connected, refresh, openConnect
       })}</div><button className="primary" disabled={busy || !selected.length} onClick={() => void perform(async () => {
         await api('/projects/' + project.id + '/prompts', { prompts: selected, source: 'suggestion' });
         setPicks(current => new Map(current).set(selectedDiscovery.id, []));
-        setEditing(false); setFilter(null); setOrigin(''); setQuery(""); setTab('tracked');
+        setEditing(false); setFilter(null); setOrigin(''); setResultFilter('all'); setQuery(""); setTab('tracked');
         setMessage('Selected prompts added. You can start your visibility check.');
       })}><Plus size={16} />Track selected prompts</button></>}
       {selectedDiscovery && !suggestions.length && <p>We couldn't find supported suggestions from these pages. Add your own prompts, or update your brand details and try again.</p>}

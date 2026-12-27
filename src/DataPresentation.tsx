@@ -12,7 +12,6 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { SiteIcon } from "./SiteIcon";
-import { FileText, ListChecks, Braces } from "lucide-react";
 import type { Job } from "../server/contracts";
 import type { PublicObservation as Observation } from '../server/public-results';
 import { completedMeasurement, measurementTime, portableJobResult } from "../server/portable-results";
@@ -658,6 +657,7 @@ export function CheckHistory({ jobs, currentId, recheck, note, topics = {} }: {
     const result = ["measure", "recheck"].includes(job.kind) ? portableJobResult(job) : null;
     return result ? [{ job, result }] : [];
   });
+  if (!checks.length && !note && !recheck) return null;
   const current = checks.find(({ job }) => job.id === currentId)?.result.comparisonKey;
   return (
     <section className="panel analytics-panel">
@@ -865,53 +865,6 @@ export function CitationComparison({
         Websites linked in the same set of answers. One answer can cite several
         sites.
       </p>
-    </section>
-  );
-}
-
-export function AuditEssentials({ audit }: { audit: Presentation["audit"] }) {
-  if (!audit.pages) return null;
-  const rows = [
-    { label: "Page titles", count: audit.titles, Icon: FileText },
-    { label: "Page descriptions", count: audit.descriptions, Icon: ListChecks },
-    { label: "Structured data", count: audit.structuredData, Icon: Braces },
-  ];
-  return (
-    <section className="panel analytics-panel">
-      <div className="panel-heading">
-        <h2>Page essentials</h2>
-        <span>
-          {audit.available}{" "}
-          {audit.available === 1 ? "page available" : "pages available"}
-        </span>
-      </div>
-      <div className="audit-essentials">
-        {rows.map(({ label, count, Icon }) => (
-          <div key={label}>
-            <span className="essentials-icon">
-              <Icon size={18} />
-            </span>
-            <div>
-              <span>
-                {label}
-                <strong>
-                  {count} / {audit.available}
-                </strong>
-              </span>
-              <div className="coverage-track" aria-hidden="true">
-                <span style={{ width: (audit.available ? count / audit.available : 0) * 100 + "%" }} />
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-      {audit.noindex > 0 && (
-        <p className="chart-note table-note">
-          {audit.noindex} inspected{" "}
-          {audit.noindex === 1 ? "page asks" : "pages ask"} search engines not
-          to index {audit.noindex === 1 ? "it" : "them"}.
-        </p>
-      )}
     </section>
   );
 }

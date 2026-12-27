@@ -1,4 +1,4 @@
-import { navigate } from "./ui-navigation.js";
+import { navigate, refreshWorkspace } from "./ui-navigation.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -119,7 +119,7 @@ try {
     runtime.store.updateJob(job.id, { status: 'completed', result: { id } });
     if (!derivedFrom) originals.push(id);
   }
-  await page.getByRole('button', { name: 'Refresh workspace', exact: true }).click();
+  await refreshWorkspace(page);
   await page.getByRole('heading', { name: 'Your drafts 2', exact: true }).waitFor();
   assert.equal(await page.locator('.draft-card').count(), 2);
   assert.match(await page.locator('.draft-library').innerText(), /2 versions/);
@@ -151,6 +151,7 @@ try {
   }
   // A topic check asks only the topic's questions and says so before any paid work starts.
   runtime.store.updateProject(project.id, projectInput.parse({ domain: "example.com", brand: "Example", prompts: ["What is an example domain?", "Which sites can documentation use?"] }));
+  await refreshWorkspace(page);
   const queued = runtime.store.jobs().length;
   await navigate(page, "Topics");
   await page.getByRole("button", { name: "New topic", exact: true }).click();

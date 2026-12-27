@@ -9,6 +9,7 @@ import { contentHistory } from './content-history';
 import { Select } from './Select';
 import './content.css';
 import { dateTime } from './format';
+import { Guide } from './ui/Guide';
 import { EmptyState } from './ui/Primitives';
 
 type Draft = {
@@ -97,12 +98,11 @@ export function ContentWorkspace({ drafts, selected, select, projectId, run, rev
   const versions = library.find(group => group.some(item => item.id === draft?.id)) ?? [];
   const reviewCount = library.filter(group => needsReview(group[0])).length;
   const shown = library.filter(group => (!reviewFilter || needsReview(group[0])) && group.some(item => item.topic.toLowerCase().includes(query.toLowerCase())));
-  if (!drafts.length) return <section className="panel content-empty">
-    <div className="content-illustration" aria-hidden="true"><FileText size={82} strokeWidth={1} /><FilePenLine size={38} strokeWidth={1.5} /></div>
-    <h2>{pending ? 'Your draft is on its way' : 'Create your first content draft'}</h2>
-    <p>{pending ? 'Research, writing and review progress appears above.' : 'Start with an opportunity or a topic. Get a researched draft, a clear brief and source links to review.'}</p>
-    {!pending && <button className="primary" onClick={create}><Plus size={16} />Create your first draft</button>}
-    <div className="content-process"><span><BookOpen size={16} />Research</span><span><FilePenLine size={16} />Write</span><span><ShieldCheck size={16} />Review</span></div>
+  if (!drafts.length) return <section className="panel">
+    <Guide path="write" title={pending ? 'Your draft is on its way' : 'Create your first content draft'}
+      action={!pending && <button className="primary" onClick={create}><Plus size={16} />Create your first draft</button>}>
+      {pending ? 'Follow the research, writing and review steps above.' : 'Start with a customer question or an idea from Actions. Review the sources, edit the draft and check its claims before publishing.'}
+    </Guide>
   </section>;
   if (!draft) return <section className="panel draft-library" aria-label="Draft library">
       <div className="draft-library-heading"><h2>Your drafts <span>{library.length}</span></h2><button className="icon-button" aria-label="Create a draft" onClick={create}><Plus size={17} /></button></div>

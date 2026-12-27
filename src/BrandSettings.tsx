@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Archive, Save, Trash2, Download } from 'lucide-react';
+import { Archive, Save, Trash2, Download, Languages, Users, Tags } from 'lucide-react';
 import type { Project } from '../server/contracts';
 import { api } from './api';
 import { Dialog } from './ui/Dialog';
 import { FormFeedback, useFormFeedback } from './FormFeedback';
 import { SiteIcon } from './SiteIcon';
 import { Section } from './ui/Primitives';
-import { LanguageSelect } from './LanguageSelect';
+import { LanguageSelect, languageLabel } from './LanguageSelect';
 import type { EditState } from './useCloseProtection';
 
 function editableFields(project: Project) {
@@ -33,7 +33,15 @@ export function BrandSettings({ project, refresh, onEditState }: { project: Proj
     try { await action(); await refresh(); } catch (error) { feedback.setError(error); }
     finally { inFlight.current = false; setBusy(false); }
   }
-  return <Section className="brand-settings" title="Brand details" description="Tell AsCited which names to look for in answers and which websites to compare." action={<div className="brand-domain"><SiteIcon projectId={project.id} domain={project.domain} size={24} /><span>{project.domain}</span></div>}>
+  return <Section className="brand-settings" title="Brand details" description="These saved details guide future checks. Earlier results keep their original settings." action={<div className="brand-domain"><SiteIcon projectId={project.id} domain={project.domain} size={24} /><span>{project.domain}</span></div>}>
+    <dl className="brand-snapshot" aria-label="Saved brand profile">
+      <div><dt><Tags size={16}/>Names to match</dt><dd>{[project.brand,...project.aliases].join(', ')}</dd></div>
+      <div><dt><Languages size={16}/>Language and region</dt><dd>{languageLabel(project.locale)}</dd></div>
+      <div><dt><Users size={16}/>Comparison list</dt><dd>
+        {project.competitors.slice(0, 4).map(domain => <SiteIcon key={domain} domain={domain} projectId={project.id} size={24}/>)}
+        {project.competitors.length ? project.competitors.length + (project.competitors.length === 1 ? ' website' : ' websites') : 'No websites added'}
+      </dd></div>
+    </dl>
     <form key={JSON.stringify(initial)} className="brand-form" onChange={edited} onSubmit={event => {
       event.preventDefault(); const form = new FormData(event.currentTarget);
       const lines = (name: string) => String(form.get(name) ?? '').split('\n').map(value => value.trim()).filter(Boolean);

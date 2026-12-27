@@ -64,14 +64,6 @@
 .citation-comparison-label > span:not(:last-child) { font-size: 11px; font-weight: 500; color: var(--teal); background: var(--teal-50); padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
 .citation-comparison-row small { display: block; margin-top: 5px; }
 
-/* Audit essentials */
-.audit-essentials { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; padding: 20px; }
-.audit-essentials > div { display: flex; gap: 12px; align-items: center; }
-.essentials-icon { display: grid; place-items: center; width: 34px; height: 34px; background: var(--primary-50); color: var(--primary-text); border-radius: var(--radius-md); flex: none; }
-.audit-essentials > div > div { min-width: 0; flex: 1; }
-.audit-essentials > div > div > span { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 13px; }
-.audit-essentials strong { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
-
 /* Visibility chart */
 .visibility-heading > .choice { width: min(220px, 100%); }
 .visibility-chart { padding: 16px 20px 0; flex: 1; display: flex; flex-direction: column; }
@@ -186,7 +178,7 @@
 .evidence-filter span { flex: 1; overflow-wrap: anywhere; }
 
 @media (max-width: 1200px) {
-  .audit-essentials { grid-template-columns: 1fr; gap: 16px; }
+
   .analytics-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 @media (max-width: 700px) {

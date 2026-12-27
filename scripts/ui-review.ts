@@ -98,7 +98,9 @@ try {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(await page.getByText("A newer audit checkpoint", { exact: true }).count(), 1, "An older response cannot replace newer evidence");
   await page.unroute(workspaceRead);
-  assert.equal(await page.getByRole("button", { name: /Recheck the same questions/ }).isDisabled(), true);
+  // A website audit alone has no visibility answers to repeat.
+  assert.equal(await page.getByRole("button", { name: /^Recheck\b/i }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Choose prompts", exact: true }).isEnabled(), true);
   await page.getByRole("button", { name: "Website", exact: true }).click();
   await page.getByRole("combobox", { name: "Search website", exact: true }).fill("example");
   await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter");
@@ -107,7 +109,9 @@ try {
   await page.keyboard.press("Tab");
   assert.equal(await page.getByRole("listbox").count(), 0);
   assert.equal(await page.evaluate(() => document.activeElement !== document.body), true);
-  await navigate(page, 'Prompts');
+  await page.getByRole('button', { name: 'Choose prompts', exact: true }).click();
+  await page.getByRole('heading', { name: 'Prompts', exact: true }).waitFor();
+  assert.equal(runtime.store.jobs().length, 1, 'Choosing prompts must not start a check');
   await page.getByRole('tab', { name: /^Tracked prompts/ }).click();
   await page.getByRole("button", { name: "Add a question", exact: true }).click();
   await page.getByRole("textbox", { name: "Question 1", exact: true }).fill("Q");

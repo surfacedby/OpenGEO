@@ -69,6 +69,7 @@ try {
       }),
       randomUUID(),
     );
+    const nameCount = [1, 2, 2, 3, 3][index];
     const observations: Observation[] = prompts.flatMap((prompt, p) =>
       index === 2 && p === 1
         ? []
@@ -86,11 +87,14 @@ try {
               surface: "api",
               retrieval: "web_search",
               webSearchConfirmed: true,
-              mentioned: p < [1, 2, 2, 3, 3][index],
+              // All five checks use the same attribution method, including the incomplete check.
+              namedInAnswer: p < nameCount,
+              mentioned: p < nameCount,
               cited: p < [0, 1, 1, 2, 2][index],
               costUsd: 0,
               answer:
                 "Synthetic **UX review evidence**. These are test records, not measured AI visibility. " +
+                (p < nameCount ? "UX test data is named here. " : "") +
                 "Example domains are reserved for documentation and testing. ".repeat(
                   8,
                 ) +

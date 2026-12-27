@@ -11,6 +11,7 @@ import { findingType, canDraft, findingGroups, targetLabel, targetDomain } from 
 import { SiteIcon } from './SiteIcon';
 import './findings.css';
 import { shortDate } from './format';
+import { Guide } from './ui/Guide';
 import { Disclosure, EmptyState } from './ui/Primitives';
 
 function ActionHeading({ project, items, answers }: { project: Project; items: Finding[]; answers: Map<string, PublicObservation> }) {
@@ -90,6 +91,9 @@ export function Findings({ view, project, observations, findings, projectId, run
       {group.findings[0].steps[0] && <span className="opportunity-preview-step"><ArrowRight size={14} /><span><b>Start with:</b> {group.findings[0].steps[0]}</span></span>}
     </span><ArrowRight size={16} />
   </button>)}</div>;
+  if (view && view !== 'done' && !findings.length && emptyAction) {
+    return <Guide path="actions" title={emptyTitle} action={emptyAction}>{emptyMessage}</Guide>;
+  }
   return <div className="improvement-list" ref={root}>
     {!compact && findings.length > 0 && (!view || detailedFilters) && <div className="improvement-toolbar">
       {!view && <div className="segmented-control" role="group" aria-label="Filter improvements">

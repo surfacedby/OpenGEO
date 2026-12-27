@@ -1,6 +1,6 @@
 import { Loading } from './ui/Loading';
 import { focusResults } from './ui/focusResults';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ArrowUpRight, BookOpen, Building2, Check, ChevronDown, ChevronRight, FileText, House, Layers3, Scale, Search, ShoppingBag, Tags, X } from 'lucide-react';
 import type { Finding, PageSummary } from '../server/contracts';
 import { pageAvailable, pageSearchExclusion, pageType, pageTypeLabels, type PageType } from '../server/page-classification';
@@ -27,18 +27,34 @@ function PageCollection({ group, active, choose }: { group: Group; active: boole
   const type = group.name as PageType, Icon = pageIcons[type], label = pageTypeLabels[type];
   return <button type="button" className="page-collection" data-type={type} aria-pressed={active} onClick={choose} aria-label={'Filter by ' + label}>
     <span className="page-type-symbol"><Icon size={20} aria-hidden="true" /></span>
-    <span><strong>{label}</strong><small>{group.count} {group.count === 1 ? 'page' : 'pages'}</small></span>
+    <span><strong>{label}</strong><small>{group.count.toLocaleString()} {group.count === 1 ? 'page' : 'pages'}</small></span>
     {active ? <Check size={17} /> : <ChevronRight size={17} />}
   </button>;
 }
 
-/** Group real page evidence and findings without inventing readiness or traffic scores. */
-export function AuditPages({ checkId, revision, projectId, run, focus, clearFocus }: { focus?: PageFocus; clearFocus: () => void; checkId: string; revision: string; projectId: string; run: (action: () => Promise<unknown>) => Promise<void> }) {
+type CatalogProps = {
+  focus?: PageFocus; clearFocus: () => void; checkId: string; revision: string; projectId: string;
+  run: (action: () => Promise<unknown>) => Promise<void>;
+};
+
+/** Keep the keyboard destination stable while resetting stale search, tabs and pagination. */
+export function AuditPages(props: CatalogProps) {
+  const catalog = useRef<HTMLElement>(null);
+  const previous = useRef(props.focus);
+  useEffect(() => {
+    if (previous.current || props.focus) focusResults(catalog.current);
+    previous.current = props.focus;
+  }, [props.focus]);
+  return <section className="panel page-catalog" ref={catalog} tabIndex={-1} aria-label="Page results">
+    <Catalog key={props.focus ?? 'all'} {...props} catalog={catalog} />
+  </section>;
+}
+
+function Catalog({ checkId, revision, projectId, run, focus, clearFocus, catalog }: CatalogProps & { catalog: RefObject<HTMLElement> }) {
   const [query, setQuery] = useState(''), [tab, setTab] = useState<'all' | 'attention' | 'unavailable' | 'excluded'>('all');
   const [grouping, setGrouping] = useState('type'), [selected, setSelected] = useState<PageSummary | null>(null), [groupPage, setGroupPage] = useState(0);
   const [category, setCategory] = useState('');
   const [showAll, setShowAll] = useState(false);
-  const catalog = useRef<HTMLElement>(null);
   const selectCategory = (name: string) => {
     setCategory(name);
     focusResults(catalog.current);
@@ -59,11 +75,10 @@ export function AuditPages({ checkId, revision, projectId, run, focus, clearFocu
   const groups: Group[] | undefined = visible ? [visible] : request.data?.groups;
   return <>
     {focus && <div className="focus-notice"><span>Showing pages · <strong>{focusLabels[focus]}</strong></span>
-      <button className="text-button" onClick={() => { clearFocus(); changeTab('all'); setQuery(''); }}>Show all pages<X size={15}/></button>
+      <button className="text-button" onClick={clearFocus}>Show all pages<X size={15}/></button>
     </div>}
-    <section className="panel page-catalog" ref={catalog} tabIndex={-1} aria-label="Page results">
     <div className="pages-navigation"><Tabs label="Website pages" panelId="website-pages" value={tab} onChange={changeTab} items={[
-      { value: 'all', label: 'All pages', count: counts?.allPages },
+      { value: 'all', label: focus ? 'Matching pages' : 'All pages', count: counts?.allPages },
       { value: 'attention', label: 'Needs attention', count: counts?.attention },
       { value: 'unavailable', label: 'Unavailable', count: counts?.unavailable },
       { value: 'excluded', label: 'Not for search', count: counts?.excluded },
@@ -87,7 +102,6 @@ export function AuditPages({ checkId, revision, projectId, run, focus, clearFocu
         {query ? 'Try a different page title or address.' : 'This view includes only pages AsCited checked. It does not measure visits or prove that AI can read every page.'}
       </EmptyState>}
     </div>
-    </section>
     {opened && <Dialog title={opened.title || targetLabel(opened.url)} variant="drawer" close={() => setSelected(null)}>
       <div className="page-reader">
         <a className="page-reader-url" href={opened.url} target="_blank" rel="noreferrer">{opened.url}<ArrowUpRight size={15} /></a>

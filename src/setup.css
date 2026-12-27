@@ -59,10 +59,7 @@
 .setup-progress .current strong { font-weight: 600; }
 .setup-progress .current > span { background: var(--primary); color: #fff; border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-50); }
 .setup-progress .complete > span { background: var(--primary-50); border-color: var(--primary-200); color: var(--primary-text); }
-.setup-connections .provider-grid { grid-template-columns: minmax(0, 1fr); margin-bottom: 0; }
-.setup-connections .provider-description { min-height: 0; font-size: 13px; }
-.setup-connections .provider-card-heading .small, .setup-connections .capability-list > span, .setup-connections .platform-list > span, .setup-connections .connection-status, .setup-connections .provider-footer small { font-size: 12px; }
-.setup-connections .provider-footer small { max-width: none; }
+.setup-connections .provider-grid { margin-bottom:0; }
 .setup-summary { margin: 0 0 24px; padding: var(--space-2) var(--panel-space); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .setup-summary > div { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(0, 1.5fr); gap: 16px; padding: 20px 0; border-bottom: 1px solid var(--divider); }
 .setup-summary > div:last-child { border-bottom: 0; }

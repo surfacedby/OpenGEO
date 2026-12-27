@@ -20,6 +20,7 @@ import { websiteCategoryLabels } from './website-category';
 import { platformLabel, ProviderIcon } from './provider-ui';
 import './competitors.css';
 import { dateTime } from './format';
+import { Guide } from './ui/Guide';
 import { EmptyState } from './ui/Primitives';
 
 function hostname(value: string) {
@@ -28,7 +29,8 @@ function hostname(value: string) {
 }
 
 /** Comparison metrics and discovered roles always use the same saved check. */
-export function Competitors({ project, jobs, review, run, activity, scope }: {
+export function Competitors({ project, jobs, review, run, activity, scope, firstAction }: {
+  firstAction: { label: string; action: () => void };
   project: Project; jobs: Job[]; review: (measurementId: string) => void;
   run: (action: () => Promise<unknown>) => Promise<void>;
   activity: (job: Job) => ReactNode;
@@ -124,7 +126,12 @@ export function Competitors({ project, jobs, review, run, activity, scope }: {
   const namedAnswers = answers.filter(answer => typeof answer.namedInAnswer === 'boolean');
   const inspected = rows.find(site => site.domain === detail);
   return <div className="competitor-workspace">
-    <section className="competitor-summary" aria-label="Comparison summary">
+    {!check ? <section className="panel">
+      <Guide path="compare" title="Who makes the shortlist?"
+        action={<button className="primary" onClick={firstAction.action}>{firstAction.label}<ArrowRight size={16}/></button>}>
+        Check the questions customers ask before choosing {project.brand}. Compare the brands in each answer with the sites it links to. You can add competitors below.
+      </Guide>
+    </section> : <section className="competitor-summary" aria-label="Comparison summary">
       <div className="competitor-check">
         {check && <Select label="Comparison check" compact searchable={false} value={check.id} onChange={setCheckId} options={checks.map(job => ({ value: job.id, label: dateTime(measurementTime(job)), detail: completedMeasurement(job) ? 'Completed check' : 'Partial check' }))} />}
         {platforms.length > 0 && <Select label="Comparison platform" compact searchable={false} value={selectedPlatform} onChange={value => { setPlatform(value); setDetail(null); setSelected([]); }} options={[{ value: 'all', label: 'All platforms' }, ...platforms.map(value => ({ value, label: platformLabel(value), icon: <ProviderIcon provider={value} size={16} /> }))]} />}
@@ -135,7 +142,7 @@ export function Competitors({ project, jobs, review, run, activity, scope }: {
         {!checkedBrand && <> The original brand settings weren’t saved. These counts use the results recorded at the time.</>}
         {!checkedBrand?.matchesProject && <> Run a new check with the current brand settings to review website roles.</>}
       </p>}
-    </section>
+    </section>}
     {saved.error && <div className="inline-error" role="alert">{saved.error}<button className="secondary compact" onClick={saved.retry}>Try again</button></div>}
     {error && <div className="inline-error" role="alert">{error}</div>}
     {check && !completedMeasurement(check) && <p className="competitor-progress">This check is incomplete. You can still explore its saved answers.</p>}
@@ -144,7 +151,7 @@ export function Competitors({ project, jobs, review, run, activity, scope }: {
       sites={[{ domain: own, name: own ?? 'Tracked website', ids: ownIds }, ...[...alternatives]
         .filter(([domain]) => domain && (tracked.has(domain) || coverage(domain).length))
         .map(([domain, site]) => ({ domain, name: domain, category: site.category, ids: coverage(domain) }))]} />}
-    {loading ? <Loading label="Loading saved answers" shape="panel"/> : (!saved.error || saved.data) && <section className="panel competitor-ranking">
+    {loading ? <Loading label="Loading saved answers" shape="panel"/> : check && (!saved.error || saved.data) && <section className="panel competitor-ranking">
       <div className="competitor-toolbar"><div className="segmented-control" role="group" aria-label="Website roles"><button aria-pressed={tab === 'competitors'} onClick={() => { setTab('competitors'); setDetail(null); }}><Users size={14} />Competitors <span>{alternatives.size}</span></button><button aria-pressed={tab === 'references'} onClick={() => { setTab('references'); setDetail(null); }}><BookOpen size={14} />References <span>{references.size}</span></button><button aria-pressed={tab === 'unreviewed'} onClick={() => { setTab('unreviewed'); setDetail(null); }}><Search size={14} />To review <span>{unreviewed.size}</span></button></div>
         <label className="search"><Search size={15} /><input aria-label="Search comparison websites" placeholder="Find a website" value={query} onChange={event => setQuery(event.target.value)} /></label>
         <Select label="Website type" compact searchable={false} value={category} onChange={setCategory} options={[{ value: 'all', label: 'All website types' }, ...Object.entries(websiteCategoryLabels).map(([value, label]) => ({ value, label })), { value: 'unclassified', label: 'Not classified' }]} />

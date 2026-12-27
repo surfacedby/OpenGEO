@@ -13,11 +13,19 @@ export function ProviderIcon({ provider, size = 22 }: { provider: string; size?:
   if (["gemini", "perplexity", "claude", "ai_mode", "google_ai_mode", "grok", "deepseek", "meta_ai", "google_ai_overview"].includes(provider)) return <img src={"/platforms/" + (provider === "google_ai_mode" ? "ai_mode" : provider) + ".svg"} width={size} height={size} alt="" aria-hidden="true" />;
   return <Blocks size={size} aria-hidden="true" />;
 }
-export function Capabilities({ provider, consoleContent = false }: { provider: Provider; consoleContent?: boolean }) {
+export const directPlatforms = ['chat_gpt', 'gemini', 'perplexity'].map(key => ({ key, name: platformLabel(key) }));
+
+export function Capabilities({ provider, managed }: {
+  provider: Provider; managed: { content: boolean; analysis: boolean; checks: boolean };
+}) {
   const features = provider === "dataforseo" ? [[MessagesSquare, "AI answers"], [Globe, "Web citations"]] as const :
-    provider === "console" ? [[MessagesSquare, "AI answers"], [Globe, "Web citations"], [Lightbulb, "Analysis & opportunities"], ...(consoleContent ? [[FilePenLine, "Content"] as const] : [])] as const :
-    provider === 'deepseek' ? [[ChartNoAxesCombined, 'Visibility checks'], [MessagesSquare, 'One-off Asks'], [Globe, 'Web search']] as const :
+    provider === "console" ? [
+      ...(managed.checks ? [[MessagesSquare, "Visibility checks"] as const] : []),
+      ...(managed.analysis ? [[Lightbulb, "Analysis"] as const] : []),
+      ...(managed.content ? [[FilePenLine, "Content"] as const] : []),
+    ] : provider === 'deepseek' ? [[ChartNoAxesCombined, 'Visibility checks'], [MessagesSquare, 'One-off Asks']] as const :
     [[MessagesSquare, "AI answers"], [Lightbulb, "Analysis"], [FilePenLine, "Content"]] as const;
+  if (!features.length) return null;
   return <div className="capability-list">{features.map(([Icon, label]) => <span key={label}><Icon size={14} />{label}</span>)}</div>;
 }
 export function providerOptions(connected: Record<string, boolean>, allowed = providerOrder) {
