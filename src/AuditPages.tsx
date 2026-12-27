@@ -1,3 +1,4 @@
+import { Loading } from './ui/Loading';
 import { focusResults } from './ui/focusResults';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, BookOpen, Building2, Check, ChevronDown, ChevronRight, FileText, House, Layers3, Scale, Search, ShoppingBag, Tags, X } from 'lucide-react';
@@ -60,11 +61,6 @@ export function AuditPages({ checkId, revision, projectId, run, focus, clearFocu
     {focus && <div className="focus-notice"><span>Showing pages · <strong>{focusLabels[focus]}</strong></span>
       <button className="text-button" onClick={() => { clearFocus(); changeTab('all'); setQuery(''); }}>Show all pages<X size={15}/></button>
     </div>}
-    {collections.length > 1 && <div className="page-collections">
-      {collections.slice(0, showAll ? undefined : 3).map(group => <PageCollection key={group.name} group={group} active={group === visible}
-        choose={() => selectCategory(group === visible ? '' : group.name)} />)}
-      {collections.length > 3 && <button className="text-button" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer groups' : 'Show all ' + collections.length + ' groups'}<ChevronDown size={15} /></button>}
-    </div>}
     <section className="panel page-catalog" ref={catalog} tabIndex={-1} aria-label="Page results">
     <div className="pages-navigation"><Tabs label="Website pages" panelId="website-pages" value={tab} onChange={changeTab} items={[
       { value: 'all', label: 'All pages', count: counts?.allPages },
@@ -78,6 +74,11 @@ export function AuditPages({ checkId, revision, projectId, run, focus, clearFocu
         <label className="search"><Search size={16} /><input aria-label="Search audited pages" placeholder="Find a page" maxLength={300} value={query} onChange={event => { setQuery(event.target.value); setGroupPage(0); setCategory(''); }} /></label>
       </Toolbar>
       {tab === 'excluded' && <p className="pages-note">These pages ask search engines to skip them or require sign-in. Keep private pages private; change an exclusion only when you intend the page to be public.</p>}
+      {collections.length > 1 && <div className="page-collections">
+        {collections.slice(0, showAll ? undefined : 3).map(group => <PageCollection key={group.name} group={group} active={group === visible}
+          choose={() => selectCategory(group === visible ? '' : group.name)} />)}
+        {collections.length > 3 && <button className="text-button" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer groups' : 'Show all ' + collections.length + ' groups'}<ChevronDown size={15} /></button>}
+      </div>}
       <PageRequestStatus request={request} />
       {visible && <button className="text-button page-clear" onClick={() => selectCategory('')}><X size={15} />Show all page types</button>}
       {groups?.map(group => <PageGroup key={JSON.stringify([focus, grouping, tab, query, category, group.name])} label={grouping === 'type' ? pageTypeLabels[group.name as keyof typeof pageTypeLabels] : group.name} group={group} path={base + '?' + new URLSearchParams({ ...filter, query, tab, grouping, group: group.name })} revision={revision} open={setSelected} />)}
@@ -131,7 +132,7 @@ function PageGroup({ label, group, path, revision, open }: { label: string; grou
   </section>;
 }
 
-function PageRequestStatus({ request }: { request: { loading: boolean; error: string; retry: () => void } }) {
+function PageRequestStatus({ request }: { request: { data: unknown; loading: boolean; error: string; retry: () => void } }) {
   if (request.error) return <p role="alert">Could not load these pages. <button className="text-button" onClick={request.retry}>Try again</button></p>;
-  return request.loading ? <p className="small" role="status">Loading page details...</p> : null;
+  return request.loading && request.data == null ? <Loading label="Loading page details" shape="rows"/> : null;
 }

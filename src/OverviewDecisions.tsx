@@ -26,7 +26,7 @@ export function OverviewDecisions({ observations, brand, evidence, visit }: Prop
   const total = observations.length;
   const own = observations.filter(row => row.explicitRecommendation).map(row => row.id);
   const ranks = [own.length, ...peers.map(peer => peer.ids.length)].sort((a,b) => b-a);
-  const plural = (n: number) => n.toLocaleString() + (n === 1 ? ' answer' : ' answers');
+  const plural = (n: number) => n.toLocaleString('en-US') + (n === 1 ? ' answer' : ' answers');
   return <>
     {peers.length > 0 && <section className="studio-panel overview-list pick-rates">
       <header><h2>Recommended brands</h2><button className="text-button" onClick={() => visit('Competitors')}>Compare <ArrowRight size={14}/></button></header>

@@ -1,3 +1,4 @@
+import { Loading } from './ui/Loading';
 import { useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ChevronRight, ExternalLink, Flag, Search } from 'lucide-react';
 import type { Topic, Project, Job } from '../server/contracts';
@@ -50,7 +51,7 @@ export function Topics({ project, topics, openId, view, error, open, edit, evide
 }) {
   const [tab, setTab] = useState<'active' | 'closed'>('active'), [query, setQuery] = useState('');
   if (openId) return view ? <TopicDetail project={project} view={view} open={open} edit={edit} evidence={evidence(view.topic)} openCompetitors={openCompetitors} opportunities={opportunities} activeCheck={activeCheck} />
-    : <Section>{error ? <><p role="alert">{error}</p><button className="text-button" onClick={() => open(null)}>Back to topics</button></> : <div className="workspace-loading" role="status"><span className="visually-hidden">Loading this topic</span><div className="panel skeleton tall" aria-hidden="true" /></div>}</Section>;
+    : <Section>{error ? <><p role="alert">{error}</p><button className="text-button" onClick={() => open(null)}>Back to topics</button></> : <Loading label="Loading this topic" shape="panel"/>}</Section>;
   if (!topics.length) return <Section><EmptyState icon={Flag} title="Group your questions into topics" action={project.prompts.length ? <button className="primary" onClick={() => edit(null)}>Create a topic</button> : <button className="primary" onClick={openPrompts}>Add questions</button>}>
     Track a set of questions together to see which brands come up and whether AI answers cite your target pages.
   </EmptyState></Section>;

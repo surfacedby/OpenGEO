@@ -33,6 +33,5 @@ views.forEach(([name], index) => {
   button.textContent = name;
   button.setAttribute('aria-pressed', String(index === 0));
   button.addEventListener('click', () => show(index));
-  controls.append(button);
+  controls.children[index].replaceWith(button);
 });
-controls.hidden = false;

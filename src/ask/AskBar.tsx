@@ -1,3 +1,4 @@
+import { Loading } from '../ui/Loading';
 import { type RefObject } from 'react';
 import { AlertTriangle, ChevronDown, ChevronUp, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import { Dialog } from '../ui/Dialog';
@@ -89,7 +90,7 @@ export function AskDrawer({ ask, brand, domain, locale }: {
           <legend>Engines</legend>
           {consoleEstimateValidity !== undefined &&
             <p className="ask-muted">SurfacedBy estimates are free and valid for {estimateDuration(consoleEstimateValidity)}. Unused reserved credits are returned.</p>}
-          {!ask.catalog && !ask.catalogError && <p className="ask-muted" role="status">Checking your connections...</p>}
+          {!ask.catalog && !ask.catalogError && <Loading label="Checking your connections" shape="field"/>}
           {ask.catalog?.availabilityNote && <p className="ask-muted" role="status">{ask.catalog.availabilityNote}</p>}
           <div className="ask-engine-grid">
             {available.map(engine => {

@@ -1,5 +1,5 @@
-@font-face{font-family:Inter;src:url(inter.woff2);font-weight:400;font-display:swap}
-@font-face{font-family:Inter;src:url(inter-bold.woff2);font-weight:700;font-display:swap}
+@font-face{font-family:Inter;src:url(inter.woff2);font-weight:400;font-display:optional}
+@font-face{font-family:Inter;src:url(inter-bold.woff2);font-weight:700;font-display:optional}
 :root{--green:#005744;--ink:#082d26;--paper:#fffef9;--line:#d4dfd7;--muted:#415b52;--max:min(1160px,90vw)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--paper);font:16px/1.55 Inter,system-ui,sans-serif;color:var(--ink)}
@@ -33,14 +33,14 @@ small{color:var(--muted);font-size:13px}
 #tour figure,.tour-head{width:min(1060px,90vw);margin:auto}
 .tour-head{padding:8px 0 24px}
 .tour-head h2{font-size:25px;letter-spacing:-.044em}
-#views:not([hidden]){display:flex;gap:5px}
-button{cursor:pointer;background:transparent;border:0;color:#e4f6ec;border-radius:99px;padding:9px 17px;font:inherit;font-size:14px}
-button:hover{background:#18574a}
-button[aria-pressed=true]{background:#c0facf;color:var(--ink)}
+#views{display:flex;gap:5px}
+#views a,button{text-decoration:none;cursor:pointer;background:transparent;border:0;color:#e4f6ec;border-radius:99px;padding:9px 17px;font:inherit;font-size:14px}
+#views a:hover,button:hover{background:#18574a}
+#views a[aria-current],button[aria-pressed=true]{background:#c0facf;color:var(--ink)}
 #zoom{display:block;background:white;border-radius:15px;overflow:hidden;cursor:zoom-in}
 .engines{max-width:43ch;color:var(--muted)}
 #zoom[href="/demo"]{cursor:pointer}
-#screen{display:block;width:100%;height:auto}
+#screen{display:block;width:100%;aspect-ratio:2040/1335;object-fit:contain;height:auto}
 figcaption{color:#dcf4e9;margin:23px auto 0;text-align:center;max-width:62ch;text-wrap:balance}
 .explain{display:grid;grid-template-columns:1fr 1.12fr;gap:7%;padding:clamp(65px,8vw,122px) 0}
 .explain h2,#download h2{font-size:clamp(40px,4.25vw,63px);letter-spacing:-.065em;line-height:1.08;margin:20px 0}
@@ -70,10 +70,10 @@ footer{padding:35px 0;flex-wrap:wrap}
   .edition,small{font-size:12px}
   .button{padding:13px 15px;font-size:14px;gap:7px}
   .actions{gap:8px}
-  button{padding:11px 12px;font-size:13px}
+  #views a,button{padding:11px 12px;font-size:13px}
   #tour{padding-bottom:36px}
   figcaption{font-size:15px}
   #zoom{border-radius:7px}
   footer{justify-content:center}
 }
-@media(max-width:375px){.intro .button{width:88%}#views button{padding:10px 8px}}
+@media(max-width:375px){.intro .button{width:88%}#views a,#views button{padding:10px 8px}}

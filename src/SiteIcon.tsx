@@ -17,12 +17,12 @@ export function SiteIcon({
   const src = domain && (projectId
     ? `/api/projects/${encodeURIComponent(projectId)}/site-icon?domain=${encodeURIComponent(domain)}`
     : assets.get(domain));
-  return <SiteImage key={src} src={src} label={label || domain || ''} size={size} />;
+  return <SiteImage bundled={!projectId && !!src} key={src} src={src} label={label || domain || ''} size={size} />;
 }
 
-function SiteImage({ src, label, size }: { src?: string; label: string; size: number }) {
+function SiteImage({ src, label, size, bundled }: { bundled: boolean; src?: string; label: string; size: number }) {
   const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(bundled);
   return (
     <span
       className="site-icon"
@@ -36,7 +36,7 @@ function SiteImage({ src, label, size }: { src?: string; label: string; size: nu
           alt=""
           width={size - 6}
           height={size - 6}
-          loading="lazy"
+          loading={bundled ? "eager" : "lazy"}
           style={{ opacity: loaded ? 1 : 0 }}
           onLoad={() => setLoaded(true)}
           onError={() => {

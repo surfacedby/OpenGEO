@@ -1,0 +1,15 @@
+/* Keep the same mark in place while the application switches from HTML to the session read. */
+#root:empty, .workspace-start {
+  min-height:100dvh;
+  display:grid;
+  place-items:center;
+}
+#root:empty::before, .workspace-start::before {
+  content:"";
+  width:44px;
+  height:44px;
+  background:url(/logo.svg) center / contain no-repeat;
+}
+@media (prefers-reduced-motion:no-preference) {
+  #root:empty::before, .workspace-start::before { animation:loading-breathe .9s ease-in-out infinite alternate; }
+}

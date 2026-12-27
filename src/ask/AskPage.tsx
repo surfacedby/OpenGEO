@@ -1,3 +1,4 @@
+import { Loading } from '../ui/Loading';
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Plus, Search, Trash2 } from 'lucide-react';
 import { api } from '../api';
@@ -24,7 +25,7 @@ function AskHistory({ projectId, version, setAskId, ask }: { projectId: string; 
   const [query, setQuery] = useState(''), [page, setPage] = useState(0);
   const retry = error && <p className="inline-error" role="alert">{error} <button className="text-button" onClick={reload}>Try again</button></p>;
   if (error && !list) return retry;
-  if (!list) return <div className="panel skeleton tall" aria-hidden="true" />;
+  if (!list) return <Loading label="Loading your questions" shape="rows"/>;
   if (!list.asks.length) return <EmptyState title="Ask a question the way a person would search it" icon={Search}
     action={<div className="ask-empty-actions">
       <button className="primary" onClick={() => ask.setOpen(true)}><Search size={15} />Ask a question</button>
@@ -56,7 +57,7 @@ function AskResult({ projectId, askId, setAskId, ask, refresh }: {
   const { detail, error, reload } = useAskDetail(projectId, askId);
   const [tracking, setTracking] = useState(false), [deleting, setDeleting] = useState(false);
   if (error && !detail) return <p className="inline-error" role="alert">{error}</p>;
-  if (!detail) return <div className="panel skeleton tall" aria-hidden="true" />;
+  if (!detail) return <Loading label="Opening answers" shape="summary"/>;
   const answered = detail.engines.filter(row => row.state === 'answered').length;
   const collecting = detail.engines.filter(row => row.state === 'collecting').length;
   const needsAttention = detail.engines.length - answered - collecting;

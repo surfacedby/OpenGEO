@@ -5,8 +5,15 @@
 <meta name="robots" content="noindex">
 <title>Interactive AI visibility demo | AsCited</title>
 <link rel="icon" href="/app-icon.svg">
+<link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/inter-bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="/demo.js">
 <link rel="stylesheet" href="/demo.css">
 </head><body>
-<div id="demo"><p>Opening the demo… <a href="/">Back to AsCited</a></p></div>
-<script type="module" src="/demo.js"></script>
+<noscript>Enable JavaScript to explore these results. <a href="/">Back to AsCited</a></noscript>
+<div id="demo"><!--overview--></div>
+<p id="demo-error" role="alert" hidden>Interactive controls couldn't load. <a href="/demo">Try again</a> or <a href="/">return home</a>.</p>
+<script type="module">
+  import('/demo.js').catch(() => { document.getElementById('demo-error').hidden = false; });
+</script>
 </body></html>

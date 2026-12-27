@@ -1,3 +1,4 @@
+import { Loading } from './ui/Loading';
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Globe, LoaderCircle, ShieldCheck, ScanSearch, X, MessagesSquare, Settings, ChevronDown, Sparkles, Users, Upload, ArchiveRestore } from "lucide-react";
 import { ConnectionSettings, DiscardSettings, type ChatGPTProfiles } from "./ConnectionSettings";
@@ -466,7 +467,7 @@ function SuggestionApproval({ job, busy, run, onResume }: {
   }}>
     <div className="suggestion-approval-heading"><Sparkles size={19} /><h2>{job.error === "approval" ? "Review your price" : job.error === "budget" ? "Choose your spending limit" : "Suggestions paused"}</h2></div>
     <p>{job.progress}</p>
-    {preview.loading && <p role="status">Checking the saved request…</p>}
+    {preview.loading && <Loading label="Checking the saved request"/>}
     {preview.error && <p role="alert">{preview.error} <button type="button" className="text-button" onClick={preview.retry}>Try again</button></p>}
     {review?.blockedReason ? <p role="status">{review.blockedReason}</p> : review && <>
       {review.reason === "approval" && <small>Up to ${review.maxCostUsd.toFixed(2)} will be held from your balance. You only pay for completed work.</small>}

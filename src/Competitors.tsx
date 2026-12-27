@@ -1,3 +1,4 @@
+import { Loading } from './ui/Loading';
 import { displayPlatformKey } from '../server/platforms.js';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowRight, BookOpen, ExternalLink, Plus, RefreshCw, Search, Users, X } from 'lucide-react';
@@ -143,7 +144,7 @@ export function Competitors({ project, jobs, review, run, activity, scope }: {
       sites={[{ domain: own, name: own ?? 'Tracked website', ids: ownIds }, ...[...alternatives]
         .filter(([domain]) => domain && (tracked.has(domain) || coverage(domain).length))
         .map(([domain, site]) => ({ domain, name: domain, category: site.category, ids: coverage(domain) }))]} />}
-    {(!saved.error || saved.data) && <section className="panel competitor-ranking">
+    {loading ? <Loading label="Loading saved answers" shape="panel"/> : (!saved.error || saved.data) && <section className="panel competitor-ranking">
       <div className="competitor-toolbar"><div className="segmented-control" role="group" aria-label="Website roles"><button aria-pressed={tab === 'competitors'} onClick={() => { setTab('competitors'); setDetail(null); }}><Users size={14} />Competitors <span>{alternatives.size}</span></button><button aria-pressed={tab === 'references'} onClick={() => { setTab('references'); setDetail(null); }}><BookOpen size={14} />References <span>{references.size}</span></button><button aria-pressed={tab === 'unreviewed'} onClick={() => { setTab('unreviewed'); setDetail(null); }}><Search size={14} />To review <span>{unreviewed.size}</span></button></div>
         <label className="search"><Search size={15} /><input aria-label="Search comparison websites" placeholder="Find a website" value={query} onChange={event => setQuery(event.target.value)} /></label>
         <Select label="Website type" compact searchable={false} value={category} onChange={setCategory} options={[{ value: 'all', label: 'All website types' }, ...Object.entries(websiteCategoryLabels).map(([value, label]) => ({ value, label })), { value: 'unclassified', label: 'Not classified' }]} />
@@ -153,7 +154,7 @@ export function Competitors({ project, jobs, review, run, activity, scope }: {
       {tab === 'unreviewed' && <div className="competitor-table-intro"><p>These websites were cited, but their role is unconfirmed. {reviewHint}</p></div>}
       {tab === 'competitors' && candidates.length > 0 && <div className="competitor-discovery-heading"><h3>Discover competitors</h3><button className="primary compact" disabled={saving || !selected.length} onClick={() => void save([...project.competitors, ...selected], 'Competitors added to your comparison.')}><Plus size={14} />Add selected competitors</button></div>}
       <div className="competitor-ranking-head"><span>Website</span><span>Why it appears</span><span>Cited answers</span><span /></div>
-      {loading ? <div className="analytics-empty" role="status">Loading saved answers...</div> : rows.length ? rows.map(site => {
+      {rows.length ? rows.map(site => {
         const ids = coverage(site.domain), rate = answers.length ? ids.length / answers.length * 100 : null;
         const knownSite = tracked.has(site.domain) || ids.length > 0;
         return <div className="competitor-ranking-row" key={site.domain}>

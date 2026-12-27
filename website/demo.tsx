@@ -1,7 +1,6 @@
 import { StaticIcons, SiteIcon } from '../src/SiteIcon';
 import { BrandDirectory, BrandIcon } from '../src/BrandIcon';
-import { createRoot } from 'react-dom/client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowUpRight, ChevronRight } from 'lucide-react';
 import '../src/styles.css';
 import '../src/workspace.css';
@@ -27,6 +26,8 @@ const brands = { own:'notion.com', domains:new Map([
 type Selection = { title: string; rows: typeof current.rows };
 const { rows, point } = current;
 function Demo() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   const [selection, select] = useState<Selection>();
   const [list, showList] = useState('');
   const open = (ids: string[], title: string) => {
@@ -37,18 +38,20 @@ function Demo() {
     list === 'Competitors' ? recommendedAlternatives(rows).sort((a,b) => b.ids.length - a.ids.length) :
       groupAnswers(rows,[]).groups.map(g => ({name:g.name, ids:g.rows.map(row => row.id)}));
   return <>
-    <nav className="demo-nav"><a href="/"><img src="/wordmark.svg" width="123" alt="AsCited"/></a>
+    <nav className="demo-nav"><a href="/"><img src="/wordmark.svg" width="123" height="25" alt="AsCited"/></a>
       <span>Interactive demo</span><a href="/#download">Get AsCited <ArrowUpRight size={15}/></a>
     </nav>
     <main className="demo">
       <div className="demo-heading"><h1><BrandIcon name="Notion" own size={30}/> Notion <span>/</span> Overview</h1>
         <p>{overviewCaption(rows, 0, false)} Illustrative data.</p></div>
-      <OverviewSummary project={project} presentation={presentation} observations={rows} measurementId={point.jobId}
-        analyzing={false} evidence={open} visit={showList}
-        openCheck={id => {
-          const check = checks.find(c => c.point.jobId === id);
-          if (check) select({title:new Date(id).toLocaleDateString('en-US',{dateStyle:'long'}), rows:check.rows});
-        }}/>
+      <fieldset className="demo-controls" disabled={!ready} aria-label="Explore results">
+        <OverviewSummary project={project} presentation={presentation} observations={rows} measurementId={point.jobId}
+          analyzing={false} evidence={open} visit={showList}
+          openCheck={id => {
+            const check = checks.find(c => c.point.jobId === id);
+            if (check) select({title:new Date(id).toLocaleDateString('en-US',{dateStyle:'long',timeZone:'UTC'}), rows:check.rows});
+          }}/>
+      </fieldset>
       <p className="demo-note">This demo illustrates how to read a check. It does not measure Notion or compare provider performance. Available engines depend on your connection.</p>
     </main>
     {selection ? <Dialog title={selection.title} variant="drawer" close={() => select(undefined)}>
@@ -65,4 +68,8 @@ function Demo() {
     </Dialog>}
   </>;
 }
-createRoot(document.getElementById('demo')!).render(<StaticIcons.Provider value={icons}><BrandDirectory.Provider value={brands}><Demo/></BrandDirectory.Provider></StaticIcons.Provider>);
+export function Tour() {
+  return <StaticIcons.Provider value={icons}>
+    <BrandDirectory.Provider value={brands}><Demo/></BrandDirectory.Provider>
+  </StaticIcons.Provider>;
+}

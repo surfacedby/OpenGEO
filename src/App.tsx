@@ -1,3 +1,4 @@
+import { Loading } from './ui/Loading';
 import { WorkspaceBrands } from './BrandIcon';
 import { ConnectionReview } from "./ConnectionReview";
 import type { ConnectionRevisions } from "../server/contracts";
@@ -314,7 +315,12 @@ export function App() {
     if (!lens) setScope(null);
     setActionView(finding.status === 'done' ? 'done' : 'review'); setPage('Opportunities'); setFocusedFinding(finding.id);
   });
-  if (!setupState) return <div className="startup-state" role="status"><img src="/logo.svg" width="40" height="40" alt="" /><h1>{identity.name}</h1>{error || refreshError ? <><p role="alert">{error || refreshError}</p><button className="secondary" disabled={refreshing} onClick={() => { setError(""); setRefreshError(""); void api("/session").then(result => { if (sessionReady) return refresh(); setSession(result); }).catch((failure) => setError(failure.message)); }}>Try again</button></> : <p>Opening your workspace...</p>}</div>;
+  if (!setupState && !error && !refreshError) return (
+    <div className="workspace-start" role="status">
+      <span className="visually-hidden">Opening your workspace</span>
+    </div>
+  );
+  if (!setupState) return <div className="startup-state" role="status"><img src="/logo.svg" width="40" height="40" alt="" /><h1>{identity.name}</h1><p role="alert">{error || refreshError}</p><button className="secondary" disabled={refreshing} onClick={() => { setError(""); setRefreshError(""); void api("/session").then(result => { if (sessionReady) return refresh(); setSession(result); }).catch((failure) => setError(failure.message)); }}>Try again</button></div>;
   if (page !== "Settings" && (!setupState.completed || !projects.length || newProject || editingSetup || setupState.resume)) return <ConnectionReview.Provider value={connectionRevisions}><Onboarding onEditState={setEditingSetup} projects={projects} connected={connected} profiles={profiles} refresh={refresh} draft={setupState.draft} savedProject={projects.find((project) => project.id === setupState.draft?.projectId)} cancel={projects.length && setupState.completed ? () => { setEditingSetup(false); setNewProject(false); } : undefined} finish={async (project, startVisibility, provider) => { setPreselectedProvider(startVisibility ? provider : undefined); if (startVisibility) setJobDialog("measure"); setEditingSetup(false); setNewProject(false); changePage("Overview"); await loadWebsite(project.id); }} /></ConnectionReview.Provider>;
   const audited = !!w?.presentation.audit.pages, measured = !!w?.metrics.completed;
   const completedCheck = w?.jobs.find(completedBrandMeasurement);
@@ -480,15 +486,12 @@ export function App() {
           {page === "Settings" ? (
             <ConnectionSettings initialWebsite={selected} key={connectionsRequest} onEditState={setEditState} connected={connected} profiles={profiles} run={run} connectionsRequest={connectionsRequest} />
           ) : !w ? (
-            <div className="workspace-loading" role="status" aria-live="polite"><span className="visually-hidden">Loading your workspace</span>
-              <div className="metrics" aria-hidden="true">{[0, 1, 2, 3].map((index) => <div className="metric skeleton" key={index} />)}</div>
-              <div className="panel skeleton tall" aria-hidden="true" />
-            </div>
+            <Loading label="Loading your workspace" shape="summary" />
           ) : (
             <>
               {!lensLoading && measurementBrand && measurementBrand !== p?.brand && (lensPage || page === 'Overview' || page === 'Reports') &&
                 <p role="status" className="measurement-subject">These results measured <strong>{measurementBrand}</strong>. Run a new check to measure {p?.brand}.</p>}
-              {lensLoading ? <div className="workspace-loading" role="status">{topicError ? <p role="alert">{topicError}</p> : <><span className="visually-hidden">Loading this topic</span><div className="panel skeleton tall" aria-hidden="true" /></>}</div>
+              {lensLoading ? <div>{topicError ? <p role="alert">{topicError}</p> : <Loading label="Loading this topic" shape="panel"/>}</div>
               : lens?.measurement && ["Visibility", "Responses", "Sources"].includes(page) ? <MeasurementScope measurement={lens.measurement} observations={lens.observations} missing={lens.metrics.missing} />
               : !lens && w.measurement && ["Visibility", "Responses", "Sources"].includes(page) && <MeasurementScope measurement={w.measurement} observations={w.observations} missing={w.metrics.missing} />}
               {page === "Ask history" && <AskPage projectId={p!.id} version={w.revision} askId={askId} setAskId={setAskId} ask={ask} refresh={refresh} />}

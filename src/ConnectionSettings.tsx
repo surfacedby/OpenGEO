@@ -1,3 +1,4 @@
+import { Loading } from './ui/Loading';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpRight, CalendarClock, Check, Database, KeyRound, Link, Plus, Settings, ShieldCheck, X, LogOut, RefreshCw } from "lucide-react";
 import { api, concealWorkspace } from "./api";
@@ -200,7 +201,7 @@ function MeasurementEstimate({ run, disabled, feedback, edit }: { run: Run; disa
     return () => { stopped = true; };
   }, [attempt, edit.expectedConnections.dataforseo]);
   if (error) return <div role="alert">Couldn’t load the saved estimate. <button className="text-button" onClick={() => setAttempt(a => a + 1)}>Try again</button></div>;
-  if (estimate === null) return <p role="status">Loading saved estimate…</p>;
+  if (estimate === null) return <Loading label="Loading saved estimate" shape="field"/>;
   return <form onSubmit={event => {
     event.preventDefault();
     const amount = Number(new FormData(event.currentTarget).get("estimate"));

@@ -1,8 +1,9 @@
 import { build } from 'vite';
 import tailwind from '@tailwindcss/vite';
-import { mkdirSync, copyFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, copyFileSync, readdirSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 // Deploy a closed list of static files. Never expose the desktop distribution or workspace.
 const output = resolve('release/website');
@@ -55,10 +56,27 @@ writeFileSync(resolve(output, 'contours.svg'), landscape());
 // Bundle only the read-only tour. No client data, service configuration or desktop entry point.
 const result = await build({
   configFile:false, publicDir:false, plugins:[tailwind()], esbuild:{jsx:'automatic'},
-  build:{write:false, rollupOptions:{input:'website/demo.tsx',output:{entryFileNames:'demo.js',assetFileNames:'demo.[ext]'}}},
+  build:{write:false, rollupOptions:{input:'website/client.tsx',output:{entryFileNames:'demo.js',assetFileNames:'demo.[ext]'}}},
 });
 const generated = Array.isArray(result) ? result.flatMap(r => r.output) : result.output;
 if (generated.map(asset => asset.fileName).sort().join(',') !== 'demo.css,demo.js') throw new Error('Unexpected tour bundle');
 for (const file of generated) writeFileSync(resolve(output,file.fileName), file.type === 'chunk' ? file.code : file.source);
 mkdirSync(resolve(output,'platforms'), {recursive:true});
 for (const name of logos) copyFileSync(resolve('public/platforms',name), resolve(output,'platforms',name));
+
+// Render the same React tree as the interactive tour, outside the public asset directory.
+const scratch = mkdtempSync(resolve('release', 'tour-render-'));
+const entry = resolve(scratch, 'render.mjs');
+try {
+  await build({
+    configFile:false, publicDir:false, esbuild:{jsx:'automatic'},
+    build:{ssr:'website/render.tsx', outDir:scratch, rollupOptions:{output:{entryFileNames:'render.mjs',inlineDynamicImports:true}}},
+  });
+  const { overview } = await import(pathToFileURL(entry).href);
+  const template = readFileSync(files['demo.html'], 'utf8');
+  if (!overview || !template.includes('<!--overview-->')) throw new Error('Missing demo content');
+  writeFileSync(resolve(output,'demo.html'), template.replace('<!--overview-->', () => overview));
+} finally {
+  if (readdirSync(scratch).includes('render.mjs')) unlinkSync(entry);
+  rmdirSync(scratch);
+}

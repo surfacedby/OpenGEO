@@ -7,6 +7,7 @@ import "./styles.css";
 import "./workspace.css";
 import "./journey.css";
 import "./ui/layout.css";
+import "./ui/startup.css";
 import { WorkspaceLock } from "./WorkspaceLock";
 import { App } from "./App";
 import { DesktopQuitNotice } from "./DesktopQuitNotice";

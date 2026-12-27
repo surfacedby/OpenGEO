@@ -37,6 +37,8 @@
 }
 </script>
 <meta property="og:image" content="https://ascited.com/demo-preview.webp">
+<link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/inter-bold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/site.css">
 </head>
 <body>
@@ -62,7 +64,11 @@
   <section id="tour" aria-labelledby="tour-label">
     <div class="tour-head">
       <h2 id="tour-label">A look inside</h2>
-      <div id="views" hidden></div>
+      <div id="views">
+        <a href="/demo" aria-current="true">Overview</a>
+        <a href="audit-preview.webp">Pages</a>
+        <a href="provider-preview.webp">Connections</a>
+      </div>
     </div>
     <figure>
       <a id="zoom" href="/demo">

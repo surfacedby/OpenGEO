@@ -1,3 +1,4 @@
+import { Loading } from './ui/Loading';
 import { useReviewedConnection, useConnectionRevisions } from "./ConnectionReview";
 import { useEffect, useRef, useState } from "react";
 import { api, download } from "./api";
@@ -46,7 +47,7 @@ function FindingEvidenceContent({ projectId, findingId }: { projectId: string; f
     }
   }
   return <Disclosure label="Supporting evidence" onOpenChange={open => { if (open && !error) void loadEvidence(); }}>
-    {loading && <p role="status">Loading supporting pages and answers…</p>}
+    {loading && <Loading label="Loading supporting pages and answers…"/>}
     {error && <div><p role="alert">{error}</p><button className="secondary" onClick={() => void loadEvidence()}>Try again</button></div>}
     {evidence && <>
       {evidence.pages.map((page) => <article key={page.id}>
@@ -466,7 +467,7 @@ export function ScheduleControls({ run, connected, initialWebsite, onChanged }: 
     <div className="panel-heading"><h2>Schedules</h2><button className="secondary" disabled={saving || !ready || !projects.length || adding} onClick={openSchedule}><Plus size={15} />Add schedule</button></div>
     <p className="small schedule-intro">Schedules run while {identity.name} is open. If the app was closed, each overdue schedule runs at most once when you reopen it.</p>
     {readFailed ? <div role="alert" className="inline-error">Couldn’t refresh your saved schedules and websites. {scheduleList.error || projectList.error} <button type="button" className="text-button" onClick={() => { scheduleList.retry(); projectList.retry(); }}>Try again</button></div>
-      : !ready ? <p className="panel-padding" role="status">Loading schedules…</p>
+      : !ready ? <Loading label="Loading schedules" shape="rows"/>
       : !projects.length ? <p className="panel-padding">Save a website before scheduling a check.</p>
       : !schedules.length && !adding && <div className="empty"><CalendarClock size={28} /><h3>Schedule your first check</h3><p>Choose a website, task and time. Schedule a website health check or an AI visibility check with a connected provider.</p></div>}
     {schedules.map((entry) => <div className="schedule-row" key={entry.id}>

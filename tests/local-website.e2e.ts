@@ -30,7 +30,21 @@ test('a local-only site keeps its review on Overview, in Pages and across archiv
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     const domain = page.getByRole('textbox', { name: 'Website', exact: true });
     const summary = page.getByRole('heading', { name: 'Your website at a glance' });
-    await page.goto(origin);
+    // Delay real responses to observe first paint and the transition to populated views.
+    async function holdNext(url: RegExp) {
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      await page.route(url, async route => { await held; await route.continue(); }, { times: 1 });
+      return release;
+    }
+    const sessionReady = await holdNext(/\/api\/session$/);
+    try {
+      await page.goto(origin);
+      const startup = page.locator('.workspace-start');
+      await expect(startup).toBeVisible();
+      await expect(startup).toHaveText('Opening your workspace');
+      assert.equal((await startup.locator('.visually-hidden').boundingBox())?.width, 1);
+    } finally { sessionReady(); }
     await domain.fill('https://example.org/docs/intro');
     await button('Save website').click();
     await button('Finish later').click();
@@ -66,8 +80,17 @@ test('a local-only site keeps its review on Overview, in Pages and across archiv
     await button('Show all pages').click();
     await expect(page.locator('.page-title-button')).toHaveCount(2);
     await button('Overview').click();
-    await button('Explore pages').click();
+    const pagesReady = await holdNext(/\/checks\/[^/]+\/pages\?/);
+    const search = page.getByRole('textbox', { name: 'Search audited pages' });
+    let searchY: number;
+    try {
+      await button('Explore pages').click();
+      await expect(page.locator('.page-catalog .loading-rows')).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      searchY = await search.evaluate(input => input.getBoundingClientRect().y);
+    } finally { pagesReady(); }
     await expect(page.locator('.page-title-button')).toHaveCount(2);
+    assert.equal(await search.evaluate(input => input.getBoundingClientRect().y), searchY);
     await expect(page.getByText('Documentation', { exact: true }).first()).toBeVisible();
     await button('Brand').click();
     await button('Archive website').click();

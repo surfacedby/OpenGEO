@@ -1,3 +1,4 @@
+import { Loading } from '../ui/Loading';
 import { useState } from 'react';
 import { LoaderCircle, Search } from 'lucide-react';
 import { markdownHtml } from '../../server/markdown';
@@ -72,7 +73,7 @@ export function AnswerColumn({ row, projectId, brand, domain, reload, askAgain }
 
     {row.state === 'collecting' && <>
       <p className="ask-muted">{row.progress && row.progress !== 'Waiting to start' && row.progress !== 'Starting' ? row.progress + '. ' : ''}The answer appears here when {via(row.provider)} returns it.</p>
-      <div className="ask-skeleton" aria-hidden="true"><span /><span /><span /><span /></div>
+      <Loading label="Collecting the answer"/>
       <button type="button" className="secondary ask-column-action" disabled={busy} onClick={() => void act(() => api('/jobs/' + row.jobId + '/cancel', {}))}>Skip this engine</button>
     </>}
 
