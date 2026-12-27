@@ -1,9 +1,16 @@
+import { build } from 'vite';
+import tailwind from '@tailwindcss/vite';
 import { mkdirSync, copyFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 
 // Deploy a closed list of static files. Never expose the desktop distribution or workspace.
 const output = resolve('release/website');
+const asset = createRequire(import.meta.url).resolve;
 const files = {
+  'demo.html': 'website/demo.html',
+  'robots.txt': 'website/robots.txt',
+  'sitemap.xml': 'website/sitemap.xml',
   'site.css': 'website/site.css',
   'tour.js': 'website/tour.js',
   'audit-preview.webp': 'assets/audit-preview.webp',
@@ -11,14 +18,16 @@ const files = {
   'index.html': 'website/index.html',
   'app-icon.svg': 'assets/app-icon.svg',
   'wordmark.svg': 'assets/wordmark.svg',
-  'workspace-preview.webp': 'assets/workspace-preview.webp',
-  'inter.woff2': 'node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2',
-  'inter-bold.woff2': 'node_modules/@fontsource/inter/files/inter-latin-700-normal.woff2',
+  'demo-preview.webp': 'assets/demo-preview.webp',
+  'inter.woff2': asset('@fontsource/inter/files/inter-latin-400-normal.woff2'),
+  'inter-bold.woff2': asset('@fontsource/inter/files/inter-latin-700-normal.woff2'),
   'Inter-OFL.txt': 'assets/Inter-OFL.txt',
 };
+const logos = readdirSync('public/platforms').filter(name => /^[a-z][a-z0-9_]*\.svg$/.test(name));
 mkdirSync(output, { recursive: true });
 for (const item of readdirSync(output, { withFileTypes: true })) {
-  if (!item.isFile() || (!Object.hasOwn(files, item.name) && item.name !== 'contours.svg')) throw new Error('Unexpected website asset: ' + item.name);
+  if (item.isDirectory() && item.name === 'platforms' && readdirSync(resolve(output,item.name), {withFileTypes:true}).every(f => f.isFile() && logos.includes(f.name))) continue;
+  if (!item.isFile() || (!Object.hasOwn(files, item.name) && !['contours.svg','demo.js','demo.css'].includes(item.name))) throw new Error('Unexpected website asset: ' + item.name);
 }
 for (const [file, source] of Object.entries(files)) copyFileSync(source, resolve(output, file));
 
@@ -42,3 +51,14 @@ function landscape() {
     art + '<linearGradient id="shade" x2="0" y2="1"><stop stop-color="#023b32" stop-opacity="0"/><stop offset="1" stop-color="#023b32"/></linearGradient><path fill="url(#shade)" d="M0 445H1440V540H0Z"/></svg>';
 }
 writeFileSync(resolve(output, 'contours.svg'), landscape());
+
+// Bundle only the read-only tour. No client data, service configuration or desktop entry point.
+const result = await build({
+  configFile:false, publicDir:false, plugins:[tailwind()], esbuild:{jsx:'automatic'},
+  build:{write:false, rollupOptions:{input:'website/demo.tsx',output:{entryFileNames:'demo.js',assetFileNames:'demo.[ext]'}}},
+});
+const generated = Array.isArray(result) ? result.flatMap(r => r.output) : result.output;
+if (generated.map(asset => asset.fileName).sort().join(',') !== 'demo.css,demo.js') throw new Error('Unexpected tour bundle');
+for (const file of generated) writeFileSync(resolve(output,file.fileName), file.type === 'chunk' ? file.code : file.source);
+mkdirSync(resolve(output,'platforms'), {recursive:true});
+for (const name of logos) copyFileSync(resolve('public/platforms',name), resolve(output,'platforms',name));

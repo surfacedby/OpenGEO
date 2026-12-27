@@ -11,9 +11,9 @@ AsCited is a free, open-source app by [SurfacedBy](https://surfacedby.com). Your
 
 [Download for Windows or Mac](#download) | [Getting started](docs/getting-started.md) | [Connections](docs/connections.md) | [Self-hosting](docs/distribution.md#docker)
 
-![AsCited Overview showing the title, description and structured data checks for example.com](assets/workspace-preview.webp)
+[![AsCited interactive demo showing a month of recommendations, citations and competitor comparisons](assets/demo-preview.webp)](https://ascited.com/demo)
 
-*Preview of the next Overview. This check of example.com found four things to review before connecting an AI account.*
+[Try the interactive demo](https://ascited.com/demo) to explore 20 questions across nine engines. The figures are illustrative. Available engines depend on your connection.
 
 ## What you can do
 

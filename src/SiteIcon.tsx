@@ -7,14 +7,14 @@ export function SiteIcon({
   domain,
   size = 24,
 }: {
-  projectId: string;
+  projectId?: string;
   domain: string;
   size?: number;
 }) {
   return <SiteImage key={projectId + ':' + domain} projectId={projectId} domain={domain} size={size} />;
 }
 
-function SiteImage({ projectId, domain, size }: { projectId: string; domain: string; size: number }) {
+function SiteImage({ projectId, domain, size }: { projectId?: string; domain: string; size: number }) {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   return (
@@ -24,7 +24,7 @@ function SiteImage({ projectId, domain, size }: { projectId: string; domain: str
       aria-hidden="true"
       data-initial={loaded ? undefined : domain.replace(/^www\./, '').slice(0, 1).toUpperCase()}
     >
-      {!failed && (
+      {projectId && !failed && (
         <img
           src={`/api/projects/${encodeURIComponent(projectId)}/site-icon?domain=${encodeURIComponent(domain)}`}
           alt=""

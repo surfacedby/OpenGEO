@@ -10,7 +10,7 @@ export const displayPlatformKey = (platform: string) => platform === 'google_ai_
 /** Branding is a display fallback for saved answers, never an availability list. */
 export function platformName(platform: string) {
   const names: Record<string, string> = { chatgpt: 'ChatGPT', gemini: 'Gemini', perplexity: 'Perplexity',
-    ai_mode: 'Google AI Mode', google_ai_overview: 'Google AI Overview',
+    ai_mode: 'Google AI Mode', google_ai_overview: 'Google AI Overview', meta_ai: 'Meta AI',
     claude: 'Claude', grok: 'Grok', deepseek: 'DeepSeek', copilot: 'Copilot', openrouter: 'OpenRouter' };
   const display = displayPlatformKey(platform);
   return Object.hasOwn(names, display) ? names[display] : platform.replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase());

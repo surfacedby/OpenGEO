@@ -10,7 +10,7 @@ export function ProviderIcon({ provider, size = 22 }: { provider: string; size?:
   if (provider === "chatgpt" || provider === "chat_gpt" || provider.startsWith("openai/")) return <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={marks.openai} /></svg>;
   if (provider === "dataforseo") return <ChartNoAxesCombined size={size} aria-hidden="true" />;
   if (provider === "openrouter") return <Network size={size} aria-hidden="true" />;
-  if (["gemini", "perplexity", "claude", "ai_mode", "google_ai_mode", "grok", "deepseek"].includes(provider)) return <img src={"/platforms/" + (provider === "google_ai_mode" ? "ai_mode" : provider) + ".svg"} width={size} height={size} alt="" aria-hidden="true" />;
+  if (["gemini", "perplexity", "claude", "ai_mode", "google_ai_mode", "grok", "deepseek", "meta_ai", "google_ai_overview"].includes(provider)) return <img src={"/platforms/" + (provider === "google_ai_mode" ? "ai_mode" : provider) + ".svg"} width={size} height={size} alt="" aria-hidden="true" />;
   return <Blocks size={size} aria-hidden="true" />;
 }
 export function Capabilities({ provider, consoleContent = false }: { provider: Provider; consoleContent?: boolean }) {

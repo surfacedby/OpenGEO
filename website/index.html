@@ -3,16 +3,45 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AsCited by SurfacedBy | Open-source AI visibility</title>
-<meta name="description" content="Find out when AI recommends your business, who it picks instead and which pages it cites. Free, open-source software for Windows, Mac and Docker.">
+<title>AsCited | Open-source AI visibility tracker</title>
+<meta name="description" content="Track how often AI recommends your brand, compare competitors and see which pages get cited. Free and open source for Windows, Mac and Docker.">
 <link rel="canonical" href="https://ascited.com/">
 <link rel="icon" href="/app-icon.svg">
-<meta property="og:image" content="https://ascited.com/workspace-preview.webp">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="AsCited">
+<meta property="og:url" content="https://ascited.com/">
+<meta property="og:title" content="Does AI recommend your business?">
+<meta property="og:description" content="Compare recommendations, citations and competitors across AI search engines with AsCited. Free and open source.">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:image:alt" content="AsCited interactive demo with illustrative results">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite", "@id": "https://ascited.com/#site",
+      "name": "AsCited", "url": "https://ascited.com/", "inLanguage": "en"
+    },
+    {
+      "@type": "SoftwareApplication", "@id": "https://ascited.com/#app",
+      "name": "AsCited", "url": "https://ascited.com/",
+      "description": "Open-source AI visibility tracker for brand recommendations, competitor comparisons and citations.",
+      "applicationCategory": "BusinessApplication", "operatingSystem": ["Windows", "macOS", "Linux (Docker)"],
+      "publisher": {"@type":"Organization","name":"SurfacedBy","url":"https://surfacedby.com/"},
+      "image": "https://ascited.com/app-icon.svg", "screenshot": "https://ascited.com/demo-preview.webp",
+      "downloadUrl": "https://github.com/surfacedby/AsCited/releases",
+      "license": "https://github.com/surfacedby/AsCited/blob/master/LICENSE",
+      "isAccessibleForFree": true, "offers": {"@type":"Offer","price":"0","priceCurrency":"USD"}
+    }
+  ]
+}
+</script>
+<meta property="og:image" content="https://ascited.com/demo-preview.webp">
 <link rel="stylesheet" href="/site.css">
 </head>
 <body>
 <header>
-  <img src="wordmark.svg" alt="AsCited" width="148">
+  <img src="wordmark.svg" alt="AsCited" width="148" height="30">
   <nav aria-label="Main"><a href="#tour">Product tour</a><a href="https://github.com/surfacedby/AsCited/blob/develop/docs/getting-started.md">Guide</a>
     <a class="source" href="https://github.com/surfacedby/AsCited">GitHub <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
   </nav>
@@ -20,12 +49,12 @@
 <main>
   <div class="landscape">
     <div class="intro">
-      <p class="edition">Open-source AI visibility by <a href="https://surfacedby.com">SurfacedBy</a></p>
+      <p class="edition">Open-source AI visibility tracker by <a href="https://surfacedby.com">SurfacedBy</a></p>
       <h1>Does AI recommend<br><em>your business?</em></h1>
-      <p class="lead">Ask what your customers ask. See who gets recommended, which pages get cited and where you can win the next mention.</p>
+      <p class="lead">See when AI names your brand, recommends a competitor or cites your website. Track the same questions over time.</p>
       <div class="actions">
         <a class="button" href="#download"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Get AsCited</a>
-        <a class="button outline" href="#tour">Explore the app <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></a>
+        <a class="button outline" href="/demo">Try the demo <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
       </div>
       <small>Free to install · Windows, Mac and Docker</small>
     </div>
@@ -36,14 +65,14 @@
       <div id="views" hidden></div>
     </div>
     <figure>
-      <a id="zoom" href="workspace-preview.webp" target="_blank" rel="noopener">
-        <img id="screen" src="workspace-preview.webp" alt="Website overview after checking example.com">
+      <a id="zoom" href="/demo">
+        <img id="screen" width="2040" height="1329" src="demo-preview.webp" alt="AsCited interactive demo comparing brand recommendations across nine engines">
       </a>
-      <figcaption aria-live="polite" id="caption">Preview the next Overview. Go from a missing description to the exact pages that need one.</figcaption>
+      <figcaption aria-live="polite" id="caption">Explore 20 questions across nine engines in the interactive demo. All figures are illustrative.</figcaption>
     </figure>
   </section>
   <section class="explain" aria-labelledby="why">
-    <div><p class="edition">Inside an AI answer</p><h2 id="why">A mention is only<br><em>the beginning.</em></h2></div>
+    <div><p class="edition">Inside an AI answer</p><h2 id="why">A mention is only<br><em>the beginning.</em></h2><p class="engines">Explore ChatGPT, Perplexity, Claude, Gemini, Grok, DeepSeek, Meta AI, Google AI Mode and Google AI Overviews in the <a href="/demo">demo</a>. Availability in the app depends on your connection.</p></div>
     <div class="points">
       <article><span>01</span><div><h3>Who made the shortlist?</h3><p>Compare answers to the same question. See when AI recommends you, when it just mentions you and which competitors it suggests instead.</p></div></article>
       <article><span>02</span><div><h3>Which pages did it cite?</h3><p>Follow a citation back to a review, a guide or your own website. Open the answer to see exactly what the source supported.</p></div></article>

@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ChevronRight, Info } from 'lucide-react';
 import type { PublicObservation as Answer } from '../server/public-results';
 import type { HistoryPoint } from '../server/presentation';
 import { availableMeasures, brandHistory, matching, measures, previousCheck, peerRate, type Measure } from './visibility-model';
+import { answerGroups } from './answer-groups';
 import { dateTime, shortDate } from './format';
 import { useApiResource } from './useApiResource';
 import { Dialog } from './ui/Dialog';
@@ -39,13 +40,23 @@ function series(points: HistoryPoint[], metric: Measure) {
   return {line, fill};
 }
 
-export function CheckTrend({ rows, history, projectId, measurementId, selected, select, open }: {
-  rows: Answer[]; history: HistoryPoint[]; projectId: string; measurementId?: string;
+export function CheckTrend({ openCheck, rows, history, projectId, measurementId, selected, select, open }: {
+  openCheck?(jobId: string): void;
+  rows: Answer[]; history: HistoryPoint[]; projectId?: string; measurementId?: string;
   selected: Measure; select(key: Measure): void; open(rows: Answer[], label: string): void;
 }) {
   const id = useId();
-  const [compare, setCompare] = useState(false);
-  const [limit, setLimit] = useState(16);
+  const [compare, setCompare] = useState(true);
+  const [requestedLimit, setLimit] = useState<number>();
+  const [compact, setCompact] = useState(false);
+  useLayoutEffect(() => {
+    const media = window.matchMedia('(max-width: 500px)');
+    const update = () => setCompact(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  const limit = requestedLimit ?? (compact ? 8 : 16);
   const [highlight, setHighlight] = useState<string>();
   const [detail, setDetail] = useState<HistoryPoint>();
   const options = availableMeasures(rows);
@@ -75,6 +86,9 @@ export function CheckTrend({ rows, history, projectId, measurementId, selected, 
           count - Math.round(previous[key] * previous.collected / 100) : null;
         return <button key={key} aria-pressed={selected === key} onClick={() => select(key)}>
           <span>{measures[key].name}</span>
+          {trend && points.filter(p => p[key] != null).length >= 2 && <svg className="mini-series" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <path d={series(points,key).line} fill="none" stroke="currentColor" strokeWidth="1.6" vectorEffect="non-scaling-stroke"/>
+          </svg>}
           <strong>{rate(count * 100 / rows.length)}
             {delta !== null && delta !== 0 && <small className={delta > 0 ? 'positive' : 'negative'}>
               {delta > 0 ? <ArrowUp size={13} /> : <ArrowDown size={13} />}{Math.abs(delta)} {Math.abs(delta) === 1 ? 'answer' : 'answers'}
@@ -92,13 +106,13 @@ export function CheckTrend({ rows, history, projectId, measurementId, selected, 
         {[8,16,32].filter(n => n === 8 || end >= n/2).map(n => <option key={n} value={n}>Last {Math.min(n, end+1)} checks</option>)}
       </select> : null}
     </div>
-    {lines ? <div className="trend-window" ref={chart}><div className="trend-plot" style={{ minWidth: (points.length - 1) * 28 }} onMouseLeave={() => setHighlight(undefined)}>
+    {lines ? <div className="trend-window" ref={chart}><div className="trend-plot" style={{ minWidth: (points.length - 1) * 24 }} onMouseLeave={() => setHighlight(undefined)}>
       {[0,25,50,75,100].map(n => <span className="trend-grid" key={n} style={{bottom:n+'%'}}><span>{n}%</span></span>)}
       <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
-        <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop stopColor="currentColor" stopOpacity=".22"/><stop offset="1" stopColor="currentColor" stopOpacity=".015"/></linearGradient></defs>
+        <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop stopColor="currentColor" stopOpacity=".29"/><stop offset="1" stopColor="currentColor" stopOpacity=".015"/></linearGradient></defs>
         <path d={lines.fill} fill={'url(#'+id+')'} />
-        {compare && <path d={series(compared,second).line} stroke="var(--teal)" strokeWidth="2" vectorEffect="non-scaling-stroke" fill="none" />}
-        <path d={lines.line} stroke="currentColor" strokeWidth="2.8" vectorEffect="non-scaling-stroke" fill="none" />
+        {compare && <path d={series(compared,second).line} stroke="var(--violet)" strokeDasharray="5 4" strokeWidth="2" vectorEffect="non-scaling-stroke" fill="none" />}
+        <path d={lines.line} stroke="currentColor" strokeWidth="3" vectorEffect="non-scaling-stroke" fill="none" />
       </svg>
       {points.map((p,i) => {
         const left = 100*i/(points.length - 1) + '%';
@@ -108,21 +122,21 @@ export function CheckTrend({ rows, history, projectId, measurementId, selected, 
           {compare && other != null && <i style={{bottom: other + '%'}} />}
           <button style={{bottom: value == null ? '50%' : value + '%'}} aria-label={dateTime(p.at) + ', ' + label + ' · ' + reading + '. Read answers'}
             onMouseEnter={() => setHighlight(p.jobId)} onFocus={() => setHighlight(p.jobId)} onBlur={() => setHighlight(undefined)}
-            onClick={() => setDetail(p)}>{value == null ? <Info size={15}/> : <i />}</button>
-          {(i === points.length - 1 || (i % Math.ceil((points.length - 1) / 4) === 0 && points.length - 1 - i >= (points.length - 1)/6)) && <span>{shortDate(p.at)}</span>}
+            onClick={() => openCheck ? openCheck(p.jobId) : setDetail(p)}>{value == null ? <Info size={15}/> : <i />}</button>
+          {(i === points.length - 1 || (i % Math.ceil((points.length - 1) / (points.length <= 8 ? 3 : 4)) === 0 && points.length - 1 - i >= (points.length - 1)/6)) && <span>{shortDate(p.at)}</span>}
         </div>;
       })}
     </div>
-      {active && <output>{dateTime(active.at)} · {label} {active[selected] == null ? 'unavailable' : rate(active[selected])}
-        {compare && active[second] != null && ' · ' + secondName + ' ' + rate(active[second])}</output>}
+      {active && <div className="trend-tooltip"><output>{dateTime(active.at)} · {label} {active[selected] == null ? 'unavailable' : rate(active[selected])}
+        {compare && active[second] != null && ' · ' + secondName + ' ' + rate(active[second])}</output></div>}
     </div> : <div className="trend-breakdown">
-      {rows.slice(0,6).map((row, i) => <button key={row.id} onClick={() => open([row], row.prompt)}>
-        <span>{i + 1}</span><span>{row.prompt}</span><strong className={row[measures[selected].field] ? 'hit' : ''}>{row[measures[selected].field] ? 'Yes' : 'No'}</strong><ChevronRight size={14} />
+      {[...answerGroups(rows,'prompt')].slice(0,6).map(([prompt, group], i) => <button key={prompt} onClick={() => open(group, prompt)}>
+        <span>{i + 1}</span><span>{prompt}</span><strong className={matching(group,selected).length ? 'hit' : ''}>{matching(group,selected).length} of {group.length}</strong><ChevronRight size={14} />
       </button>)}
     </div>}
     <div className="trend-foot"><span>{measures[selected].explanation}</span>
       <button className="text-button" onClick={() => open(hits.length ? hits : rows, hits.length ? label : 'All answers')}>Read {hits.length || rows.length} {(hits.length || rows.length) === 1 ? 'answer' : 'answers'} <ChevronRight size={14} /></button>
     </div>
-    {detail && <HistoryAnswers point={detail} projectId={projectId} close={() => setDetail(undefined)} />}
+    {detail && projectId && <HistoryAnswers point={detail} projectId={projectId} close={() => setDetail(undefined)} />}
   </section>;
 }

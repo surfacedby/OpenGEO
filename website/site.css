@@ -38,7 +38,9 @@ button{cursor:pointer;background:transparent;border:0;color:#e4f6ec;border-radiu
 button:hover{background:#18574a}
 button[aria-pressed=true]{background:#c0facf;color:var(--ink)}
 #zoom{display:block;background:white;border-radius:15px;overflow:hidden;cursor:zoom-in}
-#screen{display:block;width:100%}
+.engines{max-width:43ch;color:var(--muted)}
+#zoom[href="/demo"]{cursor:pointer}
+#screen{display:block;width:100%;height:auto}
 figcaption{color:#dcf4e9;margin:23px auto 0;text-align:center;max-width:62ch;text-wrap:balance}
 .explain{display:grid;grid-template-columns:1fr 1.12fr;gap:7%;padding:clamp(65px,8vw,122px) 0}
 .explain h2,#download h2{font-size:clamp(40px,4.25vw,63px);letter-spacing:-.065em;line-height:1.08;margin:20px 0}

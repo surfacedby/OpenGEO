@@ -2,22 +2,26 @@ import { answerMatches } from './answer-groups';
 import { displayPlatformKey } from '../server/platforms.js';
 import { useState } from 'react';
 import { analysisInProgress } from '../server/portable-results';
-import { ArrowRight, ChevronRight, Lightbulb, MessagesSquare, Quote } from 'lucide-react';
+import { ArrowRight, ChevronRight, Lightbulb, Quote } from 'lucide-react';
 import type { Presentation } from '../server/presentation';
 import type { Finding, Job, Project } from '../server/contracts';
 import type { PublicObservation as Answer } from '../server/public-results';
 import { availableMeasures, groupAnswers, matching, measures, type Measure } from './visibility-model';
 import { OverviewDecisions } from './OverviewDecisions';
+import { EngineRates } from './EngineRates';
 import { CheckTrend } from './CheckTrend';
 import { platformLabel, ProviderIcon } from './provider-ui';
 import { SiteIcon } from './SiteIcon';
 import './overview.css';
 
-type Snapshot = { project: Project; presentation: Presentation; observations: Answer[]; measurementId?: string };
-type Dashboard = Snapshot & {
-  next?: Finding; active?: Job; pausedAnalysis?: Job; analyzing: boolean; openAction(finding: Finding): void;
+type Snapshot = { project: Pick<Project, 'brand' | 'topics'>; presentation: Pick<Presentation, 'history' | 'domains'>; observations: Answer[]; measurementId?: string };
+type Dashboard = Snapshot & (
+  { project: Project; openCheck?: never } |
+  { project: Snapshot['project'] & {id?: never}; openCheck(jobId: string): void }
+) & {
+  active?: Job; pausedAnalysis?: Job; analyzing: boolean;
   evidence(ids: string[], label: string): void; visit(page: string): void;
-};
+} & ({ next?: Finding; openAction(finding: Finding): void } | { next?: never; openAction?: never });
 
 export function overviewCaption(rows: Answer[], missing: number, collecting: boolean) {
   const n = new Set(rows.map(r => r.prompt)).size;
@@ -64,25 +68,26 @@ export function OverviewSummary(props: Dashboard) {
   const {groups, byTopic} = groupAnswers(observations, project.topics);
   const platforms = [...new Set(observations.map(r => displayPlatformKey(r.platform)))];
   const metric = measures[selected].name;
+  const priority = props.active || props.pausedAnalysis || props.analyzing || props.next;
   return <div className="overview-grid">
-    <CheckTrend rows={observations} history={presentation.history} measurementId={measurementId} projectId={project.id} open={open} selected={selected} select={select} />
-    <NextStep {...props} />
-    <OverviewDecisions observations={observations} brand={project.brand} evidence={evidence} visit={visit} />
+    {priority && <NextStep {...props} />}
+    <CheckTrend openCheck={props.openCheck} rows={observations} history={presentation.history} measurementId={measurementId} projectId={project.id} open={open} selected={selected} select={select} />
+    <EngineRates rows={observations} selected={selected} open={open} />
     <section className="studio-panel topic-heatmap">
       <header><h2>{metric} by {byTopic ? 'topic' : 'prompt'}</h2>
         <button className="text-button" aria-label="Manage prompts" onClick={() => visit('Prompts')}>Prompts <ArrowRight size={14} /></button></header>
-      <div className="heat-scroll">
-        <table><thead><tr><th>{byTopic ? 'Topic or prompt' : 'Prompt'}</th>
-          {platforms.map(platform => <th key={platform}><span><ProviderIcon provider={platform} size={14} />{platformLabel(platform)}</span></th>)}
+      <div className="heat-scroll" data-dense={platforms.length > 4}>
+        <table aria-label={metric + " by question and engine"}><thead><tr><th>{byTopic ? 'Topic / prompt' : 'Prompt'}</th>
+          {platforms.map(platform => <th key={platform} scope="col" title={platformLabel(platform)} aria-label={platformLabel(platform)}><span><ProviderIcon provider={platform} size={16} />{platforms.length < 5 && platformLabel(platform)}</span></th>)}
           <th>Total</th></tr></thead>
           <tbody>{groups.slice(0, expanded ? groups.length : 5).map(({name,rows},i) => <tr key={i}>
-            <th scope="row"><button onClick={() => open(rows,name)}><MessagesSquare size={14} /><span>{name}</span></button></th>
+            <th scope="row"><button onClick={() => open(rows,name)}><span>{name}</span></button></th>
             {platforms.map(platform => {
               const cell = rows.filter(r => displayPlatformKey(r.platform) === platform);
               const count = matching(cell,selected).length;
               return <td key={platform} data-platform={platformLabel(platform)}>{cell.length ?
                 <button data-tone={Math.ceil(count * 4 / cell.length)} aria-label={name + ', ' + platformLabel(platform) + ', ' + metric + ' in ' + count + ' of ' + cell.length + ' answers'}
-                  onClick={() => open(cell, name + ' · ' + platformLabel(platform))}>{count}/{cell.length}</button> : <span aria-label="No answers">—</span>}</td>;
+                  onClick={() => open(cell, name + ' · ' + platformLabel(platform))}><span className="cell-brand"><ProviderIcon provider={platform} size={15}/></span>{count}/{cell.length}</button> : <span aria-label="No answers">—</span>}</td>;
             })}
             <td data-platform="Total">{Math.round(matching(rows, selected).length * 100 / rows.length)}%</td>
           </tr>)}</tbody>
@@ -90,6 +95,7 @@ export function OverviewSummary(props: Dashboard) {
       </div>
       {groups.length > 5 && <button className="text-button" onClick={() => setExpanded(v => !v)}>{expanded ? 'Show less' : 'Show all ' + groups.length}</button>}
     </section>
+    <OverviewDecisions observations={observations} brand={project.brand} evidence={evidence} visit={visit} />
     <section className="studio-panel top-sources">
       <header><h2>Most cited websites</h2><button className="text-button" onClick={() => visit('Sources')}>All sources <ArrowRight size={14}/></button></header>
       {presentation.domains.slice(0,5).map(source => <button key={source.key} onClick={() => evidence(source.observationIds,source.label)}>
@@ -99,5 +105,6 @@ export function OverviewSummary(props: Dashboard) {
       </button>)}
       {!presentation.domains.length && <p>No website links appeared in these answers.</p>}
     </section>
+    {!priority && !observations.some(row => answerMatches(row, "absent")) && <NextStep {...props} />}
   </div>;
 }

@@ -24,9 +24,20 @@ export function OverviewDecisions({ observations, brand, evidence, visit }: Prop
   if (!peers.length && !gaps.length) return null;
   const total = observations.length;
   const own = observations.filter(row => row.explicitRecommendation).map(row => row.id);
+  const ranks = [own.length, ...peers.map(peer => peer.ids.length)].sort((a,b) => b-a);
   const plural = (n: number) => n.toLocaleString() + (n === 1 ? ' answer' : ' answers');
-  return <div className="overview-decisions">
-    {gaps.length > 0 && <section className="studio-panel question-openings">
+  return <>
+    {peers.length > 0 && <section className="studio-panel overview-list pick-rates">
+      <header><h2>Recommended brands</h2><button className="text-button" onClick={() => visit('Competitors')}>Compare <ArrowRight size={14}/></button></header>
+      <p>Share of {plural(total)} that picked each brand.</p>
+      {[{ name: brand, ids: own, ownBrand: true }, ...peers.slice(0,4).map(peer => ({...peer, ownBrand: false}))].sort((a,b) => b.ids.length - a.ids.length).map(({name, ids, ownBrand}, index) => {
+        const row = <><small>{ranks.indexOf(ids.length)+1}</small><strong>{name}{ownBrand && <small> · You</small>}</strong><span className="coverage-track"><span style={{width: ids.length * 100 / total + '%'}}/></span>
+          <span title={plural(ids.length)}>{Math.round(ids.length * 100 / total)}%</span>{!!ids.length && <ChevronRight size={15}/>}</>;
+        return ids.length ? <button data-peer={!ownBrand} key={name} title={name + " · " + plural(ids.length)} onClick={() => evidence(ids, 'Recommended · ' + name)}>{row}</button>
+          : <div key={index}>{row}</div>;
+      })}
+    </section>}
+    {gaps.length > 0 && <section className="studio-panel overview-list question-openings">
       <header><h2>Where you’re missing</h2><button className="text-button" onClick={() => visit('Prompts')}>View prompts <ArrowRight size={14}/></button></header>
       <p>None of the saved answers to these questions mentioned or linked to {brand}.</p>
       {gaps.slice(0,4).map(({prompt, ids, choices}) =>
@@ -37,15 +48,5 @@ export function OverviewDecisions({ observations, brand, evidence, visit }: Prop
         </button>)}
       {gaps.length > 4 && <button className="text-button" onClick={() => evidence(gaps.flatMap(row => row.ids), 'Prompts with no brand mentions')}>Read answers for all {gaps.length} prompts <ArrowRight size={15}/></button>}
     </section>}
-    {peers.length > 0 && <section className="studio-panel pick-rates">
-      <header><h2>Who gets recommended</h2><button className="text-button" onClick={() => visit('Competitors')}>Compare <ArrowRight size={14}/></button></header>
-      <p>Across {plural(total)}. One answer can recommend several options.</p>
-      {[{ name: brand, ids: own }, ...peers.slice(0,4)].map(({name, ids}, index) => {
-        const row = <><strong>{name}{!index && <small> You</small>}</strong><span className="coverage-track"><span style={{width: ids.length * 100 / total + '%'}}/></span>
-          <span>{ids.length} of {total}</span>{!!ids.length && <ChevronRight size={15}/>}</>;
-        return ids.length ? <button data-peer={index > 0} key={index} onClick={() => evidence(ids, 'Recommended · ' + name)}>{row}</button>
-          : <div key={index}>{row}</div>;
-      })}
-    </section>}
-  </div>;
+  </>;
 }

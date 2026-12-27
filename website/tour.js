@@ -1,5 +1,5 @@
 const views = [
-  ['Overview', 'workspace-preview.webp', 'Website overview after checking example.com', 'Preview the next Overview. Go from a missing description to the exact pages that need one.'],
+  ['Overview', 'demo-preview.webp', 'AsCited interactive demo comparing brand recommendations across nine engines', 'Explore 20 questions across nine engines in the interactive demo. All figures are illustrative.'],
   ['Pages', 'audit-preview.webp', 'The Pages screen showing checks for example.com', 'Inspect a page to see its headings, search settings and the changes worth reviewing.'],
   ['Connections', 'provider-preview.webp', 'AsCited connection settings', 'Connect the services you use once. They’re available across all your websites.'],
 ];
@@ -21,7 +21,8 @@ async function show(index) {
     return;
   }
   if (selection !== request) return;
-  screen.src = zoom.href = file;
+  screen.src = file;
+  zoom.href = index === 0 ? '/demo' : file;
   screen.alt = description;
   caption.textContent = copy;
   Array.from(controls.children).forEach((button, i) => button.setAttribute('aria-pressed', String(index === i)));
