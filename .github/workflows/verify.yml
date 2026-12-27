@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   keychain:
-    if: github.repository == 'surfacedby/OpenGEO' && github.ref == 'refs/heads/master'
+    if: github.repository == 'surfacedby/AsCited' && github.ref == 'refs/heads/master'
     strategy:
       fail-fast: false
       matrix:
@@ -30,7 +30,7 @@ jobs:
 
   application:
     needs: keychain
-    if: github.repository == 'surfacedby/OpenGEO' && github.ref == 'refs/heads/master'
+    if: github.repository == 'surfacedby/AsCited' && github.ref == 'refs/heads/master'
     strategy:
       fail-fast: false
       matrix:

@@ -18,21 +18,21 @@ out = Path(os.environ['RUNNER_TEMP']) / ('release-' + target)
 out.mkdir()
 version = json.loads((root / 'package.json').read_text())['version']
 suffix = '.exe' if target.startswith('windows') else '.dmg'
-name = 'OpenGEO-' + version + '-' + target + suffix
+name = 'AsCited-' + version + '-' + target + suffix
 candidate = out / name
 build = root / 'release' / ('candidate' if suffix == '.exe' else 'mac-sealed')
 files = list(build.glob('*' + suffix))
 assert len(files) == 1
 shutil.copyfile(files[0], candidate)
 # Pin the last published installers so upgrade checks exercise the exact builds users received.
-previous_version = '0.1.0-beta.13'
+previous_version = '0.1.0-beta.14'
 old_hash = {
-    'windows-x64': 'befb938c1f9d9234fe157a985138311a144b093cbc8012b7eccc61983786115b',
-    'macos-arm64': '44ff899171f51ee11f1e71f7bff4cb70ee895d013f0336ce8ce517d235841d6d',
-    'macos-x64': '93afd7dfc5c28af70b4d2eb8df0886e97fc38c4453df84cd7b66bc9442db4fcf',
+    'windows-x64': 'dc004624a46495e45bf3f19b79b82672f3f568dc7a3cace14dbc1f3bb12a88d7',
+    'macos-arm64': '2c1af25a547ee0e4a85a9ef7ce81fbfaedc817c70bfaa5a778c36968b48344ee',
+    'macos-x64': '593c8f21a3ea242034fb1512bf491979f3d0a6c32806e9a8f05657c67853693a',
 }[target]
 previous = out / ('previous' + suffix)
-download_public(f'https://github.com/surfacedby/OpenGEO/releases/download/v{previous_version}/OpenGEO-{previous_version}-{target}{suffix}', previous, old_hash)
+download_public(f'https://github.com/surfacedby/AsCited/releases/download/v{previous_version}/OpenGEO-{previous_version}-{target}{suffix}', previous, old_hash)
 profile = out / 'upgrade-profile'
 profile.mkdir()
 receipt = out / 'upgrade-workspace.json'
@@ -42,26 +42,27 @@ signatures = {}
 
 
 def install(installer):
+    product = 'OpenGEO' if installer == previous else 'AsCited'
     if suffix == '.exe':
         # NSIS requires /D as the final argument, without embedded quotes.
         subprocess.run([str(installer), '/S', '/D=' + str(installation)], check=True, timeout=180)
-        assert (installation / 'OpenGEO.exe').is_file()
-        return installation / 'OpenGEO.exe'
+        assert (installation / f'{product}.exe').is_file()
+        return installation / f'{product}.exe'
     attached = plistlib.loads(subprocess.check_output(['hdiutil', 'attach', '-readonly', '-nobrowse', '-plist', str(installer)]))
     mounts = [Path(row['mount-point']) for row in attached['system-entities'] if 'mount-point' in row]
     assert len(mounts) == 1
     mount = mounts[0]
     try:
-        app = installation / 'OpenGEO.app'
+        app = installation / f'{product}.app'
         if app.exists():
             shutil.rmtree(app)
         installation.mkdir(exist_ok=True)
-        before = inventory(mount / 'OpenGEO.app')
-        subprocess.run(['ditto', str(mount / 'OpenGEO.app'), str(app)], check=True)
+        before = inventory(mount / f'{product}.app')
+        subprocess.run(['ditto', str(mount / f'{product}.app'), str(app)], check=True)
         assert before == inventory(app)
     finally:
         subprocess.run(['hdiutil', 'detach', str(mount)], check=True)
-    return app / 'Contents/MacOS/OpenGEO'
+    return app / 'Contents/MacOS' / product
 
 
 def smoke(executable, phase=None, label=None):
@@ -82,10 +83,11 @@ if suffix == '.dmg':
     # Fresh startup uses the normal runner Keychain. The upgrade's synthetic value
     # uses a separate owner-authorized Keychain because ad hoc code updates need consent.
     executable = install(candidate)
-    built_app = build / ('mac-arm64' if target.endswith('arm64') else 'mac') / 'OpenGEO.app'
-    assert inventory(built_app) == inventory(installation / 'OpenGEO.app'), 'Consent must bind the exact mounted installer code'
-    subprocess.run(['codesign', '--verify', '--deep', '--strict', str(installation / 'OpenGEO.app')], check=True, timeout=30)
+    built_app = build / ('mac-arm64' if target.endswith('arm64') else 'mac') / 'AsCited.app'
+    assert inventory(built_app) == inventory(installation / 'AsCited.app'), 'Consent must bind the exact mounted installer code'
+    subprocess.run(['codesign', '--verify', '--deep', '--strict', str(installation / 'AsCited.app')], check=True, timeout=30)
     smoke(executable)
+    shutil.rmtree(installation / 'AsCited.app')
     old_executable = install(previous)
     controller = out / 'keychain-fixture'
     subprocess.run(['clang', '-fobjc-arc', '-framework', 'Foundation', '-framework', 'Security', 'scripts/mac-keychain-fixture.m', '-o', str(controller)], check=True, timeout=60)
@@ -94,6 +96,7 @@ if suffix == '.dmg':
         smoke(old_executable, 'seed')
         executable = install(candidate)
         smoke(executable, 'verify')
+        shutil.rmtree(installation / 'OpenGEO.app')
     finally:
         if (out / 'keychain-state.json').exists():
             subprocess.run([str(controller), 'cleanup', str(out)], check=True, timeout=30)
@@ -115,7 +118,7 @@ if suffix == '.exe':
     actual = inventory(installation)
     expected = inventory(built)
     assert all(actual.get(path) == row for path, row in expected.items())
-    assert set(actual) - set(expected) == {'Uninstall OpenGEO.exe'}
+    assert set(actual) - set(expected) == {'Uninstall AsCited.exe'}
     shutil.copytree(installation, payload)
     signature_script = out / 'signature.ps1'
     signature_result = out / 'signature.json'
@@ -126,12 +129,12 @@ if suffix == '.exe':
     actual_signature = json.loads(signature_result.read_text(encoding='utf-8-sig'))
     assert actual_signature['status'] == 'NotSigned', repr(actual_signature)
     signatures = {'windowsAuthenticode': 'NotSigned'}
-    uninstaller = installation / 'Uninstall OpenGEO.exe'
+    uninstaller = installation / 'Uninstall AsCited.exe'
     subprocess.run([str(uninstaller), '/S', '_?=' + str(installation)], check=True, timeout=180)
-    assert not (installation / 'OpenGEO.exe').exists()
+    assert not (installation / 'AsCited.exe').exists()
 else:
-    app = installation / 'OpenGEO.app'
-    built = build / ('mac-arm64' if target.endswith('arm64') else 'mac') / 'OpenGEO.app'
+    app = installation / 'AsCited.app'
+    built = build / ('mac-arm64' if target.endswith('arm64') else 'mac') / 'AsCited.app'
     assert inventory(built) == inventory(app)
     for key, command in {
         'display': ['codesign', '-dv', '--verbose=4', str(app)],
@@ -142,7 +145,7 @@ else:
         signatures[key] = {'exit': result.returncode, 'stdout': result.stdout, 'stderr': result.stderr}
     assert signatures['verify']['exit'] == 0 and 'Signature=adhoc' in signatures['display']['stderr']
     payload.mkdir()
-    subprocess.run(['ditto', str(app), str(payload / 'OpenGEO.app')], check=True)
+    subprocess.run(['ditto', str(app), str(payload / 'AsCited.app')], check=True)
     shutil.rmtree(app)
 assert not git('status', '--porcelain=v1')
 record = {'source': source, 'runId': os.environ['GITHUB_RUN_ID'], 'target': target, 'version': version,

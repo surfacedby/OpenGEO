@@ -1,12 +1,17 @@
-# OpenGEO
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/wordmark-white.svg">
+  <img src="assets/wordmark.svg" width="248" alt="AsCited">
+</picture>
 
-**Track your brand in AI answers. See what to improve next.**
+# Does AI recommend your business?
 
-OpenGEO is a free, open-source app for website owners and agencies. Find out whether AI answers mention your business, inspect the pages they cite, and work on your site's next improvement. Your projects, evidence and drafts stay in a workspace on your computer.
+See which brands get mentioned, which pages get cited and what to improve on your site.
+
+AsCited (formerly OpenGEO) is a free, open-source app by [SurfacedBy](https://surfacedby.com). Your projects, evidence and drafts stay in a workspace on your computer.
 
 [Download for Windows or Mac](#download) | [Getting started](docs/getting-started.md) | [Connections](docs/connections.md) | [Self-hosting](docs/distribution.md#docker)
 
-![OpenGEO Overview showing the title, description and structured data checks for example.com](assets/workspace-preview.webp)
+![AsCited Overview showing the title, description and structured data checks for example.com](assets/workspace-preview.webp)
 
 *This local audit of example.com found four things to review. You can check your own website before connecting an AI account.*
 
@@ -19,19 +24,21 @@ OpenGEO is a free, open-source app for website owners and agencies. Find out whe
 - **Find your next improvement.** Review suggested page updates, new resources and site changes alongside the evidence behind them.
 - **Write with your sources in view.** Develop briefs and drafts from your pages and collected evidence. Keep the sources and factual review notes with each draft.
 - **Check again after an update.** Repeat the same questions and answer settings, and compare the collected answers over time.
-- **Manage several websites.** Keep separate projects, export your work and make backups. OpenGEO has no software-imposed project limit.
+- **Manage several websites.** Keep separate projects, export your work and make backups. AsCited has no software-imposed project limit.
 
-This work is often called generative engine optimization (GEO) or answer engine optimization (AEO). OpenGEO gives you a way to measure and work on it; it cannot promise a mention, citation or ranking.
+This work is often called generative engine optimization (GEO) or answer engine optimization (AEO). AsCited gives you a way to measure and work on it; it cannot promise a mention, citation or ranking.
 
 ## Download
+
+**Already using OpenGEO?** Keep your existing workspace. [Read the update instructions](docs/distribution.md#updating-from-opengeo) before installing. The latest desktop download still carries the OpenGEO name until the AsCited installers pass verification.
 
 The desktop app includes its runtime and browser. You do not need Node.js, Docker or an Apple developer account.
 
 | Your computer | Download |
 | --- | --- |
-| Windows x64 | [Windows installer](https://github.com/surfacedby/OpenGEO/releases/download/v0.1.0-beta.14/OpenGEO-0.1.0-beta.14-windows-x64.exe) |
-| Mac with an Apple M-series chip | [Apple Silicon DMG](https://github.com/surfacedby/OpenGEO/releases/download/v0.1.0-beta.14/OpenGEO-0.1.0-beta.14-macos-arm64.dmg) |
-| Mac with an Intel processor | [Intel DMG](https://github.com/surfacedby/OpenGEO/releases/download/v0.1.0-beta.14/OpenGEO-0.1.0-beta.14-macos-x64.dmg) |
+| Windows x64 | [Windows installer](https://github.com/surfacedby/AsCited/releases/download/v0.1.0-beta.14/OpenGEO-0.1.0-beta.14-windows-x64.exe) |
+| Mac with an Apple M-series chip | [Apple Silicon DMG](https://github.com/surfacedby/AsCited/releases/download/v0.1.0-beta.14/OpenGEO-0.1.0-beta.14-macos-arm64.dmg) |
+| Mac with an Intel processor | [Intel DMG](https://github.com/surfacedby/AsCited/releases/download/v0.1.0-beta.14/OpenGEO-0.1.0-beta.14-macos-x64.dmg) |
 
 **This is a public beta.** Windows is unsigned; Mac downloads are ad hoc signed and not notarized. Your computer may show a warning or block installation. Both Mac versions were tested on macOS 15. Read the [installation guide](docs/distribution.md) for checksums, first-launch instructions and current limitations. Linux users can [run from source or use Docker](docs/distribution.md#docker).
 
@@ -51,7 +58,7 @@ These steps follow the current source. Earlier builds use **Scans**, **Responses
 
 Open **App settings > Connections** once for all your websites. Use an eligible **ChatGPT subscription**, choose a model through **OpenRouter**, or connect **SurfacedBy** for managed checks and analysis. **DataForSEO** and **DeepSeek** can collect answers on their own. Pair DataForSEO with OpenRouter for analysis and content.
 
-Local audits and project storage are free to use without a provider. Connected services have their own eligibility rules, limits and charges. OpenGEO asks for spending approval where required and never silently switches you to a paid provider. [Compare the connections](docs/connections.md).
+Local audits and project storage are free to use without a provider. Connected services have their own eligibility rules, limits and charges. AsCited asks for spending approval where required and never silently switches you to a paid provider. [Compare the connections](docs/connections.md).
 
 ## Your workspace stays yours
 
@@ -68,6 +75,6 @@ Optional usage sharing is preselected during setup. Uncheck it before finishing,
 - [How measurements work](docs/methodology.md): mentions, citations, missing answers and comparisons.
 - [Development](docs/development.md): run from source, use the CLI or connect MCP.
 
-Found a bug or have an idea? [Open an issue](https://github.com/surfacedby/OpenGEO/issues). Contributions to the app, documentation and accessibility are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities through the [security policy](SECURITY.md).
+Found a bug or have an idea? [Open an issue](https://github.com/surfacedby/AsCited/issues). Contributions to the app, documentation and accessibility are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities through the [security policy](SECURITY.md).
 
-OpenGEO is maintained by [Ali Khallad (@bomsn)](https://github.com/bomsn) at [SurfacedBy](https://surfacedby.com). Original application code is [MIT licensed](LICENSE); bundled libraries keep their own [licenses and notices](THIRD_PARTY_NOTICES.md).
+AsCited is maintained by [Ali Khallad (@bomsn)](https://github.com/bomsn) at [SurfacedBy](https://surfacedby.com). Original application code is [MIT licensed](LICENSE); bundled libraries keep their own [licenses and notices](THIRD_PARTY_NOTICES.md).

@@ -1,6 +1,6 @@
 # Interface design system
 
-OpenGEO uses a shared visual foundation across the workspace, setup, settings and task dialogs. Keep business rules and evidence calculations in their existing server modules.
+AsCited uses a shared visual foundation across the workspace, setup, settings and task dialogs. Keep business rules and evidence calculations in their existing server modules.
 
 ## Foundation
 

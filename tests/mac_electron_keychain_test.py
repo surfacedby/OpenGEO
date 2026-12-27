@@ -13,7 +13,7 @@ import unittest
 @unittest.skipUnless(sys.platform == 'darwin' and os.environ.get('GITHUB_ACTIONS') == 'true', 'Requires an owned native Mac release runner')
 class ElectronKeychain(unittest.TestCase):
     def test_replaced_release_seal_retains_real_os_storage(self):
-        self.assertEqual(os.environ['GITHUB_REPOSITORY'], 'surfacedby/OpenGEO')
+        self.assertEqual(os.environ['GITHUB_REPOSITORY'], 'surfacedby/AsCited')
         self.assertEqual(os.environ['RUNNER_OS'], 'macOS')
         root = Path(__file__).resolve().parents[1]
         temporary = Path(os.environ['RUNNER_TEMP']).resolve()
@@ -36,9 +36,10 @@ class ElectronKeychain(unittest.TestCase):
             return record
 
         def launch(phase, data_root=directory):
+            expected_name = 'OpenGEO' if phase == 'seed' and data_root == directory else 'AsCited'
             allowed = {'PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'SHELL', 'USER', 'LOGNAME', 'DISPLAY'}
             env = {name: value for name, value in os.environ.items() if name in allowed}
-            env.update(RUNNER_TEMP=str(temporary), GITHUB_ACTIONS='true', RUNNER_OS='macOS', GITHUB_REPOSITORY='surfacedby/OpenGEO',
+            env.update(RUNNER_TEMP=str(temporary), GITHUB_ACTIONS='true', RUNNER_OS='macOS', GITHUB_REPOSITORY='surfacedby/AsCited',
                        OPENGEO_NATIVE_KEYCHAIN_ROOT=str(data_root), OPENGEO_NATIVE_KEYCHAIN_PHASE=phase)
             child = subprocess.Popen([str(installed / 'Contents/MacOS/OpenGEO'), '--inspect=0', '--remote-debugging-port=0'], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             try:
@@ -55,7 +56,7 @@ class ElectronKeychain(unittest.TestCase):
                 self.fail('Actual Electron storage timed out at 30s during ' + phase + ': ' + stderr[-2000:])
             self.assertEqual(child.returncode, 0, (phase, stdout, stderr))
             record = json.loads(stdout.strip().splitlines()[-1])
-            self.assertEqual(record, {'phase': phase, 'applicationName': 'OpenGEO', 'osEncryptedRoundtrip': True, 'persistentCookie': True})
+            self.assertEqual(record, {'phase': phase, 'applicationName': expected_name, 'osEncryptedRoundtrip': True, 'persistentCookie': True})
             print(json.dumps({'electronStorage': record}), flush=True)
 
         try:
@@ -78,12 +79,12 @@ class ElectronKeychain(unittest.TestCase):
                 executable.rename(executable.with_name('OpenGEO'))
                 info = app / 'Contents/Info.plist'
                 value = plistlib.loads(info.read_bytes())
-                value.update(CFBundleExecutable='OpenGEO', CFBundleName='OpenGEO', CFBundleDisplayName='OpenGEO',
+                value.update(CFBundleExecutable='OpenGEO', CFBundleName='OpenGEO', CFBundleDisplayName='OpenGEO' if number == 1 else 'AsCited',
                              CFBundleIdentifier='org.opengeo.keychain-fixture', CFBundleVersion=str(number), CFBundleShortVersionString='0.0.' + str(number))
                 info.write_bytes(plistlib.dumps(value))
                 application = app / 'Contents/Resources/app'
                 application.mkdir()
-                (application / 'package.json').write_text(json.dumps({'name': 'opengeo', 'version': '0.0.' + str(number), 'main': 'main.cjs'}))
+                (application / 'package.json').write_text(json.dumps({'name': 'opengeo' if number == 1 else 'ascited', 'version': '0.0.' + str(number), 'main': 'main.cjs'}))
                 shutil.copyfile(root / 'tests/mac-electron-keychain.cjs', application / 'main.cjs')
                 subprocess.run(['node', '--input-type=module', '-e', 'const {sealMacApplication}=await import(process.argv[1]); await sealMacApplication(process.argv[2],process.argv[3]);',
                                 (root / 'scripts/mac-signing.mjs').as_uri(), str(app), str(directory / ('entitlements-' + str(number) + '.plist'))], check=True, timeout=180)

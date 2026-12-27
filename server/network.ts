@@ -149,7 +149,7 @@ export async function crawlFetch(value: string, signal?: AbortSignal, allowed?: 
       signal: signal
         ? AbortSignal.any([signal, AbortSignal.timeout(20000)])
         : AbortSignal.timeout(20000),
-      headers: { "User-Agent": identity.slug + "/0.1 (+local website audit)" },
+      headers: { "User-Agent": identity.crawler + "/0.1 (+local website audit)" },
     });
     if (r.status === 429 || r.status === 503) {
       const retryAt = crawlRetryAt(r.headers.get('retry-after'));

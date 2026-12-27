@@ -1,6 +1,6 @@
-# How OpenGEO measures visibility
+# How AsCited measures visibility
 
-A visibility check is a sample of AI answers to questions you chose. OpenGEO keeps the answers and citations so you can inspect what each number means. It does not promise rankings or prove that a website edit caused a later change.
+A visibility check is a sample of AI answers to questions you chose. AsCited keeps the answers and citations so you can inspect what each number means. It does not promise rankings or prove that a website edit caused a later change.
 
 ## Names, recommendations and links
 
@@ -12,13 +12,13 @@ A visibility check is a sample of AI answers to questions you chose. OpenGEO kee
 | Citation rate | Percentage of collected answers that link to your website or one of its subdomains |
 | Source coverage | Percentage of collected answers citing a particular domain or page |
 
-One answer can name you, recommend you and link to you. Each measure counts that answer once. OpenGEO looks for direct choices such as “I would choose” or “My pick is”. “I’d pick A over B” counts for A alone. An answer can recommend different products to different audiences. It can miss indirect praise, lists and other ways of giving advice. Open the answers to review individual choices. An alternative name is a comparison lead and may still need review.
+One answer can name you, recommend you and link to you. Each measure counts that answer once. AsCited looks for direct choices such as “I would choose” or “My pick is”. “I’d pick A over B” counts for A alone. An answer can recommend different products to different audiences. It can miss indirect praise, lists and other ways of giving advice. Open the answers to review individual choices. An alternative name is a comparison lead and may still need review.
 
 The recommendation measure appears only when the full set of collected answers supports it. Older checks keep their original results. Charts compare checks with matching questions, collection settings and scoring methods. Missing results leave a gap. A Topic check covers a smaller group of questions. It stays out of whole-brand comparisons and the brand history CSV. The CSV contains dates, counts and rates only. It leaves unavailable rates blank.
 
 **Missing answers stay missing.** If you request 10 answers and collect 8, the requested and missing counts stay visible. The two missing answers are not converted into answers with zero mentions.
 
-Local checks look for your brand name, its aliases and your website. When a name is also an everyday English word, OpenGEO looks for evidence that the answer identifies a business. For a company called Art, “we teach art” earns no mention. A link labeled “Art” leading to its website, or a statement that the company called Art launched a product, can establish one. An explicit choice of a common name can also count if it matches the website name and the answer cites that website. The stricter option below requires additional context. **Name unconfirmed** means the word appeared and the answer did not identify the business clearly enough to count it.
+Local checks look for your brand name, its aliases and your website. When a name is also an everyday English word, AsCited looks for evidence that the answer identifies a business. For a company called Art, “we teach art” earns no mention. A link labeled “Art” leading to its website, or a statement that the company called Art launched a product, can establish one. An explicit choice of a common name can also count if it matches the website name and the answer cites that website. The stricter option below requires additional context. **Name unconfirmed** means the word appeared and the answer did not identify the business clearly enough to count it.
 
 In **Brand**, turn on **Require context for every name and alias** to apply that test to a name in another language or to a distinctive spelling. This affects future local readings. Automatic recognition of common English words uses lowercase entries from Alan Beale's public-domain 3esl list. [12Dicts source](https://github.com/en-wl/wordlist/tree/b22230cc5250887737fdefe9ca4c9d9d01230eaa/alt12dicts)
 
@@ -46,11 +46,11 @@ SurfacedBy visibility scans include analysis and recommendations. Ask uses selec
 
 In an answer, **Retrieved without a citation** lists additional pages the engine
 reported finding. Those pages earn no citation credit. For Perplexity checks with
-a numbered source list, OpenGEO matches references such as `[3]` to the original
+a numbered source list, AsCited matches references such as `[3]` to the original
 list before filtering duplicate links. When no reference matches a position, the
 answer keeps its reported source annotations and the split is unavailable.
 
-Use the same brand identity, aliases, question list, language, connection and answer settings. OpenGEO keeps a private comparison record for that scope, including available search evidence. A change of settings starts a separate comparison. Exported history keeps its comparison digest; imported answers without private settings are not assumed to match a new check.
+Use the same brand identity, aliases, question list, language, connection and answer settings. AsCited keeps a private comparison record for that scope, including available search evidence. A change of settings starts a separate comparison. Exported history keeps its comparison digest; imported answers without private settings are not assumed to match a new check.
 
 The history chart uses actual check timestamps. Incomplete checks create gaps; one check is a point rather than a trend. The underlying counts and timestamps remain available in an accessible table.
 
@@ -90,7 +90,7 @@ In **Competitors**, **Recommendations** counts answers that explicitly pick a na
 
 Audits preserve fetched page text and technical facts. Sitemaps help discover pages within the crawl budget and robots policy; a sitemap URL is not evidence until the page is fetched. Findings such as missing metadata or noindex describe page facts, not a proven cause of AI invisibility.
 
-During onboarding, the optional background website check discovers up to 10,000 public pages. It saves progress as pages arrive, works in small paced batches while OpenGEO is open, and yields between batches to other queued work. It resumes after an app restart; cancellation stays cancelled. It uses your internet connection but makes no AI calls. Pages excluded from search remain visible in their own group, without advice to make private content public.
+During onboarding, the optional background website check discovers up to 10,000 public pages. It saves progress as pages arrive, works in small paced batches while AsCited is open, and yields between batches to other queued work. It resumes after an app restart; cancellation stays cancelled. It uses your internet connection but makes no AI calls. Pages excluded from search remain visible in their own group, without advice to make private content public.
 
 Existing brands can start page discovery from **Pages** and choose a limit of 1,000, 10,000 or 100,000 pages. Stop keeps the pages already checked; Resume explicitly continues that saved crawl. Only one background discovery can be active or paused for a brand. A completed crawl can be run again to check the website afresh. This does not schedule recurring checks or restart stopped work automatically.
 
@@ -106,11 +106,11 @@ These checks do not establish search demand. Your expertise can clarify scope bu
 
 ## Competitors and opportunities
 
-Open **Competitors** to see which alternatives appear in saved answers. When an answer recommends a competitor without linking to it, **Recommended by name** shows the passage so you can read it in context. OpenGEO leaves the website unassigned until there is evidence for it. Under **To review**, you can classify cited websites and choose which ones to track. Reviewing a parent website also covers its subdomains.
+Open **Competitors** to see which alternatives appear in saved answers. When an answer recommends a competitor without linking to it, **Recommended by name** shows the passage so you can read it in context. AsCited leaves the website unassigned until there is evidence for it. Under **To review**, you can classify cited websites and choose which ones to track. Reviewing a parent website also covers its subdomains.
 
-Checks started with ChatGPT or OpenRouter also prepare recommendations from the saved answers and readable public pages. Topic checks use only their frozen questions and answers; their recommendations appear in the Topic's Opportunities tab as well as the general improvement list. A newer Topic check replaces only that Topic's unstarted advice, while accepted actions retain their evidence. If no website check is available, OpenGEO reads up to six pages first. Answer collection and recommendations share the same approved budget; a pause keeps collected answers available. Other connections retain their separate analysis controls.
+Checks started with ChatGPT or OpenRouter also prepare recommendations from the saved answers and readable public pages. Topic checks use only their frozen questions and answers; their recommendations appear in the Topic's Opportunities tab as well as the general improvement list. A newer Topic check replaces only that Topic's unstarted advice, while accepted actions retain their evidence. If no website check is available, AsCited reads up to six pages first. Answer collection and recommendations share the same approved budget; a pause keeps collected answers available. Other connections retain their separate analysis controls.
 
-Before preparing new local recommendations, OpenGEO checks when it last read each supporting page. It rereads pages older than seven days in small batches, keeps fresh reads and reuses the saved AI answers. Removed and restricted pages drop out of the review. If the website is temporarily unavailable, the scan shows what needs attention and keeps the reads already completed. The recommendation shows when its target page was checked. Earlier recommendations and draft revisions keep their original evidence.
+Before preparing new local recommendations, AsCited checks when it last read each supporting page. It rereads pages older than seven days in small batches, keeps fresh reads and reuses the saved AI answers. Removed and restricted pages drop out of the review. If the website is temporarily unavailable, the scan shows what needs attention and keeps the reads already completed. The recommendation shows when its target page was checked. Earlier recommendations and draft revisions keep their original evidence.
 
 Local competitor review reads complete saved answers and their citation links in durable batches. A single answer that exceeds the chosen model's capacity pauses review rather than silently losing its ending. Recommendations exclude failed page responses, sign-in pages and pages marked noindex. These exclusions are still visible in Pages.
 
@@ -124,7 +124,7 @@ Recommendations distinguish existing-page edits, new resources and website chang
 
 Original answers keep their dates and text. Changing an opportunity's progress does not change its source observation. Managed findings retain their originating scan and evidence period; older domain findings are not presented as new-scan evidence.
 
-For a SurfacedBy full check, the question breakdown uses the questions SurfacedBy reports for that run, including questions that received no answer. Older backups can lack this list. In that case OpenGEO shows the answers it has and leaves unknown per-question totals out of the report.
+For a SurfacedBy full check, the question breakdown uses the questions SurfacedBy reports for that run, including questions that received no answer. Older backups can lack this list. In that case AsCited shows the answers it has and leaves unknown per-question totals out of the report.
 
 The Markdown and printable reports use the latest completed brand-wide check. They include its tracked questions, the engines that answered, and the websites cited. A website counts once per answer even when the answer links to several of its pages. When two complete checks have matching settings and question coverage, the report shows how each question's mention and citation rates moved in percentage points. Review the questions before sharing a report.
 

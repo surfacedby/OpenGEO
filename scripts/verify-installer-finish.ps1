@@ -19,7 +19,7 @@ function Read-InstallerControls($Elements) {
         $enabled = $current.IsEnabled
         $page.observed += @{label=$label; nativeClass=$nativeClass; enabled=$enabled}
         if ($nativeClass -ne 'Button' -or !$enabled) { continue }
-        if ($label -eq 'Open OpenGEO') { $page.launch = $handle }
+        if ($label -eq 'Open AsCited') { $page.launch = $handle }
         if ($label -eq 'Create a desktop shortcut') { $page.shortcut = $handle }
         if ($label -eq 'Finish') { $page.finish = $handle }
         if ($label -in @('Next >', 'Next', 'Install')) { $page.next = $handle }
@@ -76,11 +76,11 @@ try {
         Start-Sleep -Milliseconds 200
     }
     if (-not $finishVerified -or -not $process.WaitForExit(30000) -or $process.ExitCode -ne 0) { throw 'The actual installer finish screen did not complete successfully.' }
-    $desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'OpenGEO.lnk'
+    $desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'AsCited.lnk'
     if (-not (Test-Path -LiteralPath $desktopLink)) { throw 'Selected desktop shortcut was not created.' }
     $shell = New-Object -ComObject WScript.Shell
     $target = $shell.CreateShortcut($desktopLink).TargetPath
-    if ([IO.Path]::GetFullPath($target) -ne [IO.Path]::GetFullPath((Join-Path $Installation 'OpenGEO.exe'))) { throw 'Shortcut points to a different installation.' }
+    if ([IO.Path]::GetFullPath($target) -ne [IO.Path]::GetFullPath((Join-Path $Installation 'AsCited.exe'))) { throw 'Shortcut points to a different installation.' }
     @{finishScreen=$true; launchCheckbox=$true; shortcutCheckbox=$true; shortcutTargetVerified=$true; installerExit=$process.ExitCode} | ConvertTo-Json | Set-Content -LiteralPath $Receipt -Encoding utf8
 } finally {
     # Preserve the actual stalled phase and owned process tree before cleanup.
@@ -102,7 +102,7 @@ try {
         } while ($added)
         $processEvidence = @($allProcesses | Where-Object { $ownedIds.Contains([uint32]$_.ProcessId) } | Select-Object ProcessId, ParentProcessId, Name, ExecutablePath, CreationDate, KernelModeTime, UserModeTime, ReadTransferCount, WriteTransferCount, ThreadCount)
     } catch { $observationError = $_.Exception.Message }
-    $installedFiles = @('OpenGEO.exe', 'Uninstall OpenGEO.exe', 'resources\app.asar') | ForEach-Object {
+    $installedFiles = @('AsCited.exe', 'Uninstall AsCited.exe', 'resources\app.asar') | ForEach-Object {
         $file = Get-Item -LiteralPath (Join-Path $Installation $_) -ErrorAction SilentlyContinue
         @{path=$_; exists=($null -ne $file); bytes=if ($file) {$file.Length} else {$null}; modified=if ($file) {$file.LastWriteTimeUtc} else {$null}}
     }

@@ -74,7 +74,7 @@ export function AuditPages({ checkId, revision, projectId, run }: { checkId: str
       {groups?.map(group => <PageGroup key={JSON.stringify([grouping, tab, query, category, group.name])} label={grouping === 'type' ? pageTypeLabels[group.name as keyof typeof pageTypeLabels] : group.name} group={group} path={base + '?' + new URLSearchParams({ query, tab, grouping, group: group.name })} revision={revision} open={setSelected} />)}
       {request.data && <Pagination page={groupPage} total={request.data.groupCount} pageSize={20} label="Page groups" unit="groups" onChange={next => { setGroupPage(next); focusResults(catalog.current); }} />}
       {request.data && !request.data.total && <EmptyState icon={FileText} title={query ? 'No matching pages' : tab === 'attention' ? 'No open issues on these public pages' : tab === 'unavailable' ? 'No unavailable pages in this audit' : tab === 'excluded' ? 'No search exclusions found' : 'Your pages will appear here'} action={query ? <button className="secondary" onClick={() => setQuery('')}>Clear search</button> : tab !== 'all' ? <button className="secondary" onClick={() => changeTab('all')}>Show all pages</button> : undefined}>
-        {query ? 'Try a different page title or address.' : 'This view includes only pages OpenGEO checked. It does not measure visits or prove that AI can read every page.'}
+        {query ? 'Try a different page title or address.' : 'This view includes only pages AsCited checked. It does not measure visits or prove that AI can read every page.'}
       </EmptyState>}
     </div>
     </section>

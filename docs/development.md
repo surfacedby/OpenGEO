@@ -1,6 +1,6 @@
-# Develop OpenGEO
+# Develop AsCited
 
-OpenGEO uses React and TypeScript for the interface, Fastify for the backend and SQLite for local storage. Electron and Docker run the same backend. Workflows, credentials and spending decisions belong to the server; the UI, CLI and MCP use those operations.
+AsCited uses React and TypeScript for the interface, Fastify for the backend and SQLite for local storage. Electron and Docker run the same backend. Workflows, credentials and spending decisions belong to the server; the UI, CLI and MCP use those operations.
 
 ## Run from source
 
@@ -27,7 +27,7 @@ Open <http://localhost:4318>. Keep `.local` private. The desktop app uses the op
 
 ## Check visibility accuracy
 
-Run `npm run benchmark:visibility` to check how OpenGEO reads saved answers. The [bundled examples](../tests/fixtures/visibility-benchmark.json) are synthetic regression cases. A passing run means the local reader matched these labels. It says nothing about accuracy on live provider answers.
+Run `npm run benchmark:visibility` to check how AsCited reads saved answers. The [bundled examples](../tests/fixtures/visibility-benchmark.json) are synthetic regression cases. A passing run means the local reader matched these labels. It says nothing about accuracy on live provider answers.
 
 | Label | What counts |
 | --- | --- |

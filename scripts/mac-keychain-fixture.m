@@ -222,7 +222,7 @@ static void inspectFixture(NSDictionary *state, const char *first, const char *s
 int main(int argc, const char *argv[]) { @autoreleasepool {
   @try {
     NSDictionary *env = NSProcessInfo.processInfo.environment;
-    fixtureRequire([env[@"GITHUB_ACTIONS"] isEqual:@"true"] && [env[@"RUNNER_OS"] isEqual:@"macOS"] && [env[@"GITHUB_REPOSITORY"] isEqual:@"surfacedby/OpenGEO"], @"This fixture is restricted to disposable OpenGEO GitHub Mac runners");
+    fixtureRequire([env[@"GITHUB_ACTIONS"] isEqual:@"true"] && [env[@"RUNNER_OS"] isEqual:@"macOS"] && [env[@"GITHUB_REPOSITORY"] isEqual:@"surfacedby/AsCited"], @"This fixture is restricted to disposable AsCited GitHub Mac runners");
     fixtureRequire(argc == 3 || argc == 5 || argc == 6, @"Expected setup/inspect directory old-app new-app [pid], or cleanup directory");
     NSString *mode = @(argv[1]), *directory = [@(argv[2]) stringByResolvingSymlinksInPath];
     NSString *temporary = [env[@"RUNNER_TEMP"] stringByResolvingSymlinksInPath];

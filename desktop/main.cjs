@@ -18,7 +18,8 @@ let runtime,
 ipcMain.on('opengeo:draft-pending', (event, value) => {
   if (event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame && typeof value === 'boolean') draftProtectionPending = value;
 });
-app.setName(identity.name);
+// OS encryption initializes against the original application identity before ready.
+app.setName(identity.storageName);
 app.setPath("userData", path.join(app.getPath("appData"), identity.storageName));
 if(process.env.OPENGEO_DESKTOP_DATA_DIR)app.setPath('userData',path.resolve(process.env.OPENGEO_DESKTOP_DATA_DIR));
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -28,6 +29,7 @@ else {
     window?.focus();
   });
   app.whenReady().then(async () => {
+    app.setName(identity.name);
     try {
       if (
         !safeStorage.isEncryptionAvailable() ||

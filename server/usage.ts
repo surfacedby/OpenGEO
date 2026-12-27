@@ -81,7 +81,7 @@ export class UsageSharing {
     try {
       const response = await this.send(endpoint, {
         method: "POST", redirect: "error", credentials: "omit", signal: controller.signal,
-        headers: { "Content-Type": "application/json", "User-Agent": "OpenGEO-Usage/1" },
+        headers: { "Content-Type": "application/json", "User-Agent": "AsCited-Usage/1" },
         body: JSON.stringify({ version: 1, installation: consent.installation, appVersion: packageInfo.version,
           channel: process.env.OPENGEO_CONTAINER === "1" ? "docker" : process.versions.electron ? "desktop" : "local",
           platform: process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux", events }),

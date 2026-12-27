@@ -444,7 +444,7 @@ export class Runner {
           return;
         }
         if (abort.signal.aborted && this.store.canContinueLocalRead(job)) {
-          this.store.updateJob(job.id, { status: 'queued', error: null, progress: 'Website check saved. It continues when OpenGEO is open.' });
+          this.store.updateJob(job.id, { status: 'queued', error: null, progress: 'Website check saved. It continues when AsCited is open.' });
           return;
         }
         const error = e instanceof ProviderError ? e.code : "workflow";

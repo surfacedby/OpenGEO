@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   download:
-    if: github.repository == 'surfacedby/OpenGEO' && github.ref == 'refs/heads/master'
+    if: github.repository == 'surfacedby/AsCited' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -36,7 +36,7 @@ jobs:
           }
           size, digest = expected[arch]
           name = 'OpenGEO-0.1.0-beta.1-macos-' + arch + '.dmg'
-          url = 'https://github.com/surfacedby/OpenGEO/releases/download/v0.1.0-beta.1/' + name
+          url = 'https://github.com/surfacedby/AsCited/releases/download/v0.1.0-beta.1/' + name
           file = pathlib.Path(os.environ['RUNNER_TEMP']) / name
           # The large transfer stays on the hosted runner; only the small receipt is retained.
           result = subprocess.run([

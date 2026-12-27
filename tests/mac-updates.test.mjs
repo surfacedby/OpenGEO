@@ -14,12 +14,12 @@ test('Mac download selects the current architecture and verifies bytes before of
   const updater = new EventEmitter();
   const urls = [];
   const mac = new MacUpdates(updater, directory, 'arm64', async url => { urls.push(url); return new Response(content); });
-  const file = { url: 'OpenGEO-0.2.0-macos-arm64.dmg', size: content.length, sha512: createHash('sha512').update(content).digest('base64') };
+  const file = { url: 'AsCited-0.2.0-macos-arm64.dmg', size: content.length, sha512: createHash('sha512').update(content).digest('base64') };
   try {
     updater.emit('update-available', { version: '0.2.0', files: [file] });
     await mac.downloadUpdate();
     assert.deepEqual(await readFile(mac.installer), content);
-    assert.deepEqual(urls, ['https://github.com/surfacedby/OpenGEO/releases/download/v0.2.0/OpenGEO-0.2.0-macos-arm64.dmg']);
+    assert.deepEqual(urls, ['https://github.com/surfacedby/AsCited/releases/download/v0.2.0/AsCited-0.2.0-macos-arm64.dmg']);
     assert.deepEqual(await readdir(directory), [file.url]);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
@@ -27,7 +27,7 @@ test('Mac download selects the current architecture and verifies bytes before of
 test('a later Mac session reuses only the matching verified installer', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'opengeo-mac-update-cache-'));
   const content = Buffer.from('first installer');
-  const file = { url: 'OpenGEO-0.2.0-macos-arm64.dmg', size: content.length, sha512: createHash('sha512').update(content).digest('base64') };
+  const file = { url: 'AsCited-0.2.0-macos-arm64.dmg', size: content.length, sha512: createHash('sha512').update(content).digest('base64') };
   let requests = 0;
   const newSession = () => {
     const updater = new EventEmitter();
@@ -64,7 +64,7 @@ test('Mac download rejects corrupt payloads and unsafe metadata without retainin
   let requests = 0;
   const mac = new MacUpdates(updater, directory, 'x64', async () => { requests++; return new Response('wrong'); });
   try {
-    const file = { url: 'OpenGEO-0.2.0-macos-x64.dmg', size: 5, sha512: createHash('sha512').update('right').digest('base64') };
+    const file = { url: 'AsCited-0.2.0-macos-x64.dmg', size: 5, sha512: createHash('sha512').update('right').digest('base64') };
     updater.emit('update-available', { version: '0.2.0', files: [file] });
     await assert.rejects(mac.downloadUpdate(), /checksum/);
     assert.equal(mac.installer, null);
@@ -86,7 +86,7 @@ test('Mac cancellation aborts transport without exposing a partial installer', a
     return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
   });
   try {
-    updater.emit('update-available', { version: '0.2.0', files: [{ url: 'OpenGEO-0.2.0-macos-arm64.dmg', size: 5, sha512: createHash('sha512').update('right').digest('base64') }] });
+    updater.emit('update-available', { version: '0.2.0', files: [{ url: 'AsCited-0.2.0-macos-arm64.dmg', size: 5, sha512: createHash('sha512').update('right').digest('base64') }] });
     const download = mac.downloadUpdate(token);
     const rejected = assert.rejects(download);
     await ready;

@@ -1,10 +1,10 @@
-# Get started with OpenGEO
+# Get started with AsCited
 
 Find out whether AI answers mention your brand, which sources they cite, and what to improve next. Start with your website. You can save questions and check public pages before connecting an AI service.
 
 ## 1. Install and add your website
 
-[Download the app for Windows or Mac](https://github.com/surfacedby/OpenGEO/releases), then follow the [installation guide](distribution.md). Source and Docker users can open their local instance at <http://localhost:4318>.
+[Download the app for Windows or Mac](https://github.com/surfacedby/AsCited/releases), then follow the [installation guide](distribution.md). Source and Docker users can open their local instance at <http://localhost:4318>.
 
 Enter your domain and choose **Save website**. Expand **Brand name and language** if you want to change the suggested name or set the language and region for answers. If ChatGPT is already connected, uncheck **Use my ChatGPT plan to suggest questions from public pages** to skip that request.
 
@@ -15,7 +15,7 @@ To add another site, choose **Add website**. If the domain is already saved, cho
 Write the questions your customers ask when choosing a product or service. For example, a bike shop might track “Where can I rent a cargo bike in Portland?” You can also ask a supported connection for suggestions based on your site. Review the selected questions and the optional usage-sharing setting.
 
 - **Review check** appears when a service is connected and you have selected a question. With ChatGPT, choose **Check my questions** to use your plan. With a paid connection, **Review visibility check** opens the pricing and approval step.
-- **Review website health** lets you check public pages without an AI account. The review screen includes an optional background crawl. This uses your internet connection while OpenGEO is running.
+- **Review website health** lets you check public pages without an AI account. The review screen includes an optional background crawl. This uses your internet connection while AsCited is running.
 - **Finish later** saves your selected questions and opens the workspace without starting a visibility check or background crawl. It does not cancel a suggestion request already underway.
 
 Open **Prompts** to edit your questions. Group them in **Topics** to check a subset, review **Suggested by AI**, or [find prompts in Google Search Console](search-console.md).
@@ -30,7 +30,7 @@ To run a check from the workspace, choose **Run check** in **Overview** after co
 
 In **Visibility**, compare how often answers mention your brand and how often they cite your site. **Answers** shows the full text. **Sources** shows which sites and pages appeared in citations. A missing answer does not count as a negative result.
 
-In **Pages**, choose **Check website health** to inspect titles, descriptions, headings, canonical URLs, indexing instructions and structured data. For a larger site, use **Start discovery** to check pages in the background. **Stop discovery** keeps the pages already checked. OpenGEO respects robots.txt and reports partial coverage when it cannot read every page.
+In **Pages**, choose **Check website health** to inspect titles, descriptions, headings, canonical URLs, indexing instructions and structured data. For a larger site, use **Start discovery** to check pages in the background. **Stop discovery** keeps the pages already checked. AsCited respects robots.txt and reports partial coverage when it cannot read every page.
 
 ## 4. Decide what to work on
 
@@ -61,8 +61,8 @@ Choose **App settings > Data & privacy > Download backup** to keep a copy of sav
 ## If something stops
 
 - **A connection expires or reaches its limit:** affected work pauses. Reconnect or wait for the service's limit to reset.
-- **A paid request has an uncertain result:** check the provider account before approving a retry. OpenGEO does not automatically replay it or switch providers.
+- **A paid request has an uncertain result:** check the provider account before approving a retry. AsCited does not automatically replay it or switch providers.
 - **An audit cannot fetch a page:** inspect the recorded fetch result and your site's access rules. Unread pages are not treated as successfully audited.
 - **The installer is blocked:** follow the platform-specific [installation instructions](distribution.md). Do not disable your computer's security protections globally.
 
-For a reproducible bug, [open an issue](https://github.com/surfacedby/OpenGEO/issues) with your app version, operating system and steps to reproduce it. Remove credentials and private project data first.
+For a reproducible bug, [open an issue](https://github.com/surfacedby/AsCited/issues) with your app version, operating system and steps to reproduce it. Remove credentials and private project data first.

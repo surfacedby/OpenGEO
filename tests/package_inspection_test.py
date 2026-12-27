@@ -12,7 +12,7 @@ from inspect_release_metadata import metadata_member
 
 
 class SigningFileInspection(unittest.TestCase):
-    path = 'payload/OpenGEO.app/Contents/_CodeSignature/CodeResources'
+    path = 'payload/AsCited.app/Contents/_CodeSignature/CodeResources'
     data = b'synthetic resource metadata'
 
     def archive(self, *, duplicates=False, link=False):
@@ -52,7 +52,7 @@ class SigningFileInspection(unittest.TestCase):
                     metadata_member(package, self.path, {**self.expected(), key: value})
 
     def test_parent_and_unrelated_paths_are_refused(self):
-        for path in ['payload/OpenGEO.app/../_CodeSignature/CodeResources', 'payload/other/_CodeSignature/CodeResources']:
+        for path in ['payload/AsCited.app/../_CodeSignature/CodeResources', 'payload/other/_CodeSignature/CodeResources']:
             with self.subTest(path=path), self.archive() as package:
                 with self.assertRaises(AssertionError):
                     metadata_member(package, path, self.expected())

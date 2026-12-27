@@ -136,7 +136,7 @@ server.registerTool(
 server.registerTool(
   "ask_engines",
   {
-    description: "Ask one question of the chosen engines once. Pass expectedConnections from estimate_ask. The shared spending limit must cover the estimates. OpenGEO never substitutes an engine. One-off answers stay outside visibility evidence.",
+    description: "Ask one question of the chosen engines once. Pass expectedConnections from estimate_ask. The shared spending limit must cover the estimates. AsCited never substitutes an engine. One-off answers stay outside visibility evidence.",
     inputSchema: { projectId: jobRequest.shape.projectId, ...askInput.shape, requestId },
     annotations: { readOnlyHint: false, openWorldHint: true },
   },

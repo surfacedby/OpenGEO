@@ -1,10 +1,23 @@
-# Install OpenGEO
+# Install AsCited
 
-The easiest way to try OpenGEO is the desktop app. It includes the runtime and browser, so you do not need developer tools or an Apple developer account.
+The easiest way to try AsCited is the desktop app. It includes the runtime and browser, so you do not need developer tools or an Apple developer account.
+
+## Updating from OpenGEO
+
+Keep your current workspace. Before updating, finish any scans, save drafts and export a backup in **App settings > Data & privacy**. Backups exclude credentials. Keep the original data folder.
+
+- **Windows** - Use the in-app update or quit from the tray and install for the same Windows user. Do not uninstall first.
+- **Mac** - Quit from the menu bar, open the correct disk image and drag AsCited to Applications. Launch AsCited and check your projects before removing the old OpenGEO application. Leave Application Support and Keychain entries alone.
+- **Docker** - Update your existing checkout in place. Keep the original directory or supply the original Compose project name with `-p`. A renamed folder can select a new volume. Keep the volume and encryption secret together.
+- **Source** - Keep your data directory, environment settings and encryption secret. The `OPENGEO_` settings still apply.
+
+If your workspace looks empty, quit and check the original system account, folder or Compose volume before creating a project or restoring a backup.
 
 ## Desktop downloads
 
-Download from the [official GitHub release](https://github.com/surfacedby/OpenGEO/releases/tag/v0.1.0-beta.14).
+The current published beta is OpenGEO 0.1.0-beta.14. Its installer, app and shortcuts still say OpenGEO. The new name is already in the source build.
+
+Download from the [official GitHub release](https://github.com/surfacedby/AsCited/releases/tag/v0.1.0-beta.14).
 
 | Computer | File |
 | --- | --- |
@@ -34,15 +47,15 @@ Compare the complete result with `SHA256SUMS.txt`. A matching hash confirms you 
 
 ## Install on Windows
 
-Run the installer. On the Finish screen, choose whether to open OpenGEO and create a desktop shortcut, then click **Finish**. It installs for your current user; you can also open it later from the Start menu.
+Run the installer. On the Finish screen, choose whether to open AsCited and create a desktop shortcut, then click **Finish**. It installs for your current user; you can also open it later from the Start menu.
 
-**The Windows beta is unsigned.** Windows may show an unknown-publisher or SmartScreen warning. Some managed computers will block it. `Get-AuthenticodeSignature` is expected to report `NotSigned`. Do not disable antivirus or SmartScreen globally, or install a self-signed root certificate for OpenGEO.
+**The Windows beta is unsigned.** Windows may show an unknown-publisher or SmartScreen warning. Some managed computers will block it. `Get-AuthenticodeSignature` is expected to report `NotSigned`. Do not disable antivirus or SmartScreen globally, or install a self-signed root certificate for AsCited.
 
 ## Install on a Mac
 
 1. Choose **Apple menu > About This Mac**. An Apple M-series chip needs the arm64 download; an Intel processor needs x64.
-2. Open the DMG and drag OpenGEO to **Applications**.
-3. Eject the disk image, then open OpenGEO from Applications.
+2. Open the DMG and drag AsCited to **Applications**.
+3. Eject the disk image, then open AsCited from Applications.
 
 **The Mac previews are ad hoc signed, not Developer ID signed or notarized.** macOS may block first launch. If you trust the official download and have checked its hash, follow [Apple's per-app Open Anyway instructions](https://support.apple.com/102445): attempt to open the app, then use **System Settings > Privacy & Security > Open Anyway** if offered. Organization policies may still prevent installation. Do not disable Gatekeeper globally.
 
@@ -50,24 +63,24 @@ An ad hoc signature detects changes to the sealed app; it does not verify the pu
 
 ## Updates, workspace and uninstalling
 
-OpenGEO checks for desktop updates while it is running. In **Settings > About**, you can check now, control automatic downloads, or stop a download on a metered connection. Downloads are checked against the release checksum. Installation always needs your confirmation, and unsaved work or unfinished scans block a restart.
+AsCited checks for desktop updates while it is running. In **Settings > About**, you can check now, control automatic downloads, or stop a download on a metered connection. Downloads are checked against the release checksum. Installation always needs your confirmation, and unsaved work or unfinished scans block a restart.
 
-On Windows, choose **Install and restart** when the download is ready. On Mac, open the downloaded disk image, quit OpenGEO, and drag the new app to Applications to replace the existing copy. Mac replacement is manual while Apple signing and notarization are deferred. Older versions without the updater need one download from GitHub to get this feature.
+On Windows, choose **Install and restart** when the download is ready. On Mac, open the downloaded disk image, quit AsCited, and drag the new app to Applications to replace the existing copy. Mac replacement is manual while Apple signing and notarization are deferred. Older versions without the updater need one download from GitHub to get this feature.
 
-Export a backup in Settings before updating. Closing the window leaves OpenGEO running in the tray; use **Quit** before manually replacing it. Each release needs its own upgrade verification.
+Export a backup in Settings before updating. Closing the window leaves AsCited running in the tray; use **Quit** before manually replacing it. Each release needs its own upgrade verification.
 
-On a Mac, an update can show a macOS dialog saying **OpenGEO wants to use your
+On a Mac, an update can show a macOS dialog saying **AsCited wants to use your
 confidential information stored in "OpenGEO Safe Storage" in your keychain**.
 Ad hoc signed updates need your approval to read the existing encrypted connections.
 Check the official download and its checksum, then enter your login Keychain
 password in that **macOS system dialog** and choose **Always Allow** for the updated
-app. Never enter that password in OpenGEO's interface or a website. Dismissing the
+app. Never enter that password in AsCited's interface or a website. Dismissing the
 dialog can leave startup waiting; reopen the app when you are ready to approve it.
 
 | System | Workspace location | Remove the application |
 | --- | --- | --- |
-| Windows | `%APPDATA%\OpenGEO` | Settings > Apps > Installed apps > OpenGEO |
-| macOS | `~/Library/Application Support/OpenGEO` | Quit, then move OpenGEO from Applications to Trash |
+| Windows | `%APPDATA%\OpenGEO` | Settings > Apps > Installed apps > AsCited |
+| macOS | `~/Library/Application Support/OpenGEO` | Quit, then move AsCited from Applications to Trash |
 
 The workspace is separate from the application. Keep it private and review it before deleting anything. Uninstalling the app does not certify data erasure. Project exports exclude credentials, but can contain private research and drafts.
 

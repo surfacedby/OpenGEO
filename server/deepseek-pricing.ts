@@ -35,7 +35,7 @@ export function isPeak(at: Date) {
   return day >= 1 && day <= 5 && ((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10));
 }
 
-/** Listed models OpenGEO has prices for, priced at the peak rate so any estimate errs high. */
+/** Listed models AsCited has prices for, priced at the peak rate so any estimate errs high. */
 export function deepseekModels(listed: string[]): Model[] {
   return Object.entries(deepseekPrices.models).filter(([id]) => listed.includes(id)).map(([id, m]) => ({
     id, name: m.name, contextLength: m.contextLength, maxOutputTokens: m.maxOutputTokens,

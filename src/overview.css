@@ -30,7 +30,7 @@
 .trend-column button { display:grid; place-items:center; padding:0; border:0; background:none; color:inherit; position:absolute; height:24px; width:24px; transform:translate(-50%,50%); }
 .trend-column i { display:block; background:white; border:2px solid currentColor; border-radius:50%; width:9px; height:9px; }
 .trend-column>i { position:absolute; color:var(--teal); transform:translate(-50%,50%); }
-.trend-column:last-of-type button i,.trend-column button:is(:focus,:hover) i { background:currentColor; width:13px; height:13px; border-color:white; box-shadow:0 0 0 5px #6845ed29; }
+.trend-column:last-of-type button i,.trend-column button:is(:focus,:hover) i { background:currentColor; width:13px; height:13px; border-color:white; box-shadow:0 0 0 5px #00795c29; }
 .trend-column>span { top:calc(100% + 14px); transform:translateX(-50%); }
 .trend-window output { position:sticky; order:-1; z-index:1; pointer-events:none; left:0; align-self:flex-start; margin-bottom:-30px; overflow-wrap:anywhere; padding:6px 10px; border-radius:6px; color:white; background:var(--ink); font-size:12px; }
 .trend-foot { margin-top:auto; justify-content:space-between; background:#f9f8ff; border-top:1px solid var(--border); color:#524385; }

@@ -1,6 +1,6 @@
 {
-  "name": "opengeo",
-  "version": "0.1.0-beta.14",
+  "name": "ascited",
+  "version": "0.1.0-beta.15",
   "private": true,
   "type": "module",
   "description": "Open-source generative engine optimization (GEO) workspace: track AI visibility, mentions and citations, audit your site and create evidence-based content.",
@@ -9,7 +9,7 @@
     "name": "SurfacedBy",
     "url": "https://surfacedby.com"
   },
-  "homepage": "https://github.com/surfacedby/OpenGEO",
+  "homepage": "https://ascited.com",
   "engines": {
     "node": ">=22.12.0"
   },
@@ -75,8 +75,8 @@
   },
   "build": {
     "appId": "org.opengeo.desktop",
-    "productName": "OpenGEO",
-    "copyright": "Copyright (c) 2026 OpenGEO contributors",
+    "productName": "AsCited",
+    "copyright": "Copyright (c) 2026 AsCited contributors",
     "asar": true,
     "npmRebuild": false,
     "extraResources": [
@@ -111,7 +111,7 @@
     },
     "win": {
       "target": "nsis",
-      "artifactName": "OpenGEO-${version}-windows-${arch}.${ext}",
+      "artifactName": "AsCited-${version}-windows-${arch}.${ext}",
       "icon": "assets/app-icon.ico"
     },
     "nsis": {
@@ -123,21 +123,26 @@
     "publish": {
       "provider": "github",
       "owner": "surfacedby",
-      "repo": "OpenGEO"
+      "repo": "AsCited"
     },
     "mac": {
       "target": [
         "dmg"
       ],
       "category": "public.app-category.productivity",
-      "icon": "assets/app-icon.png"
+      "icon": "assets/app-icon.png",
+      "extendInfo": {
+        "CFBundleName": "OpenGEO",
+        "CFBundleDisplayName": "AsCited"
+      }
     },
     "linux": {
       "target": [
         "AppImage"
       ],
       "icon": "assets/app-icon.png"
-    }
+    },
+    "afterPack": "scripts/pack-identity.cjs"
   },
   "overrides": {
     "semver@~7.7.3": "7.8.6",
@@ -145,5 +150,9 @@
     "minimatch@>=7 <11.0.8": "11.0.10",
     "tar@^7": "8.1.0"
   },
-  "main": "desktop/main.cjs"
+  "main": "desktop/main.cjs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/surfacedby/AsCited.git"
+  }
 }

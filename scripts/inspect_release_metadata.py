@@ -13,7 +13,7 @@ from release_files import api, digest, download_asset, git, review_release, uplo
 
 def metadata_member(package, path, expected):
     name = PurePosixPath(path)
-    assert path.startswith('payload/OpenGEO.app/') and path.endswith('/_CodeSignature/CodeResources')
+    assert path.startswith('payload/AsCited.app/') and path.endswith('/_CodeSignature/CodeResources')
     assert not name.is_absolute() and '..' not in name.parts and '\\' not in path and name.as_posix() == path
     assert expected['kind'] == 'file' and 0 < expected['bytes'] <= 1_000_000
     members = [member for member in package.getmembers() if member.name == path]
@@ -26,7 +26,7 @@ def metadata_member(package, path, expected):
 
 
 def main():
-    assert os.environ['GITHUB_ACTIONS'] == 'true' and os.environ['GITHUB_REPOSITORY'] == 'surfacedby/OpenGEO'
+    assert os.environ['GITHUB_ACTIONS'] == 'true' and os.environ['GITHUB_REPOSITORY'] == 'surfacedby/AsCited'
     assert os.environ['GITHUB_REF'] == 'refs/heads/develop'
     source, candidate, tool = os.environ['REVIEW_SOURCE'], os.environ['CANDIDATE_RUN'], os.environ['GITHUB_SHA']
     assert re.fullmatch('[0-9a-f]{40}', source) and candidate.isdecimal() and git('rev-parse', 'HEAD') == tool
@@ -36,8 +36,8 @@ def main():
     # this branch while the original package verification remains authoritative.
     allowed = {'.github/workflows/release.yml', 'scripts/inspect_release_metadata.py', 'tests/package_inspection_test.py'}
     assert set(git('diff', '--name-only', source, tool).splitlines()) <= allowed
-    assert api('repos/surfacedby/OpenGEO/git/ref/heads/master')['object']['sha'] == source
-    prepared = api('repos/surfacedby/OpenGEO/actions/runs/' + candidate)
+    assert api('repos/surfacedby/AsCited/git/ref/heads/master')['object']['sha'] == source
+    prepared = api('repos/surfacedby/AsCited/actions/runs/' + candidate)
     assert prepared['head_sha'] == source and prepared['path'] == '.github/workflows/release.yml' and prepared['conclusion'] == 'success'
     release = review_release()
     target = os.environ['INSPECT_TARGET']
@@ -53,7 +53,7 @@ def main():
             report_path = download_asset(selected['name'], directory)
             report = json.loads(report_path.read_text())
             assert report['source'] == source and report['candidateRun'] == candidate and report['target'] == target
-            audited = api('repos/surfacedby/OpenGEO/actions/runs/' + report['auditRun'])
+            audited = api('repos/surfacedby/AsCited/actions/runs/' + report['auditRun'])
             assert audited['head_sha'] == source and audited['path'] == '.github/workflows/release.yml' and audited['status'] == 'completed'
             assert report['payloadTransport']['allArchiveHeaderModesVerified'] and report['payloadTransport']['allNativeFilesAndDirectoriesExact']
             paths = {row['path'] for row in report['audit']['findings'] if row.get('scope') == 'artifact:payload' and row['path'].endswith('/_CodeSignature/CodeResources')}

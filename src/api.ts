@@ -76,7 +76,7 @@ export async function api<T = any>(
     ? path === "/jobs" ? "The workspace did not confirm this run. If it started, it appears as in progress on this page; otherwise retry with the same inputs."
       : asking ? "The workspace did not confirm this ask. If it started, it appears in Ask history; otherwise ask again."
       : "The workspace did not confirm this schedule. Check your schedules or retry with the same settings."
-    : "OpenGEO could not reach this workspace. Check your connection and make sure the app is running.";
+    : "AsCited could not reach this workspace. Check your connection and make sure the app is running.";
   let response: Response;
   const workspaceRead = method === 'GET' && /^\/projects\/[^/]+\/workspace(?:\?pages=lazy)?$/.test(path);
   const cached = workspaceRead && workspaceCache?.path === path ? workspaceCache : undefined;

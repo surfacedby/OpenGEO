@@ -42,7 +42,7 @@ def publication_tree(source_commit):
     """Allow publisher repairs without rebuilding or relabeling verified application bytes."""
     head = git('rev-parse', 'HEAD')
     assert not git('status', '--porcelain=v1')
-    assert api('repos/surfacedby/OpenGEO/git/ref/heads/master')['object']['sha'] == head
+    assert api('repos/surfacedby/AsCited/git/ref/heads/master')['object']['sha'] == head
     subprocess.run(['git', 'merge-base', '--is-ancestor', source_commit, head], check=True)
     tooling = {'.github/workflows/release.yml', 'scripts/release-review.py',
                'scripts/inspect_release_metadata.py', 'tests/package_inspection_test.py',
@@ -55,13 +55,13 @@ def release_for_tag(tag):
     """Drafts require release listing/ID; the tag endpoint only returns published releases."""
     matches, page = [], 1
     while True:
-        rows = api('repos/surfacedby/OpenGEO/releases?per_page=100&page=' + str(page))
+        rows = api('repos/surfacedby/AsCited/releases?per_page=100&page=' + str(page))
         matches.extend(row for row in rows if row['tag_name'] == tag)
         if len(rows) < 100:
             break
         page += 1
     assert len(matches) == 1, 'Release tag must identify exactly one release'
-    release = api('repos/surfacedby/OpenGEO/releases/' + str(matches[0]['id']))
+    release = api('repos/surfacedby/AsCited/releases/' + str(matches[0]['id']))
     assert release['tag_name'] == tag and release['id'] == matches[0]['id']
     return release
 
@@ -70,7 +70,7 @@ def require_successful_run(run_id, gate):
     """A green workflow can skip every required job. Check each job's last actual attempt."""
     assert re.fullmatch('[1-9][0-9]*', str(run_id)), 'Invalid qualification run ID'
     path, required, skipped = REQUIRED_RUNS[gate]
-    route = 'repos/surfacedby/OpenGEO/actions/runs/' + str(run_id)
+    route = 'repos/surfacedby/AsCited/actions/runs/' + str(run_id)
     workflow = api(route)
     assert (workflow['id'], workflow['head_sha'], workflow['path'], workflow['head_branch'], workflow['event']) == (
         int(run_id), source, '.github/workflows/' + path, 'master', 'workflow_dispatch'
@@ -108,7 +108,7 @@ def scope():
         publication_tree(source)
     else:
         assert source == git('rev-parse', 'HEAD') and not git('status', '--porcelain=v1')
-        assert api('repos/surfacedby/OpenGEO/git/ref/heads/master')['object']['sha'] == source
+        assert api('repos/surfacedby/AsCited/git/ref/heads/master')['object']['sha'] == source
     review_release()
     if phase != 'scope':
         assert re.fullmatch('[0-9]+', run)
@@ -130,10 +130,10 @@ def manual_review_metadata(payload, app, asar, native_files, app_files, provenan
     files = []
     selected = {(str(payload), row['path']) for row in provenance['differencesRequireReview']}
     selected.update((str(app), row['path']) for row in findings if row.get('scope') == 'artifact:app-asar')
-    selected.update((str(payload), row['path']) for row in findings if row.get('scope') == 'artifact:payload' and row.get('path') == 'Uninstall OpenGEO.exe')
+    selected.update((str(payload), row['path']) for row in findings if row.get('scope') == 'artifact:payload' and row.get('path') == 'Uninstall AsCited.exe')
     for home, relative in sorted(selected):
         path = Path(home) / relative
-        if path.name not in ['package.json', 'LICENSE', 'LICENSE.md', 'LICENSE.txt', 'CodeResources', 'Uninstall OpenGEO.exe'] and path.suffix != '.plist':
+        if path.name not in ['package.json', 'LICENSE', 'LICENSE.md', 'LICENSE.txt', 'CodeResources', 'Uninstall AsCited.exe'] and path.suffix != '.plist':
             continue
         canonical = path.resolve(strict=True)
         assert canonical.is_relative_to(Path(home).resolve())
@@ -152,10 +152,10 @@ def manual_review_metadata(payload, app, asar, native_files, app_files, provenan
     assert len(raw_header) == header['headerSize'] + 8
     result = {'files': files, 'asarHeader': {'containerSha256': digest(asar), 'containerBytes': asar.stat().st_size,
               'headerBytes': len(raw_header), 'headerSha256': hashlib.sha256(raw_header).hexdigest(), 'base64': base64.b64encode(raw_header).decode('ascii')}}
-    executable = next((row for row in provenance['differencesRequireReview'] if row['path'] == 'OpenGEO.exe'), None)
+    executable = next((row for row in provenance['differencesRequireReview'] if row['path'] == 'AsCited.exe'), None)
     if executable:
         assert executable['nonResourceSectionsEqual'] is True
-        image = (payload / 'OpenGEO.exe').read_bytes()
+        image = (payload / 'AsCited.exe').read_bytes()
         assert hashlib.sha256(image).hexdigest() == executable['sha256']
         assert image[:2] == b'MZ'
         pe = struct.unpack_from('<I', image, 0x3c)[0]
@@ -227,7 +227,7 @@ def audit():
     assert digest(installer) == record['installer']['sha256'] and installer.stat().st_size == record['installer']['bytes']
     payload = unpacked / 'payload'
     transport = verify_bundle_inventory(bundle, payload, record['payload'], 'darwin' if target.startswith('macos') else 'win32')
-    asar = payload / ('OpenGEO.app/Contents/Resources/app.asar' if target.startswith('macos') else 'resources/app.asar')
+    asar = payload / ('AsCited.app/Contents/Resources/app.asar' if target.startswith('macos') else 'resources/app.asar')
     app = out / 'app-asar'
     subprocess.run(['node', '-e', "require('@electron/asar').extractAll(process.argv[1],process.argv[2])", str(asar), str(app)], check=True)
     app_files = inventory(app)
@@ -242,7 +242,7 @@ def audit():
         assert len(archives) == 1
         extracted = out / 'nsis-application'
         seven_extract(archives[0], extracted)
-        installed_files = {k: v['sha256'] for k, v in inventory(payload).items() if v['kind'] == 'file' and k != 'Uninstall OpenGEO.exe'}
+        installed_files = {k: v['sha256'] for k, v in inventory(payload).items() if v['kind'] == 'file' and k != 'Uninstall AsCited.exe'}
         assert installed_files == {k: v['sha256'] for k, v in inventory(extracted).items() if v['kind'] == 'file'}
         extra.append(wrapper)
     provenance = out / 'provenance'
@@ -337,18 +337,25 @@ def publish():
         assert digest(installer) == info['sha256']
         with installer.open('rb') as stream:
             update_installers[target] = {**info, 'sha512': base64.b64encode(hashlib.file_digest(stream, 'sha512').digest()).decode('ascii')}
-        subprocess.run(['gh', 'release', 'upload', tag, str(installer), '--repo', 'surfacedby/OpenGEO'], check=True, timeout=900)
+        subprocess.run(['gh', 'release', 'upload', tag, str(installer), '--repo', 'surfacedby/AsCited'], check=True, timeout=900)
         published.append(info)
+        if version == '0.1.0-beta.15' and target.startswith('macos-'):
+            alias = installer.with_name(info['name'].replace('AsCited-', 'OpenGEO-', 1))
+            assert alias != installer and not alias.exists()
+            os.link(installer, alias)
+            subprocess.run(['gh', 'release', 'upload', tag, str(alias), '--repo', 'surfacedby/AsCited'], check=True, timeout=900)
+            published.append({**info, 'name': alias.name})
+            alias.unlink()
         bundle.unlink()
         installer.unlink()
     # JSON is a YAML subset. Feeds contain only exact reviewed installer names and hashes.
     for name, body in update_feeds(version, update_installers).items():
         feed = out / name
         feed.write_text(json.dumps(body, indent=2))
-        subprocess.run(['gh', 'release', 'upload', tag, str(feed), '--repo', 'surfacedby/OpenGEO'], check=True)
+        subprocess.run(['gh', 'release', 'upload', tag, str(feed), '--repo', 'surfacedby/AsCited'], check=True)
         published.append({'name': name, 'bytes': feed.stat().st_size, 'sha256': digest(feed)})
-    archive = out / ('OpenGEO-' + version + '-source.zip')
-    subprocess.run(['git', 'archive', '--format=zip', '--prefix=OpenGEO-' + version + '/', '--output=' + str(archive), source], check=True)
+    archive = out / ('AsCited-' + version + '-source.zip')
+    subprocess.run(['git', 'archive', '--format=zip', '--prefix=AsCited-' + version + '/', '--output=' + str(archive), source], check=True)
     published.append({'name': archive.name, 'bytes': archive.stat().st_size, 'sha256': digest(archive)})
     manifest = {'schemaVersion': 1, 'version': version, 'sourceCommit': source, 'artifacts': published,
                 'publicationToolCommit': git('rev-parse', 'HEAD'),
@@ -366,15 +373,15 @@ def publish():
     manifest_file.write_text(json.dumps(manifest, indent=2))
     sums = out / 'SHA256SUMS.txt'
     sums.write_text(''.join(row['sha256'] + '  ' + row['name'] + '\n' for row in published) + digest(manifest_file) + '  release-manifest.json\n')
-    subprocess.run(['gh', 'release', 'upload', tag, str(archive), str(manifest_file), str(sums), '--repo', 'surfacedby/OpenGEO'], check=True)
-    release = api('repos/surfacedby/OpenGEO/releases/' + str(public['id']))
+    subprocess.run(['gh', 'release', 'upload', tag, str(archive), str(manifest_file), str(sums), '--repo', 'surfacedby/AsCited'], check=True)
+    release = api('repos/surfacedby/AsCited/releases/' + str(public['id']))
     expected = {row['name']: (row['bytes'], row['sha256']) for row in published}
     for file in [manifest_file, sums]:
         expected[file.name] = (file.stat().st_size, digest(file))
     assert set(row['name'] for row in release['assets']) == set(expected)
     assert all((row['size'], row['digest']) == (expected[row['name']][0], 'sha256:' + expected[row['name']][1]) for row in release['assets'])
-    subprocess.run(['gh', 'release', 'edit', tag, '--draft=false', '--prerelease', '--repo', 'surfacedby/OpenGEO'], check=True)
-    release = api('repos/surfacedby/OpenGEO/releases/' + str(public['id']))
+    subprocess.run(['gh', 'release', 'edit', tag, '--draft=false', '--prerelease', '--repo', 'surfacedby/AsCited'], check=True)
+    release = api('repos/surfacedby/AsCited/releases/' + str(public['id']))
     assert release['tag_name'] == tag and not release['draft'] and release['target_commitish'] == source
     downloaded = []
     for asset in release['assets']:

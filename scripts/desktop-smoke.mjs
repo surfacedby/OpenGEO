@@ -49,7 +49,7 @@ try {
     .getByRole("button", { name: legacy ? "Continue" : "Save website", exact: true })
     .click();
   if (!legacy) await page.getByRole("button", { name: "Review website health", exact: true }).click();
-  await declineReviewUsage(page);
+  await declineReviewUsage(page, phase === "seed" ? "OpenGEO" : "AsCited");
   await page.getByRole("button", { name: "Check website health", exact: true }).click();
   }
   await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();

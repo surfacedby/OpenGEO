@@ -12,7 +12,7 @@ export function DownloadCSV({ presentation }: {presentation: Presentation}) {
   function download() {
     const url = URL.createObjectURL(new Blob([historyCsv(presentation.history)], {type:'text/csv;charset=utf-8'}));
     const link = document.createElement('a');
-    link.download = 'opengeo-visibility.csv';
+    link.download = 'ascited-visibility.csv';
     link.href = url;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);

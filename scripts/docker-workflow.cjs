@@ -13,7 +13,7 @@ let server;
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
   const session = await fetch('http://127.0.0.1:4318/api/session').then(response => response.json());
-  assert.equal(session.product, 'OpenGEO');
+  assert.equal(session.product, 'AsCited');
   const headers = { Authorization: 'Bearer ' + fs.readFileSync('/data/local-session', 'utf8') };
   const api = async (path) => { const response = await fetch('http://127.0.0.1:4318/api' + path, { headers }); assert.ok(response.ok, path); return response.json(); };
   if (fs.existsSync('/tmp/outcome.json')) {

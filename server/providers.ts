@@ -32,7 +32,7 @@ export type Completion = {
   model: string;
   webSearchConfirmed?: boolean;
   searchQueries?: string[];
-  /** The cost was computed by OpenGEO from reported usage and published rates, not reported in dollars. */
+  /** The cost was computed by AsCited from reported usage and published rates, not reported in dollars. */
   costEstimated?: boolean;
 };
 function reportedCost(value: unknown): number | null {

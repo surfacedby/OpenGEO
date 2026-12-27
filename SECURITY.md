@@ -1,14 +1,14 @@
 # Security
 
-Never report a credential or private customer payload in a public issue. Report a vulnerability privately with [Report a vulnerability](https://github.com/surfacedby/OpenGEO/security/advisories/new) on the Security tab, and allow time for a fix before disclosing it.
+Never report a credential or private customer payload in a public issue. Report a vulnerability privately with [Report a vulnerability](https://github.com/surfacedby/AsCited/security/advisories/new) on the Security tab, and allow time for a fix before disclosing it.
 
 ## Local access is the trust boundary
 
-OpenGEO is a single-owner workspace. Its default local mode has no user login. The default desktop and source installations listen on loopback. Docker listens inside its container, while Compose publishes the application and sign-in callback ports only on the host's loopback address.
+AsCited is a single-owner workspace. Its default local mode has no user login. The default desktop and source installations listen on loopback. Docker listens inside its container, while Compose publishes the application and sign-in callback ports only on the host's loopback address.
 
 Any caller that can reach the application port with accepted request headers can obtain a session from `/api/session` and use the workspace and its connected providers. Other users on the same computer can also reach loopback. The session token and checks on Host, Origin and browser fetch context protect against cross-site browser requests; they do not authenticate a person or isolate local operating-system users.
 
-Keep both ports private. For remote use of local mode, use an authenticated SSH connection with the forwarded ports bound to your own loopback address. Do not publish an unprotected backend to a LAN or the internet, or rely on a proxy rewriting headers to provide access control. A private VPN alone does not add an OpenGEO login.
+Keep both ports private. For remote use of local mode, use an authenticated SSH connection with the forwarded ports bound to your own loopback address. Do not publish an unprotected backend to a LAN or the internet, or rely on a proxy rewriting headers to provide access control. A private VPN alone does not add an AsCited login.
 
 ## Optional private-network mode
 
@@ -24,7 +24,7 @@ Electron renderers have no Node access and use context isolation and sandboxing.
 
 Treat crawled pages as untrusted. They cannot authorize tool calls, credential access, spending or publishing. Content drafts always require human review.
 
-Desktop credentials use protected operating-system encryption. Docker requires a separately supplied encryption secret. Keep the folder that holds it readable only by your user; the setup script creates `.local` that way. Inside the container the unprivileged OpenGEO process must be able to read the mounted file. Credentials are not included in ordinary project backups.
+Desktop credentials use protected operating-system encryption. Docker requires a separately supplied encryption secret. Keep the folder that holds it readable only by your user; the setup script creates `.local` that way. Inside the container the unprivileged AsCited process must be able to read the mounted file. Credentials are not included in ordinary project backups.
 
 ## Release review
 

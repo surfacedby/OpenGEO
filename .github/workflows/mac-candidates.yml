@@ -35,7 +35,7 @@ permissions:
 
 jobs:
   candidate:
-    if: github.repository == 'surfacedby/OpenGEO' && github.ref == 'refs/heads/master'
+    if: github.repository == 'surfacedby/AsCited' && github.ref == 'refs/heads/master'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(inputs.architecture == 'x64' && '{"include":[{"os":"macos-15-intel","arch":"x64"}]}' || inputs.architecture == 'arm64' && '{"include":[{"os":"macos-15","arch":"arm64"}]}' || '{"include":[{"os":"macos-15","arch":"arm64"},{"os":"macos-15-intel","arch":"x64"}]}') }}
@@ -84,17 +84,17 @@ jobs:
           (async()=>{
             if(!/^\d+$/.test(process.env.REPACKAGE_RUN))throw new Error('Invalid original run');
             const api=(route,...args)=>execFileSync('gh',['api',route,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']});
-            const review=JSON.parse(api('repos/surfacedby/OpenGEO/releases/'+process.env.REVIEW_RELEASE));
+            const review=JSON.parse(api('repos/surfacedby/AsCited/releases/'+process.env.REVIEW_RELEASE));
             if(!review.draft||review.target_commitish!==process.env.REVIEW_SOURCE)throw new Error('Private recovery scope changed');
             const name='repackage-'+process.env.REPACKAGE_RUN+'-'+process.env.REVIEW_ARCH+'.json';
             const asset=review.assets.find(row=>row.name===name);if(!asset)throw new Error('Missing private recovery authorization');
-            const authorization=JSON.parse(api('repos/surfacedby/OpenGEO/releases/assets/'+asset.id,'-H','Accept: application/octet-stream'));
+            const authorization=JSON.parse(api('repos/surfacedby/AsCited/releases/assets/'+asset.id,'-H','Accept: application/octet-stream'));
             if(authorization.scope!=='resource-seal-only'||authorization.sourceCommit!==process.env.REVIEW_SOURCE||authorization.arch!==process.env.REVIEW_ARCH||String(authorization.originalRunId)!==process.env.REPACKAGE_RUN)throw new Error('Recovery authorization differs');
-            const artifact=JSON.parse(api('repos/surfacedby/OpenGEO/actions/artifacts/'+authorization.artifactId));
+            const artifact=JSON.parse(api('repos/surfacedby/AsCited/actions/artifacts/'+authorization.artifactId));
             if(String(artifact.workflow_run.id)!==process.env.REPACKAGE_RUN||artifact.workflow_run.head_sha!==authorization.workflowHead||artifact.digest!=='sha256:'+authorization.artifactZipSha256||artifact.name!=='mac-review-'+process.env.REVIEW_ARCH+'-'+process.env.REPACKAGE_RUN)throw new Error('Original artifact identity differs');
             const root=path.join(process.env.RUNNER_TEMP,'mac-input-'+process.env.REVIEW_ARCH);fs.mkdirSync(root);
             const archive=path.join(root,'encrypted.zip'),fd=fs.openSync(archive,'wx');
-            try{execFileSync('gh',['api','repos/surfacedby/OpenGEO/actions/artifacts/'+artifact.id+'/zip'],{stdio:['ignore',fd,'pipe'],timeout:900000});}finally{fs.closeSync(fd);}
+            try{execFileSync('gh',['api','repos/surfacedby/AsCited/actions/artifacts/'+artifact.id+'/zip'],{stdio:['ignore',fd,'pipe'],timeout:900000});}finally{fs.closeSync(fd);}
             const digest=async file=>{const h=crypto.createHash('sha256');for await(const chunk of fs.createReadStream(file))h.update(chunk);return h.digest('hex');};
             if(await digest(archive)!==authorization.artifactZipSha256)throw new Error('Original encrypted archive changed');
             const names=execFileSync('unzip',['-Z1',archive],{encoding:'utf8'}).trim().split('\n').sort();
@@ -371,11 +371,11 @@ jobs:
             const api=(route,...args)=>execFileSync('gh',['api',route,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']});
             let approved=false;
             for(let attempt=0;attempt<180;attempt++){
-              const review=JSON.parse(api('repos/surfacedby/OpenGEO/releases/'+process.env.REVIEW_RELEASE));
+              const review=JSON.parse(api('repos/surfacedby/AsCited/releases/'+process.env.REVIEW_RELEASE));
               if(!review.draft||review.target_commitish!==candidate.source)throw new Error('Private approval scope changed');
               const asset=review.assets.find(row=>row.name===name);
               if(asset){
-                const approval=JSON.parse(api('repos/surfacedby/OpenGEO/releases/assets/'+asset.id,'-H','Accept: application/octet-stream'));
+                const approval=JSON.parse(api('repos/surfacedby/AsCited/releases/assets/'+asset.id,'-H','Accept: application/octet-stream'));
                 if(approval.sourceCommit!==candidate.source||approval.sha256!==candidate.installer.sha256||approval.bytes!==candidate.installer.bytes||approval.arch!==candidate.arch||String(approval.runId)!==process.env.GITHUB_RUN_ID||approval.approvedForUnsignedBeta!==true)throw new Error('Approval does not bind this exact installer');
                 approved=true;break;
               }
@@ -386,10 +386,10 @@ jobs:
             const file=path.join(root,candidate.installer.name),hash=crypto.createHash('sha256');
             for await(const chunk of fs.createReadStream(file))hash.update(chunk);
             if(hash.digest('hex')!==candidate.installer.sha256)throw new Error('Installer changed after review');
-            const release=JSON.parse(api('repos/surfacedby/OpenGEO/releases/tags/v0.1.0-beta.1'));
+            const release=JSON.parse(api('repos/surfacedby/AsCited/releases/tags/v0.1.0-beta.1'));
             if(release.draft||!release.prerelease||release.target_commitish!==candidate.source||release.assets.some(row=>row.name===candidate.installer.name))throw new Error('Public beta source or asset scope changed');
-            execFileSync('gh',['release','upload','v0.1.0-beta.1',file,'--repo','surfacedby/OpenGEO'],{stdio:'inherit',timeout:600000});
-            const uploaded=JSON.parse(api('repos/surfacedby/OpenGEO/releases/tags/v0.1.0-beta.1')).assets.find(row=>row.name===candidate.installer.name);
+            execFileSync('gh',['release','upload','v0.1.0-beta.1',file,'--repo','surfacedby/AsCited'],{stdio:'inherit',timeout:600000});
+            const uploaded=JSON.parse(api('repos/surfacedby/AsCited/releases/tags/v0.1.0-beta.1')).assets.find(row=>row.name===candidate.installer.name);
             if(!uploaded||uploaded.size!==candidate.installer.bytes||uploaded.digest!=='sha256:'+candidate.installer.sha256)throw new Error('Public installer differs from reviewed bytes');
             console.log('Exact reviewed Mac installer uploaded');
           })().catch(error=>{console.error(error);process.exitCode=1});

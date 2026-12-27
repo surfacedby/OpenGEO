@@ -6,6 +6,10 @@ Public source must exclude development notes, private configuration, review rece
 
 Public v1 requires the complete workflow, working desktop/Docker distributions, provider verification, Console billing verification and zero unresolved confidentiality findings.
 
+## Upgrade identity
+
+The beta.15 installer test starts with the published OpenGEO beta.14 hashes. Keep the repository redirect intact. Never create another repository at the previous URL. The Mac update feed for this transition also lists byte-identical disk images under the filenames expected by beta.14. Later releases use AsCited filenames only. Users skipping the transition can still install the latest disk image manually.
+
 ## GitHub beta scope
 
 The GitHub beta targets an unsigned Windows x64 installer and ad hoc signed, unnotarized Mac arm64/x64 DMGs. Source and locally built Docker installation are available separately. Microsoft Store and Mac App Store enrollment are deferred.

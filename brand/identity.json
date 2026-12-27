@@ -1,15 +1,14 @@
 {
-  "name": "OpenGEO",
-  "slug": "opengeo",
+  "name": "AsCited",
+  "slug": "ascited",
   "appId": "org.opengeo.desktop",
   "storageName": "OpenGEO",
-  "primary": "#603bdf",
-  "ink": "#181928",
+  "primary": "#00624e",
+  "ink": "#0d211f",
   "tagline": "See when AI recommends you and who it picks instead.",
   "headline": "Open-source generative engine optimization (GEO) for your website",
-  "symbolPaths": [
-    "M5 83A64 64 0 0 1 122 55L118 93 58 118Q15 110 5 83M31 65a33 33 0 1 0 66 0 33 33 0 1 0-66 0",
-    "M5 83C-12 24 63-33 113 26C61 29 11 45 5 83Z",
-    "M15 105C57 106 89 89 101 63L127 53C119 115 58 151 15 105Z"
-  ]
+  "dark": "#003f34",
+  "mint": "#aaffd5",
+  "quote": "M28 11H50L39 40Q33 55 17 55H0L11 26Q17 11 28 11ZM35 54Q26 79 0 89L11 62Q26 62 35 54Z",
+  "crawler": "opengeo"
 }

@@ -2,10 +2,10 @@ import identity from "./identity.json";
 import { symbolBody } from "./symbol.mjs";
 
 // A locked browser cannot request protected assets, including the app logo and fonts.
-export const accessMark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" aria-hidden="true">${symbolBody(identity)}</svg>`;
+export const accessMark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true">${symbolBody(identity)}</svg>`;
 export const accessStyles = `
 .access-screen {
-  background: radial-gradient(ellipse at 50% 0%, #eeeafd, transparent 55%), #f8f8fb;
+  background: radial-gradient(ellipse at 50% 0%, #dbf7e9, transparent 55%), #f8f8fb;
   color: ${identity.ink};
   font: 16px/1.55 system-ui, sans-serif;
   display: grid;
@@ -34,10 +34,10 @@ export const accessStyles = `
   cursor:pointer; text-decoration:none; font:600 15px/1.4 system-ui,sans-serif;
   background:${identity.primary}; color:white;
 }
-.access-panel .access-submit:hover { background:#4c2ac0 }
-.access-panel .access-back { background:transparent; color:#4c3cac; margin:8px 0 -8px }
-.access-panel .access-back:hover { background:#f6f5fe }
-.access-panel :is(input,button,a):focus-visible { outline:3px solid #9574ff; outline-offset:3px }
+.access-panel .access-submit:hover { background:#004d3f }
+.access-panel .access-back { background:transparent; color:#00624e; margin:8px 0 -8px }
+.access-panel .access-back:hover { background:#eff9f5 }
+.access-panel :is(input,button,a):focus-visible { outline:3px solid #289875; outline-offset:3px }
 .access-panel .access-note { font-size:13px; border-top:1px solid #ecebf1; padding-top:18px; margin-top:24px }
-.access-note a { color:#5030bf }
+.access-note a { color:#00624e }
 `;

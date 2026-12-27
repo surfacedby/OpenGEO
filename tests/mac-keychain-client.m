@@ -8,7 +8,7 @@
 // These independently signed clients exercise OS permissions, not application business logic.
 int main(int argc, const char *argv[]) { @autoreleasepool {
   NSDictionary *environment = NSProcessInfo.processInfo.environment;
-  if (argc != 2 || ![environment[@"GITHUB_ACTIONS"] isEqual:@"true"] || ![environment[@"RUNNER_OS"] isEqual:@"macOS"] || ![environment[@"GITHUB_REPOSITORY"] isEqual:@"surfacedby/OpenGEO"]) return 78;
+  if (argc != 2 || ![environment[@"GITHUB_ACTIONS"] isEqual:@"true"] || ![environment[@"RUNNER_OS"] isEqual:@"macOS"] || ![environment[@"GITHUB_REPOSITORY"] isEqual:@"surfacedby/AsCited"]) return 78;
   NSString *directory = [@(argv[1]) stringByResolvingSymlinksInPath];
   NSString *temporary = [environment[@"RUNNER_TEMP"] stringByResolvingSymlinksInPath];
   if (![directory hasPrefix:[temporary stringByAppendingString:@"/release-macos-unit-"]]) return 78;

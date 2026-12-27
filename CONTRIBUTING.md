@@ -1,10 +1,10 @@
-# Contribute to OpenGEO
+# Contribute to AsCited
 
 Bug reports, documentation fixes, accessibility improvements and code contributions are welcome.
 
 ## Report a bug or suggest a change
 
-[Open an issue](https://github.com/surfacedby/OpenGEO/issues) with your app version, operating system, steps to reproduce the problem and what you expected. Remove credentials, private project data and account screenshots. Report security problems [privately](SECURITY.md).
+[Open an issue](https://github.com/surfacedby/AsCited/issues) with your app version, operating system, steps to reproduce the problem and what you expected. Remove credentials, private project data and account screenshots. Report security problems [privately](SECURITY.md).
 
 For a substantial feature, describe the user problem and any migration implications before implementing it. Keep changes focused and explain how you verified them.
 

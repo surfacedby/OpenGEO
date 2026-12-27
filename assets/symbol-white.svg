@@ -1,3 +1,1 @@
-<svg role="img" aria-labelledby="title" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><title id="title">OpenGEO</title><g transform="scale(2)"><g transform="scale(.5)"><path fill="#ffffff" fill-rule="evenodd" d="M5 83A64 64 0 0 1 122 55L118 93 58 118Q15 110 5 83M31 65a33 33 0 1 0 66 0 33 33 0 1 0-66 0"/>
-<path fill="#ffffff" d="M5 83C-12 24 63-33 113 26C61 29 11 45 5 83Z"/>
-<path fill="#ffffff" d="M15 105C57 106 89 89 101 63L127 53C119 115 58 151 15 105Z"/></g></g></svg>
+<svg role="img" aria-labelledby="title" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><title id="title">AsCited</title><g fill="#ffffff"><path d="M28 11H50L39 40Q33 55 17 55H0L11 26Q17 11 28 11ZM35 54Q26 79 0 89L11 62Q26 62 35 54Z"/><path transform="translate(50)" d="M28 11H50L39 40Q33 55 17 55H0L11 26Q17 11 28 11ZM35 54Q26 79 0 89L11 62Q26 62 35 54Z"/></g></svg>

@@ -541,7 +541,7 @@ test('topics, actual searches, persistent progress and safe outside dismissal', 
     await updateNotice.getByRole('button', { name: 'Check for updates', exact: true }).click();
     await expect(updateNotice.getByRole('button', { name: 'Download update', exact: true })).toBeVisible();
     await updatePage.evaluate(() => window.dispatchEvent(new CustomEvent('test-update-state', { detail: { status: 'installing' } })));
-    await expect(updateNotice).toContainText('Opening the installer. OpenGEO will close when installation starts.');
+    await expect(updateNotice).toContainText('Opening the installer. AsCited will close when installation starts.');
     assert.equal(await updatePage.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await updatePage.close();
     assert.deepEqual(errors, []);

@@ -1,13 +1,13 @@
 # Third-party notices
 
-The original OpenGEO application and symbol are MIT licensed. Dependencies retain their own copyright and license terms. Distribution builds must include the complete installed dependency notices, including transitive dependencies and the browser runtime.
+The original AsCited application and symbol are MIT licensed. Dependencies retain their own copyright and license terms. Distribution builds must include the complete installed dependency notices, including transitive dependencies and the browser runtime.
 
 Inter is copyright the Inter Project Authors and licensed under the SIL Open Font License 1.1. See `assets/Inter-OFL.txt`. Wordmark letters are outlined from Inter; SVG files require no external font.
 
 ## Software and data
 
 - React, React DOM, Vite, Fastify, Tailwind CSS, better-sqlite3, Electron, electron-updater, Undici, Zod and the MCP SDK use the MIT license.
-- OpenGEO parses HTML and XML with parse5, parse5-htmlparser2-tree-adapter and htmlparser2 (MIT). It selects and reads elements with css-select, domhandler and domutils (BSD-2-Clause).
+- AsCited parses HTML and XML with parse5, parse5-htmlparser2-tree-adapter and htmlparser2 (MIT). It selects and reads elements with css-select, domhandler and domutils (BSD-2-Clause).
 - Lucide React uses the ISC license and includes portions of Feather (MIT).
 - Playwright uses Apache-2.0. Its Chromium runtime includes additional notices. Preserve `LICENSES.chromium.html` and the browser notices in distribution assets.
 - English name matching uses lowercase entries from Alan Beale’s public-domain 3esl list in [12Dicts](https://github.com/en-wl/wordlist/tree/b22230cc5250887737fdefe9ca4c9d9d01230eaa/alt12dicts).
@@ -18,7 +18,7 @@ Provider names and marks identify optional connections and do not imply endorsem
 
 The OpenAI provider icon path is from [Simple Icons 13.21.0](https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/openai.svg), licensed under [CC0-1.0](https://github.com/simple-icons/simple-icons/blob/13.21.0/LICENSE.md). Trademark rights are separate from that icon license. The SurfacedBy identifier is owned by SurfacedBy.
 
-The Gemini and Perplexity marks use Simple Icons geometry. The Claude, xAI and DeepSeek marks come from [Gilbarbara’s logo collection](https://github.com/gilbarbara/logos). See [source provenance](https://github.com/surfacedby/OpenGEO/blob/master/docs/provenance.md) for the origins of the connection marks.
+The Gemini and Perplexity marks use Simple Icons geometry. The Claude, xAI and DeepSeek marks come from [Gilbarbara’s logo collection](https://github.com/gilbarbara/logos). See [source provenance](https://github.com/surfacedby/AsCited/blob/master/docs/provenance.md) for the origins of the connection marks.
 
 ## Bundled software notices
 

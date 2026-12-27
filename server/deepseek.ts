@@ -205,7 +205,7 @@ export async function deepseekComplete(
   if (!priced)
     throw new ProviderError(
       "capability",
-      "Choose a DeepSeek model OpenGEO has prices for.",
+      "Choose a DeepSeek model AsCited has prices for.",
     );
   const messages: any[] = [
     {

@@ -55,7 +55,7 @@ test("setup waits for the actual privacy preference to load and save before comp
     await page.unroute("**/api/settings/usage-sharing", delayed);
     const refuseSave = (route: Route) => route.request().method() === "PUT" ? route.abort() : route.continue();
     await page.route("**/api/settings/usage-sharing", refuseSave);
-    await page.getByRole("checkbox", { name: "Help improve OpenGEO by sharing usage", exact: true }).uncheck();
+    await page.getByRole("checkbox", { name: "Help improve AsCited by sharing usage", exact: true }).uncheck();
     await expect(page.getByRole("alert")).toHaveText("The change was not saved. Try again.");
     await expect(finish).toBeDisabled();
     assert.equal(setupRequests, 0);
@@ -63,7 +63,7 @@ test("setup waits for the actual privacy preference to load and save before comp
     await page.unroute("**/api/settings/usage-sharing", refuseSave);
     held = undefined;
     await page.route("**/api/settings/usage-sharing", delayed);
-    await page.getByRole("checkbox", { name: "Help improve OpenGEO by sharing usage", exact: true }).uncheck();
+    await page.getByRole("checkbox", { name: "Help improve AsCited by sharing usage", exact: true }).uncheck();
     await expect.poll(() => held?.request().method()).toBe("PUT");
     await expect(finish).toBeDisabled();
     assert.equal(setupRequests, 0);
@@ -125,7 +125,7 @@ test("release checks wait for a delayed usage choice and persist an opt-out befo
       await route.continue();
     });
     await page.goto(origin);
-    const choice = page.getByRole("checkbox", { name: "Help improve OpenGEO by sharing usage", exact: true });
+    const choice = page.getByRole("checkbox", { name: "Help improve AsCited by sharing usage", exact: true });
     await expect(choice).toBeDisabled();
     await expect(choice).not.toBeChecked();
     const consent = declineReviewUsage(page);

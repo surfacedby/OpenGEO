@@ -43,7 +43,7 @@ class MacUpdates extends EventEmitter {
   async downloadUpdate(cancellationToken) {
     const info = this.info;
     if (!info || !/^\d+\.\d+\.\d+(?:-beta\.\d+)?$/.test(info.version) || !['arm64', 'x64'].includes(this.architecture)) throw new Error('Invalid release identity.');
-    const name = `OpenGEO-${info.version}-macos-${this.architecture}.dmg`;
+    const name = `AsCited-${info.version}-macos-${this.architecture}.dmg`;
     const file = info.files?.find(file => file.url === name);
     if (!file || !Number.isSafeInteger(file.size) || file.size <= 0 || file.size > 2 * 1024 ** 3 || typeof file.sha512 !== 'string' || Buffer.from(file.sha512, 'base64').length !== 64) throw new Error('Invalid installer metadata.');
     const destination = join(this.directory, name);
@@ -61,7 +61,7 @@ class MacUpdates extends EventEmitter {
       }
       abort.signal.throwIfAborted();
       await mkdir(this.directory, { recursive: true, mode: 0o700 });
-      const response = await this.fetcher(`https://github.com/surfacedby/OpenGEO/releases/download/v${info.version}/${name}`, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(30 * 60 * 1000)]) });
+      const response = await this.fetcher(`https://github.com/surfacedby/AsCited/releases/download/v${info.version}/${name}`, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(30 * 60 * 1000)]) });
       if (!response.ok || !response.body) throw new Error('Installer download failed.');
       const partial = join(this.directory, randomUUID() + '.part');
       handle = await open(partial, 'wx', 0o600);

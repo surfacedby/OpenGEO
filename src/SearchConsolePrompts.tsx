@@ -73,6 +73,6 @@ export function SearchConsolePrompts({ project, refresh, onPending }: { project:
           await api('/projects/' + project.id + '/prompts', { prompts, source: 'search_console' }); setSelected([]); setEdits(new Map()); await refresh(); setNotice('Selected prompts are now tracked.');
         })}><Plus size={16}/>Track selected prompts{prompts.length > 0 && ' (' + prompts.length + ')'}</button></>}
     </fieldset>{error && <p role="alert" className="inline-error">{error}</p>}{notice && <p role="status">{notice}</p>}
-    <a href="https://github.com/surfacedby/OpenGEO/blob/develop/docs/search-console.md" target="_blank" rel="noreferrer">Search Console connection guide</a>
+    <a href="https://github.com/surfacedby/AsCited/blob/develop/docs/search-console.md" target="_blank" rel="noreferrer">Search Console connection guide</a>
   </Section>;
 }

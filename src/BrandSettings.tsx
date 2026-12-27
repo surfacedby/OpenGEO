@@ -33,7 +33,7 @@ export function BrandSettings({ project, refresh, onEditState }: { project: Proj
     try { await action(); await refresh(); } catch (error) { feedback.setError(error); }
     finally { inFlight.current = false; setBusy(false); }
   }
-  return <Section className="brand-settings" title="Brand details" description="Tell OpenGEO which names to look for in answers and which websites to compare." action={<div className="brand-domain"><SiteIcon projectId={project.id} domain={project.domain} size={24} /><span>{project.domain}</span></div>}>
+  return <Section className="brand-settings" title="Brand details" description="Tell AsCited which names to look for in answers and which websites to compare." action={<div className="brand-domain"><SiteIcon projectId={project.id} domain={project.domain} size={24} /><span>{project.domain}</span></div>}>
     <form key={JSON.stringify(initial)} className="brand-form" onChange={edited} onSubmit={event => {
       event.preventDefault(); const form = new FormData(event.currentTarget);
       const lines = (name: string) => String(form.get(name) ?? '').split('\n').map(value => value.trim()).filter(Boolean);

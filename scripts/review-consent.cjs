@@ -2,8 +2,8 @@ const assert = require('node:assert/strict');
 
 /** A fresh review profile must opt out before setup, since restart flushes queued usage.
  * During loading the control is unchecked and disabled. Unchecking it then is a no-op. */
-module.exports = async function declineReviewUsage(page) {
-  const label = { name: 'Help improve OpenGEO by sharing usage', exact: true };
+module.exports = async function declineReviewUsage(page, product = require('../brand/identity.json').name) {
+  const label = { name: 'Help improve ' + product + ' by sharing usage', exact: true };
   await page.getByRole('checkbox', { ...label, checked: true, disabled: false }).waitFor();
   const [response] = await Promise.all([
     page.waitForResponse(item => new URL(item.url()).pathname === '/api/settings/usage-sharing' && item.request().method() === 'PUT'),

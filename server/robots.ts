@@ -13,7 +13,7 @@ function octets(value: string) {
     })
     .replace(/[^\x00-\x7f]/gu, (character) => encodeURIComponent(character));
 }
-export function robotsPolicy(text: string, product = identity.slug) {
+export function robotsPolicy(text: string, product = identity.crawler) {
   const groups: Group[] = [];
   let group: Group | undefined;
   let hadRule = false;

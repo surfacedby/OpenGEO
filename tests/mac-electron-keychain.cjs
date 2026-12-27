@@ -4,13 +4,14 @@ const root = process.env.OPENGEO_NATIVE_KEYCHAIN_ROOT;
 const phase = process.env.OPENGEO_NATIVE_KEYCHAIN_PHASE;
 const temporary = process.env.RUNNER_TEMP;
 if (process.platform !== 'darwin' || process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_OS !== 'macOS'
-  || process.env.GITHUB_REPOSITORY !== 'surfacedby/OpenGEO' || !root || !temporary || !['seed', 'verify'].includes(phase)
+  || process.env.GITHUB_REPOSITORY !== 'surfacedby/AsCited' || !root || !temporary || !['seed', 'verify'].includes(phase)
   || !fs.realpathSync(root).startsWith(fs.realpathSync(temporary) + '/release-macos-electron-')
   || fs.lstatSync(root).isSymbolicLink()) throw new Error('An owned native Mac storage fixture is required');
 const { app, BrowserWindow, safeStorage, session } = require('electron');
 app.setName('OpenGEO');
 app.setPath('userData', path.join(root, 'profile'));
 app.whenReady().then(async () => {
+  if (require('./package.json').name === 'ascited') app.setName('AsCited');
   try {
     const observe = operation => console.error(JSON.stringify({ nativeStorageOperation: operation, phase }));
     observe('encryption-availability');

@@ -8,23 +8,25 @@ writeFileSync("assets/Inter-OFL.txt", readFileSync("node_modules/@fontsource/int
 const identity = JSON.parse(readFileSync("brand/identity.json", "utf8"));
 const escape = (value) => value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const body = symbolBody(identity);
-const symbol = `<svg role="img" aria-labelledby="title" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><title id="title">${escape(identity.name)}</title>${body}</svg>`;
+const symbol = `<svg role="img" aria-labelledby="title" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><title id="title">${escape(identity.name)}</title>${body}</svg>`;
 writeFileSync("public/logo.svg", symbol + "\n");
-const mark = (color) => '<g transform="scale(.5)">' + (color === identity.primary ? body :
-  body.replace(/<defs>[\s\S]*?<\/defs>/, '').replace(/url\(#[abc]\)/g, color)) + '</g>';
 writeFileSync("assets/identity.json", JSON.stringify(identity, null, 2) + "\n");
 for (const [name, color] of [
   ["symbol", identity.primary],
   ["symbol-ink", identity.ink],
   ["symbol-white", "#ffffff"],
 ])
-  writeFileSync("assets/" + name + ".svg", symbol.replace(body, '<g transform="scale(2)">' + mark(color) + '</g>'));
+  writeFileSync("assets/" + name + ".svg", symbol.replace(body, symbolBody(identity, color)));
 // The bundled open font supplies outlined letters; release SVGs contain no font dependency.
 const font = opentype.loadSync(
   resolve("node_modules/@fontsource/inter/files/inter-latin-700-normal.woff"),
 );
-const outlined = font.getPath(identity.name, 80, 47, 44, { letterSpacing: -0.046 }), word = outlined.toPathData(3), width = Math.ceil(outlined.getBoundingBox().x2 + 8);
-const base = mark(identity.primary);
+// Optical spacing for the approved outlined wordmark, in a 100-unit em.
+const positions = [0, 71.5, 124, 193, 218, 251.5, 305.5];
+const word = [...identity.name].map((letter, i) =>
+  '<path transform="translate(' + positions[i] + ')" d="' + font.charToGlyph(letter).getPath(0, 80, 100).toPathData(2) + '"/>'
+).join('');
+const width = 479;
 for (const [name, color, ink] of [
   ["wordmark", identity.primary, identity.ink],
   ["wordmark-ink", identity.ink, identity.ink],
@@ -32,16 +34,11 @@ for (const [name, color, ink] of [
 ])
   writeFileSync(
     "assets/" + name + ".svg",
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + width + ' 64" role="img" aria-labelledby="title"><title id="title">' + escape(identity.name) + '</title>' +
-      mark(color) +
-      '<path fill="' +
-      ink +
-      '" d="' +
-      word +
-      '"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + width + ' 96" role="img" aria-labelledby="title"><title id="title">' + escape(identity.name) + '</title>' +
+      '<g transform="translate(0 -2)">' + symbolBody(identity, color) + '</g><g transform="translate(115 3)" fill="' + ink + '">' + word + '</g></svg>',
   );
 await sharp(Buffer.from(readFileSync("assets/wordmark.svg", "utf8")))
-  .resize(width * 3, 192)
+  .resize(width * 3, 288)
   .extend({ top: 80, bottom: 80, left: 80, right: 80, background: "#ffffff" })
   .flatten({ background: "#ffffff" })
   .png()
@@ -51,10 +48,8 @@ for (const size of [16, 24, 32, 64, 128, 256, 512, 1024])
     .resize(size, size)
     .png()
     .toFile("assets/icon-" + size + ".png");
-const icon =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="18" fill="#ffffff"/><g transform="translate(8 8)">' +
-  base +
-  "</g></svg>";
+const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160"><rect width="160" height="160" rx="36" fill="' +
+  identity.dark + '"/><g transform="translate(28 31) scale(1.08)">' + symbolBody(identity, identity.mint) + '</g></svg>';
 writeFileSync("assets/app-icon.svg", icon);
 await sharp(Buffer.from(icon)).resize(1024).png().toFile("assets/app-icon.png");
 const images = await Promise.all(

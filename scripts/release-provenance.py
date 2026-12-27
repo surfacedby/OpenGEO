@@ -52,11 +52,11 @@ for kind, url, expected in pins:
                 if mac:
                     if not name.startswith('Electron.app/'):
                         continue
-                    relative = name.replace('Electron.app/', 'OpenGEO.app/', 1).replace('/Electron Helper', '/OpenGEO Helper').replace('/Contents/MacOS/Electron', '/Contents/MacOS/OpenGEO')
+                    relative = name.replace('Electron.app/', 'AsCited.app/', 1).replace('/Electron Helper', '/OpenGEO Helper').replace('/Contents/MacOS/Electron', '/Contents/MacOS/AsCited')
                 else:
-                    relative = 'OpenGEO.exe' if name == 'electron.exe' else name
+                    relative = 'AsCited.exe' if name == 'electron.exe' else name
             else:
-                relative = ('OpenGEO.app/Contents/Resources/' if mac else 'resources/') + 'browsers/' + kind + '/' + name
+                relative = ('AsCited.app/Contents/Resources/' if mac else 'resources/') + 'browsers/' + kind + '/' + name
             shipped = payload / relative
             if not shipped.exists():
                 continue

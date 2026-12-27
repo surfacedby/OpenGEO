@@ -94,7 +94,7 @@ export function BackupControls({
             onClick={() =>
               void run(async () =>
                 download(
-                  "opengeo-backup.json",
+                  "ascited-backup.json",
                   JSON.stringify(await api("/backup"), null, 2),
                   "application/json",
                 ),
@@ -272,7 +272,7 @@ export function ContentEditor({
   }
   return (
     <>
-      {recovery && <section className="draft-recovery" aria-label="Draft recovery"><h3>Recover your unsaved edits</h3><p>{recovery.baseMarkdown !== content.markdown ? "The saved draft has changed. Review your recovered text before saving over it." : "This workspace has unsaved edits from a previous session."}</p><details><summary>Preview recovered text</summary><div className="document-preview" dangerouslySetInnerHTML={{ __html: markdownHtml(recovery.markdown) }} /></details><div className="button-row"><button className="primary" disabled={working || preview === undefined} onClick={() => void startEdit("restore")}>Restore to editor</button><button className="secondary" disabled={working || preview === undefined} onClick={() => void startEdit("discard")}>Discard recovered edits</button><button className="secondary" onClick={() => download("opengeo-recovered-content.md", recovery.markdown)}>Export recovered edits</button></div></section>}
+      {recovery && <section className="draft-recovery" aria-label="Draft recovery"><h3>Recover your unsaved edits</h3><p>{recovery.baseMarkdown !== content.markdown ? "The saved draft has changed. Review your recovered text before saving over it." : "This workspace has unsaved edits from a previous session."}</p><details><summary>Preview recovered text</summary><div className="document-preview" dangerouslySetInnerHTML={{ __html: markdownHtml(recovery.markdown) }} /></details><div className="button-row"><button className="primary" disabled={working || preview === undefined} onClick={() => void startEdit("restore")}>Restore to editor</button><button className="secondary" disabled={working || preview === undefined} onClick={() => void startEdit("discard")}>Discard recovered edits</button><button className="secondary" onClick={() => download("ascited-recovered-content.md", recovery.markdown)}>Export recovered edits</button></div></section>}
       <div className="workspace-tabs" role="group" aria-label="Draft view"><button aria-pressed={!editing} onClick={() => setEditing(false)}>Read draft</button><button aria-pressed={editing} disabled={working || preview === undefined || !!recovery} onClick={() => void startEdit("edit")}>Edit Markdown</button></div>
       {!editing ? <div className="document-preview" lang={content.locale} dir="auto" dangerouslySetInnerHTML={{ __html: markdownHtml(markdown) }} /> : <textarea
         className="draft"
@@ -316,7 +316,7 @@ export function ContentEditor({
         </button>
         <button
           className="secondary"
-          onClick={() => download("opengeo-content.md", markdown)}
+          onClick={() => download("ascited-content.md", markdown)}
         >
           Export Markdown
         </button>
@@ -325,7 +325,7 @@ export function ContentEditor({
           className="secondary"
           onClick={() =>
             download(
-              "opengeo-content.html",
+              "ascited-content.html",
               htmlDocument(content.topic || identity.name + " draft", markdown, content.locale),
               "text/html",
             )

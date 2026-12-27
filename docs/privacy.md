@@ -1,6 +1,6 @@
 # Privacy and your data
 
-OpenGEO stores your projects and evidence on your installation. Connecting an AI service sends that service the inputs needed for the work you request. You can use local audits and storage without a hosted account or usage sharing.
+AsCited stores your projects and evidence on your installation. Connecting an AI service sends that service the inputs needed for the work you request. You can use local audits and storage without a hosted account or usage sharing.
 
 ## What stays on your installation
 
@@ -31,7 +31,7 @@ Nothing is sent from an unsaved preference. Finishing setup saves the choice sho
 
 ### Fields sent when enabled
 
-OpenGEO sends a fixed set of activity names, UTC dates, providers used for successful workflows, app version, distribution type and operating system to SurfacedBy. Random event IDs prevent duplicate retries. A random installation ID counts returning installations; the receiver stores its hash and reports aggregate counts in a private admin area. These counts represent participating installations, not identified people or paying customers.
+AsCited sends a fixed set of activity names, UTC dates, providers used for successful workflows, app version, distribution type and operating system to SurfacedBy. Random event IDs prevent duplicate retries. A random installation ID counts returning installations; the receiver stores its hash and reports aggregate counts in a private admin area. These counts represent participating installations, not identified people or paying customers.
 
 **Excluded:** websites, prompts, answers, content, citations, project IDs, models, account details, credentials and free-form properties.
 
@@ -49,7 +49,7 @@ Daily salted network-address hashes are used for short-lived abuse counters only
 
 ## Website icons
 
-OpenGEO loads icons through its backend for websites already in your projects or citation evidence. If a direct icon is unavailable, cached lookup is enabled by default: Google's icon service receives the public hostname and can observe your network address. It receives no provider credentials, project IDs, prompts, content or referring page.
+AsCited loads icons through its backend for websites already in your projects or citation evidence. If a direct icon is unavailable, cached lookup is enabled by default: Google's icon service receives the public hostname and can observe your network address. It receives no provider credentials, project IDs, prompts, content or referring page.
 
 Disable the fallback in **Settings > Data & privacy** to abort active cache requests and stop future lookups. A request already received by Google cannot be recalled; browser-cached images may remain until refresh. Only bounded raster icons are displayed, with a local monogram when unavailable. The cache is in memory and offline operation does not depend on it.
 
@@ -57,6 +57,6 @@ Disable the fallback in **Settings > Data & privacy** to abort active cache requ
 
 Run budgets control whether another request starts. They cannot reverse a completed charge. Direct DataForSEO requests can exceed an estimate, so use conservative estimates and provider-side spending controls. OpenRouter uses bounded output and model-rate estimates. DeepSeek starts only when its most expensive possible answer fits the approval, then records an estimate from its reported usage. Managed work uses the supported server preview or quote. See [connections and costs](connections.md#spending-pauses-and-cancellation).
 
-OpenGEO retains completed paid work and never automatically replays a request with an uncertain outcome. Review the provider account before approving a retry. It does not silently switch providers.
+AsCited retains completed paid work and never automatically replays a request with an uncertain outcome. Review the provider account before approving a retry. It does not silently switch providers.
 
 Schedules use your selected time zone and monthly ceiling. Pending scheduled jobs reserve approved budgets. Desktop schedules run while the app is open, including in the tray; **Quit** stops them. Docker can run continuously on your host.

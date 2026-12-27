@@ -20,7 +20,7 @@ class KeychainConsent(unittest.TestCase):
         self.check_clients(bundled=True)
 
     def check_clients(self, *, bundled):
-        assert os.environ['GITHUB_REPOSITORY'] == 'surfacedby/OpenGEO' and os.environ['RUNNER_OS'] == 'macOS'
+        assert os.environ['GITHUB_REPOSITORY'] == 'surfacedby/AsCited' and os.environ['RUNNER_OS'] == 'macOS'
         temporary = Path(os.environ['RUNNER_TEMP']).resolve()
         directory = Path(tempfile.mkdtemp(prefix='release-macos-unit-', dir=temporary))
         controller = temporary / 'opengeo-keychain-fixture'

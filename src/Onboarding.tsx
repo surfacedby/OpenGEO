@@ -403,7 +403,7 @@ export function Onboarding({ connected, profiles, refresh, finish, cancel, proje
           </section>}
         {step === 3 && !checkId && <>
           <label className="checkbox-field"><input type="checkbox" checked={backgroundCrawl} disabled={busy} onChange={event => { const next = event.target.checked; void run(() => changeCrawl(next)); }} />Check up to 10,000 public pages in the background</label>
-          <p className="form-note">{backgroundCrawl ? "Runs while OpenGEO is open and uses your internet connection. Stop it in Pages. No AI charges." : localOnly ? "This check will cover up to 100 pages." : "No separate background crawl will start."}</p>
+          <p className="form-note">{backgroundCrawl ? "Runs while AsCited is open and uses your internet connection. Stop it in Pages. No AI charges." : localOnly ? "This check will cover up to 100 pages." : "No separate background crawl will start."}</p>
         </>}
         {step > 1 && <UsagePreference compact onReadyChange={setUsageReady} />}
         {step > 1 && <div className="setup-actions">

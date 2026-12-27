@@ -24,7 +24,7 @@ def api(route):
 
 
 def review_release():
-    release = api('repos/surfacedby/OpenGEO/releases/' + os.environ['REVIEW_RELEASE'])
+    release = api('repos/surfacedby/AsCited/releases/' + os.environ['REVIEW_RELEASE'])
     assert release['draft'] and release['target_commitish'] == os.environ['REVIEW_SOURCE'], 'Private review source changed'
     return release
 
@@ -32,7 +32,7 @@ def review_release():
 def upload(path):
     release = review_release()
     assert not any(row['name'] == Path(path).name for row in release['assets']), 'Review assets are immutable'
-    subprocess.run(['gh', 'release', 'upload', release['tag_name'], str(path), '--repo', 'surfacedby/OpenGEO'], check=True, timeout=900)
+    subprocess.run(['gh', 'release', 'upload', release['tag_name'], str(path), '--repo', 'surfacedby/AsCited'], check=True, timeout=900)
     asset = next(row for row in review_release()['assets'] if row['name'] == Path(path).name)
     assert asset['size'] == Path(path).stat().st_size and asset['digest'] == 'sha256:' + digest(path)
 
@@ -42,7 +42,7 @@ def download_asset(name, directory):
     output = Path(directory) / name
     assert not output.exists()
     with output.open('xb') as stream:
-        subprocess.run(['gh', 'api', 'repos/surfacedby/OpenGEO/releases/assets/' + str(asset['id']), '-H', 'Accept: application/octet-stream'], stdout=stream, check=True, timeout=900)
+        subprocess.run(['gh', 'api', 'repos/surfacedby/AsCited/releases/assets/' + str(asset['id']), '-H', 'Accept: application/octet-stream'], stdout=stream, check=True, timeout=900)
     assert output.stat().st_size == asset['size'] and asset['digest'] == 'sha256:' + digest(output)
     return output
 

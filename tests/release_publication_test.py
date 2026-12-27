@@ -118,7 +118,7 @@ class WorkflowCoverage(unittest.TestCase):
     def verify(self, gate, workflow, jobs, total=None):
         pages = [dict(total_count=len(jobs) if total is None else total, jobs=jobs[start:start+100])
                  for start in range(0, max(1, len(jobs)), 100)]
-        route = 'repos/surfacedby/OpenGEO/actions/runs/123'
+        route = 'repos/surfacedby/AsCited/actions/runs/123'
         with patch.object(review, 'source', self.commit), patch.object(review, 'api', side_effect=[workflow, *pages]) as api:
             review.require_successful_run('123', gate)
             self.assertEqual([call.args[0] for call in api.call_args_list], [route] + [
@@ -174,7 +174,7 @@ class DraftDiscovery(unittest.TestCase):
         draft = {'tag_name': 'v1-beta', 'id': 101, 'draft': True}
         with patch.object(review, 'api', side_effect=[first, [draft], draft]) as api:
             self.assertEqual(review.release_for_tag('v1-beta'), draft)
-            self.assertEqual(api.call_args_list[-1].args, ('repos/surfacedby/OpenGEO/releases/101',))
+            self.assertEqual(api.call_args_list[-1].args, ('repos/surfacedby/AsCited/releases/101',))
 
     def test_missing_duplicate_and_changed_id_are_refused(self):
         row = {'tag_name': 'v1-beta', 'id': 1}

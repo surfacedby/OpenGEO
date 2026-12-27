@@ -1,7 +1,1 @@
-<svg role="img" aria-labelledby="title" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><title id="title">OpenGEO</title><g transform="scale(2)"><g transform="scale(.5)"><defs>
-<linearGradient id="a" x2=".84" y2=".7"><stop stop-color="#9e70ff"/><stop offset=".59" stop-color="#673af2"/><stop offset="1" stop-color="#4f20d0"/></linearGradient>
-<linearGradient id="b" x1=".86" y1=".82" x2=".18" y2=".22"><stop stop-color="#b678ff"/><stop offset="1" stop-color="#8438ed"/></linearGradient>
-<radialGradient id="c"><stop stop-color="#1b0b63"/><stop offset="1" stop-color="#4315b8"/></radialGradient>
-</defs><path fill="url(#c)" fill-rule="evenodd" d="M5 83A64 64 0 0 1 122 55L118 93 58 118Q15 110 5 83M31 65a33 33 0 1 0 66 0 33 33 0 1 0-66 0"/>
-<path fill="url(#a)" d="M5 83C-12 24 63-33 113 26C61 29 11 45 5 83Z"/>
-<path fill="url(#b)" d="M15 105C57 106 89 89 101 63L127 53C119 115 58 151 15 105Z"/></g></g></svg>
+<svg role="img" aria-labelledby="title" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><title id="title">AsCited</title><g fill="#00624e"><path d="M28 11H50L39 40Q33 55 17 55H0L11 26Q17 11 28 11ZM35 54Q26 79 0 89L11 62Q26 62 35 54Z"/><path transform="translate(50)" d="M28 11H50L39 40Q33 55 17 55H0L11 26Q17 11 28 11ZM35 54Q26 79 0 89L11 62Q26 62 35 54Z"/></g></svg>

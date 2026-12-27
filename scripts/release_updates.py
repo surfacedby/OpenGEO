@@ -12,7 +12,7 @@ def update_feeds(version, installers):
     files = {}
     for target, extension in expected.items():
         item = installers[target]
-        name = 'OpenGEO-' + version + '-' + target + extension
+        name = 'AsCited-' + version + '-' + target + extension
         if item['name'] != name or not isinstance(item['bytes'], int) or item['bytes'] <= 0:
             raise ValueError('Installer identity mismatch')
         if len(base64.b64decode(item['sha512'], validate=True)) != 64:
@@ -20,7 +20,12 @@ def update_feeds(version, installers):
         files[target] = {'url': name, 'sha512': item['sha512'], 'size': item['bytes']}
     channel = 'beta' if '-beta.' in version else 'latest'
     win = files['windows-x64']
+    mac = [files['macos-arm64'], files['macos-x64']]
+    # Through beta.14 the Mac downloader matches a literal filename. Publish
+    # identical copies during the transition, without accepting arbitrary URLs.
+    if version == '0.1.0-beta.15':
+        mac += [{**item, 'url': item['url'].replace('AsCited-', 'OpenGEO-', 1)} for item in mac]
     return {
         channel + '.yml': {'version': version, 'files': [win], 'path': win['url'], 'sha512': win['sha512']},
-        channel + '-mac.yml': {'version': version, 'files': [files['macos-arm64'], files['macos-x64']]},
+        channel + '-mac.yml': {'version': version, 'files': mac},
     }

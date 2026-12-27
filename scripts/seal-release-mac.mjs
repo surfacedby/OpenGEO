@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { sealMacApplication, makeMacCodeIgnore } from './mac-signing.mjs';
 const arch = process.env.REVIEW_TARGET?.replace('macos-', '');
 if (process.platform !== 'darwin' || !['arm64', 'x64'].includes(arch) || process.arch !== arch) throw new Error('A matching native Mac runner is required');
-const app = path.resolve('release/candidate', arch === 'arm64' ? 'mac-arm64' : 'mac', 'OpenGEO.app');
+const app = path.resolve('release/candidate', arch === 'arm64' ? 'mac-arm64' : 'mac', 'AsCited.app');
 const entitlements = path.join(process.env.RUNNER_TEMP, 'preview-jit.plist');
 // These upstream functionless stubs have no load-command padding. Their exact vendor
 // bytes are resources in the enclosing seal; signing them would corrupt dyld fixups.
@@ -18,7 +18,7 @@ const verifyStubs = () => { for (const [file, hash] of preserved) if (crypto.cre
 verifyStubs();
 await sealMacApplication(app, entitlements, makeMacCodeIgnore(preserved));
 verifyStubs();
-const copy = path.resolve('release/mac-sealed', arch === 'arm64' ? 'mac-arm64' : 'mac', 'OpenGEO.app');
+const copy = path.resolve('release/mac-sealed', arch === 'arm64' ? 'mac-arm64' : 'mac', 'AsCited.app');
 fs.mkdirSync(path.dirname(copy), { recursive: true });
 execFileSync('ditto', [app, copy]);
 const allowed = new Set(['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'SHELL', 'USER', 'LOGNAME']);

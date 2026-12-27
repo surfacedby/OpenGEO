@@ -828,7 +828,7 @@ export async function createApp(
     const id = (_req.params as any).id;
     res.header(
       "Content-Disposition",
-      'attachment; filename="opengeo-project.json"',
+      'attachment; filename="ascited-project.json"',
     );
     return exportProject(store, id);
   });
@@ -841,7 +841,7 @@ export async function createApp(
     }
     res.header(
       "Content-Disposition",
-      'attachment; filename="opengeo-report.md"',
+      'attachment; filename="ascited-report.md"',
     );
     res.type("text/markdown");
     return text;

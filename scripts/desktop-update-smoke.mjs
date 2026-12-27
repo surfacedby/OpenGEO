@@ -20,7 +20,7 @@ for (const path of [executable, installer, profile, receipt]) {
 const hash = createHash('sha512');
 for await (const chunk of createReadStream(installer)) hash.update(chunk);
 const sha512 = hash.digest('base64');
-const version = basename(installer).match(/^OpenGEO-(\d+\.\d+\.\d+-beta\.\d+)-windows-x64\.exe$/)?.[1];
+const version = basename(installer).match(/^AsCited-(\d+\.\d+\.\d+-beta\.\d+)-windows-x64\.exe$/)?.[1];
 assert.ok(version);
 const feed = { version, files: [{ url: basename(installer), size: statSync(installer).size, sha512 }], path: basename(installer), sha512 };
 let completeDownloads = 0;

@@ -1,26 +1,26 @@
 /* Shared foundation for the workspace, onboarding, settings and workflow dialogs. */
 :root {
   --font: Inter, ui-sans-serif, system-ui, sans-serif;
-  --canvas: #f7f8fb;
+  --canvas: #f6f8f7;
   --surface: #fff;
-  --surface-2: #f8f8fc;
+  --surface-2: #f6f9f8;
   --surface-3: #f0f1f6;
-  --sidebar: #fcfcfe;
+  --sidebar: #fbfdfc;
   --border: #e6e6ee;
   --border-strong: #ced0df;
   --divider: #ebecf2;
-  --ink: #181928;
-  --text: #35354a;
-  --muted: #606276;
-  --faint: #717287;
-  --primary: #603bdf;
-  --primary-hover: #4d27c8;
-  --primary-text: #5431cc;
-  --primary-50: #f5f3ff;
-  --primary-100: #edeaff;
-  --primary-200: #c8bcff;
-  --teal: #08778a;
-  --teal-50: #e5f7f9;
+  --ink: #0d211f;
+  --text: #30433e;
+  --muted: #556761;
+  --faint: #677771;
+  --primary: #00624e;
+  --primary-hover: #004d3f;
+  --primary-text: #00624e;
+  --primary-50: #ecf9f3;
+  --primary-100: #d4f4e6;
+  --primary-200: #9ddcca;
+  --teal: #275bc0;
+  --teal-50: #ecf3ff;
   --success: #087850;
   --success-50: #e4f7ef;
   --success-200: #abefc6;
@@ -58,7 +58,7 @@
   --shadow-xs: 0 1px 2px rgb(15 23 42 / .04);
   --shadow: 0 2px 4px #191a4004, 0 1px 1px #191a4003;
   --shadow-lg: 0 24px 64px -16px rgb(15 23 42 / .22), 0 6px 16px -8px rgb(15 23 42 / .12);
-  --focus: 0 0 0 3px #6845ed33;
+  --focus: 0 0 0 3px #00795c33;
   --soft: var(--surface-2);
 }
 @media (max-width: 1100px) { :root { --page-space:22px; --panel-space:18px; } }
