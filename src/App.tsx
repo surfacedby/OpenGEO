@@ -3,7 +3,7 @@ import type { ConnectionRevisions } from "../server/contracts";
 import { answerMatches, outcomeFilters, type AnswerFilter } from './answer-groups';
 import { focusResults } from './ui/focusResults';
 import { useEffect, useLayoutEffect, useState, useRef, useSyncExternalStore, type ReactNode } from "react";
-import { Quote, ChevronRight, LayoutDashboard, ScanSearch, History, ChartNoAxesCombined, MessagesSquare, Link, Lightbulb, FileText, FilePenLine, Users, ChartColumn, Settings, Plus, ArrowUpRight, Play, RefreshCw, ChevronDown, Check, Search, Globe, ArrowRight, Download, X, Menu } from "lucide-react";
+import { Quote, ChevronRight, LayoutDashboard, ScanSearch, History, ChartNoAxesCombined, MessagesSquare, Link, Lightbulb, FileText, FilePenLine, Users, ChartColumn, Settings, Plus, ArrowUpRight, Play, RefreshCw, ChevronDown, Search, Globe, ArrowRight, Download, X, Menu } from "lucide-react";
 import { percent, shortDate } from "./format";
 import { useRemotePrivacy } from "./WorkspaceLock";
 import { api, download, subscribeWorkspaceLock, workspaceLock } from "./api";
@@ -20,7 +20,8 @@ import { SourceWorkspace } from './SourceWorkspace';
 import { ProviderIcon, providerLabels, providerOptions, providerOrder } from "./provider-ui";
 import { AnswerList, AnswerDistribution, AuditEssentials, CheckHistory, CitationComparison, MeasurementScope, PromptTable, VisibilityChart } from "./DataPresentation";
 import { SiteIcon } from "./SiteIcon";
-import { AuditSummary } from "./AuditSummary";
+import type { PageFocus } from "../server/page-focus";
+import { AuditSummary, FirstCheck } from "./AuditSummary";
 import { AuditCoverageDetails } from "./AuditCoverageDetails";
 import { Findings } from "./Findings";
 import { findingGroups, opportunityFindings } from "./finding-groups";
@@ -266,13 +267,15 @@ export function App() {
     if (unsavedDraft || editState.dirty) { setNavigationError(""); setPendingNavigation(() => action); }
     else action();
   }
-  const changePage = (label: string, visibilityScope?: string | null) => {
+  const [pageFocus, setPageFocus] = useState<PageFocus>();
+  const changePage = (label: string, visibilityScope?: string | null, focus?: PageFocus) => {
 
     if (page === "Prompts" && label === "Prompts" && !editState.dirty && !editState.busy) setPromptTab("tracked");
     if (page === label && (visibilityScope === undefined || visibilityScope === scope)) { mainRef.current?.scrollTo(0, 0); setTopicPage(null); setAskId(null); }
     else navigate(() => {
       if (label === "Prompts") setPromptTab("tracked");
       if (label === "Opportunities") setActionView("review");
+      setPageFocus(focus);
       setPage(label); setQuery(""); setAnswerStatus('all'); setEvidenceFilter(null); setTopicPage(null); setAskId(null);
       if (visibilityScope !== undefined) chooseScope(visibilityScope);
       if (label === 'Content') setSelectedContent('');
@@ -282,6 +285,7 @@ export function App() {
   // an explicit switch needs to clear the old view and request a different site.
   function loadWebsite(id: string) {
     if (selectedRef.current !== id) {
+      setPageFocus(undefined);
       selectedRef.current = id;
       setWorkspace(null);
       setSelected(id);
@@ -365,7 +369,7 @@ export function App() {
     : page === "Scans" ? activeAudit ? null : { label: "Check website health", action: () => setJobDialog("audit") }
     : page === "Prompts" ? activeScan ? null : measurementAction
     : page === "Visibility" ? activeScan ? null : measurementAction
-    : page === "Overview" ? activeScan ? null : { ...measurementAction, label: canMeasure && p?.prompts.length ? "Run check" : measurementAction.label }
+    : page === "Overview" ? activeScan || !measured ? null : { ...measurementAction, label: canMeasure && p?.prompts.length ? "Run check" : measurementAction.label }
     : page === "Opportunities" && measured && opportunities.length > 0 && !activeAnalysis && !pausedAnalysis && !consoleFullCheckAnalyzed ? { label: canAnalyze ? "Find opportunities" : "Connect for analysis", action: canAnalyze ? () => setJobDialog("diagnose") : openConnections }
     : page === "Content" && !!w?.presentation.audit.available && !!w?.content.length ? { label: "Create content", action: () => { setContentFinding(null); setContentTopic(""); setJobDialog("content"); } } : null;
   const openActions = findingGroups(opportunities.filter(f => f.status !== "done"));
@@ -499,50 +503,12 @@ export function App() {
                     active={activeScan} pausedAnalysis={pausedAnalysis} analyzing={!!activeAnalysis} openAction={openOpportunity}
                     evidence={openEvidence} visit={label => changePage(label, null)} /> : !activeScan && activeAudit && <section className="next-step-card"><ScanSearch size={25} /><div><h2>{activeAudit.status === "queued" ? "Your site audit is queued" : "Your site audit is running"}</h2><p>{activeAudit.progress}</p></div></section>}
                   <RunsPanel jobs={runsNeedingAttention(w.jobs).filter((job) => measured || job.id !== activeAudit?.id)} run={run} />
-                  {!measured && audited && <AuditSummary audit={w.presentation.audit} domain={p!.domain} findingCounts={w.findingCounts} openAudit={() => changePage("Scans")} />}
-                  {!measured && !activeScan && <section className="panel next-steps">
-                      <div className="panel-heading">
-                        <h2>Your next steps</h2>
-                      </div>
-                      <WorkflowRow
-                        n="1"
-                        title="Choose your prompts"
-                        description={p!.prompts.length ? `${p!.prompts.length} prompts ready to check` : "Discover questions your customers ask before choosing a business"}
-                        done={!!p!.prompts.length}
-                        onClick={() => changePage("Prompts")}
-                      />
-                      <WorkflowRow
-                        n="2"
-                        title="See where AI recommends you"
-                        description={
-                          w.metrics.completed
-                            ? "Review " +
-                              w.metrics.completed +
-                              " collected answers"
-                            : "Choose questions your customers ask"
-                        }
-                        done={!!w.metrics.completed}
-                        onClick={measurementAction.action}
-                      />
-                      <WorkflowRow
-                        n="3"
-                        title="Turn insights into better content"
-                        description={w.findingCounts.done ? "Review the improvements you've marked done" : w.content.length ? "Review your drafts and apply an improvement" : "Turn evidence into useful content"}
-                        done={w.findingCounts.done > 0}
-                        onClick={() => changePage("Content")}
-                      />
-                      <WorkflowRow
-                        n="4"
-                        title="Recheck the same questions"
-                        description={measured ? "Compare measurements with the same scope" : "Available after your first visibility check"}
-                        disabled={!measured}
-                        done={w.jobs.some(
-                          (j) =>
-                            j.kind === "recheck" && j.status === "completed",
-                        )}
-                        onClick={() => setJobDialog("recheck")}
-                      />
-                  </section>}
+                  {!measured && !activeScan && <FirstCheck project={p!} canMeasure={canMeasure} action={measurementAction} busy={busy}
+                    checkSite={!audited && !activeAudit && !w.jobs.some(job => job.kind === 'audit' && job.status === 'paused') ? () => setJobDialog("audit") : undefined} />}
+                  {!measured && audited && <AuditSummary audit={w.presentation.audit} domain={p!.domain} findingCounts={{
+                    total: w.findingCounts.total - w.findings.length,
+                    done: w.findingCounts.done - w.findings.filter(f => f.status === 'done').length,
+                  }} openAudit={focus => changePage("Scans", undefined, focus)} />}
                   {moreActions.length > 0 && <section className="panel">
                     <div className="panel-heading">
                       <h2>{featuredAction ? 'More actions' : 'Actions to review'}</h2>
@@ -567,7 +533,7 @@ export function App() {
                   {w.auditId && <AuditEssentials audit={w.presentation.audit} />}
                   {w.auditCoverage && <AuditCoverageDetails coverage={w.auditCoverage} />}
                   {w.presentation.audit.pages && w.auditId ? (
-                    <AuditPages key={p!.id + ':' + w.auditId} checkId={w.auditId} revision={w.revision} projectId={p!.id} run={run} />
+                    <AuditPages focus={pageFocus} clearFocus={() => setPageFocus(undefined)} key={p!.id + ':' + w.auditId} checkId={w.auditId} revision={w.revision} projectId={p!.id} run={run} />
                   ) : (
                     <Empty title={w.auditCoverage ? "No pages could be inspected" : "Your website health check starts here"}>
                       {w.auditCoverage ? "Review the coverage above before starting another run. Missing pages have not been assessed." : activeAudit ? 'Pages appear here as your check finishes. Follow its progress above.' : 'Start a website health check above. Results will show which pages need attention and what to improve.'}
@@ -836,31 +802,3 @@ const descriptions: Record<string, string> = {
   Brand: "Manage this website's identity, audience and comparison list.",
   Settings: "Connections, schedules, privacy and updates for all your brands.",
 };
-function WorkflowRow({
-  n,
-  title,
-  description,
-  done,
-  onClick,
-  disabled = false,
-}: {
-  n: string;
-  title: string;
-  description: string;
-  done: boolean;
-  onClick: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <button className="workflow-row" onClick={onClick} disabled={disabled}>
-      <span className={done ? "step done" : "step"}>
-        {done ? <Check size={16} /> : n}
-      </span>
-      <span>
-        <strong>{title}</strong>
-        <small>{description}</small>
-      </span>
-      <ArrowRight size={16} />
-    </button>
-  );
-}

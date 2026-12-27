@@ -1,8 +1,19 @@
 import type Database from 'better-sqlite3';
 import type { Finding, PageEvidence, PageSummary } from './contracts.js';
 import { pageAvailable, pageFolder, pageIdentity, pageSearchExclusion, pageType } from './page-classification.js';
+import type { PageFocus } from './page-focus.js';
+
+// Match the exact denominators in summary(), including when a page cannot be read.
+const focusWhere: Record<PageFocus, string> = {
+  missingTitle: 'p.available=1 AND p.has_title=0',
+  missingDescription: 'p.available=1 AND p.has_description=0',
+  missingSchema: 'p.available=1 AND p.has_schema=0',
+  noindex: 'p.available=1 AND p.noindex=1',
+  unavailable: 'p.available=0',
+};
 
 export type PageQuery = {
+  focus?: PageFocus;
   query: string; tab: 'all' | 'attention' | 'unavailable' | 'excluded';
   grouping: 'type' | 'folder' | 'none'; group?: string;
   offset: number; limit: number; groupOffset: number;
@@ -97,6 +108,8 @@ export class PageCatalog {
   list(projectId: string, jobId: string, input: PageQuery) {
     if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 50 ||
       !Number.isInteger(input.offset) || input.offset < 0 || !Number.isInteger(input.groupOffset) || input.groupOffset < 0) throw new Error('Invalid page window');
+    if (input.focus !== undefined && !Object.hasOwn(focusWhere, input.focus)) throw new Error('Invalid page focus');
+    const focus = input.focus === undefined ? '1' : focusWhere[input.focus];
     return this.db.transaction(() => {
       // Keep large headings and structured data out of both temporary tables. Only the
       // visible windows need the original summary, read under this same snapshot.
@@ -107,7 +120,7 @@ export class PageCatalog {
           AND CAST(json_extract(f.body,'$.targetUrl') AS TEXT)=p.url
           AND json_extract(f.body,'$.kind')!='visibility' AND json_extract(f.body,'$.status')!='done'
           AND (f.job_id=? OR json_extract(f.body,'$.status')!='open')
-        ) AS open_checks FROM page_catalog p WHERE p.project_id=? AND p.job_id=?
+        ) AS open_checks FROM page_catalog p WHERE p.project_id=? AND p.job_id=? AND ${focus}
       ), pages AS (
         SELECT *, CASE WHEN excluded IS NULL AND (available=0 OR open_checks>0) THEN 1 ELSE 0 END AS attention
         FROM page_counts

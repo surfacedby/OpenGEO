@@ -214,7 +214,7 @@ try {
   await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();
   const stored = runtime.store.artifacts<any>(projectId, "content").find((entry) => entry.id === draft.id);
   assert.equal(stored.markdown, "# Draft\n\nSaved changes."); assert.equal(stored.reviewCurrent, false);
-  assert.equal(await page.getByRole("button", { name: /Turn insights into better content/ }).locator(".step.done").count(), 0);
+  assert.equal(await page.getByRole("button", { name: /Turn insights into better content/ }).count(), 0);
   await page.getByRole("button", { name: "Content", exact: true }).click();
   await page.getByRole("button", { name: "Open draft: Synthetic documentation draft", exact: true }).click();
   await page.getByRole("button", { name: "Edit Markdown", exact: true }).click();

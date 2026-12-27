@@ -1,3 +1,4 @@
+import { pageFocusKeys } from './page-focus.js';
 import Fastify from "fastify";
 import staticFiles from "@fastify/static";
 import { randomBytes, randomUUID, timingSafeEqual, createHash } from "node:crypto";
@@ -556,6 +557,7 @@ export async function createApp(
     if (job.projectId !== id || job.kind !== 'audit') return res.code(404).send({ error: 'Website check not found' });
     const input = z.object({
       query: z.string().max(300).default(''),
+      focus: z.enum(pageFocusKeys).optional(),
       tab: z.enum(['all', 'attention', 'unavailable', 'excluded']).default('all'),
       grouping: z.enum(['type', 'folder', 'none']).default('type'), group: z.string().max(500).optional(),
       offset: z.coerce.number().int().min(0).max(1000000).default(0),

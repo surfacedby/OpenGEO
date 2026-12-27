@@ -7,13 +7,13 @@
 
 See which brands get mentioned, which pages get cited and what to improve on your site.
 
-AsCited (formerly OpenGEO) is a free, open-source app by [SurfacedBy](https://surfacedby.com). Your projects, evidence and drafts stay in a workspace on your computer.
+AsCited is a free, open-source app by [SurfacedBy](https://surfacedby.com). Your projects, evidence and drafts stay in a workspace on your computer.
 
 [Download for Windows or Mac](#download) | [Getting started](docs/getting-started.md) | [Connections](docs/connections.md) | [Self-hosting](docs/distribution.md#docker)
 
 ![AsCited Overview showing the title, description and structured data checks for example.com](assets/workspace-preview.webp)
 
-*This local audit of example.com found four things to review. You can check your own website before connecting an AI account.*
+*Preview of the next Overview. This check of example.com found four things to review before connecting an AI account.*
 
 ## What you can do
 
@@ -30,15 +30,15 @@ This work is often called generative engine optimization (GEO) or answer engine 
 
 ## Download
 
-**Already using OpenGEO?** Keep your existing workspace. [Read the update instructions](docs/distribution.md#updating-from-opengeo) before installing. The latest desktop download still carries the OpenGEO name until the AsCited installers pass verification.
+**Already using OpenGEO?** Keep your existing workspace. [Read the update instructions](docs/distribution.md#updating-from-opengeo) before installing.
 
 The desktop app includes its runtime and browser. You do not need Node.js, Docker or an Apple developer account.
 
 | Your computer | Download |
 | --- | --- |
-| Windows x64 | [Windows installer](https://github.com/surfacedby/AsCited/releases/download/v0.1.0-beta.14/OpenGEO-0.1.0-beta.14-windows-x64.exe) |
-| Mac with an Apple M-series chip | [Apple Silicon DMG](https://github.com/surfacedby/AsCited/releases/download/v0.1.0-beta.14/OpenGEO-0.1.0-beta.14-macos-arm64.dmg) |
-| Mac with an Intel processor | [Intel DMG](https://github.com/surfacedby/AsCited/releases/download/v0.1.0-beta.14/OpenGEO-0.1.0-beta.14-macos-x64.dmg) |
+| Windows x64 | [Windows installer](https://github.com/surfacedby/AsCited/releases/download/v0.1.0-beta.15/AsCited-0.1.0-beta.15-windows-x64.exe) |
+| Mac with an Apple M-series chip | [Apple Silicon DMG](https://github.com/surfacedby/AsCited/releases/download/v0.1.0-beta.15/AsCited-0.1.0-beta.15-macos-arm64.dmg) |
+| Mac with an Intel processor | [Intel DMG](https://github.com/surfacedby/AsCited/releases/download/v0.1.0-beta.15/AsCited-0.1.0-beta.15-macos-x64.dmg) |
 
 **This is a public beta.** Windows is unsigned; Mac downloads are ad hoc signed and not notarized. Your computer may show a warning or block installation. Both Mac versions were tested on macOS 15. Read the [installation guide](docs/distribution.md) for checksums, first-launch instructions and current limitations. Linux users can [run from source or use Docker](docs/distribution.md#docker).
 
@@ -77,4 +77,6 @@ Optional usage sharing is preselected during setup. Uncheck it before finishing,
 
 Found a bug or have an idea? [Open an issue](https://github.com/surfacedby/AsCited/issues). Contributions to the app, documentation and accessibility are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities through the [security policy](SECURITY.md).
 
-AsCited is maintained by [Ali Khallad (@bomsn)](https://github.com/bomsn) at [SurfacedBy](https://surfacedby.com). Original application code is [MIT licensed](LICENSE); bundled libraries keep their own [licenses and notices](THIRD_PARTY_NOTICES.md).
+AsCited is maintained by [Ali Khallad (@bomsn)](https://github.com/bomsn) at [SurfacedBy](https://surfacedby.com). The application uses the [MIT license](LICENSE). Bundled libraries keep their own [licenses and notices](THIRD_PARTY_NOTICES.md).
+
+Find official builds at [ascited.com](https://ascited.com) and [GitHub Releases](https://github.com/surfacedby/AsCited/releases). If you redistribute a modified version, please give it a distinct name and icon, identify its publisher and point its updater to your own releases. You can describe it as a fork of AsCited. These branding requests add no conditions to the MIT license.

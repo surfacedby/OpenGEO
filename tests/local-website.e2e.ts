@@ -58,6 +58,14 @@ test('a local-only site keeps its review on Overview, in Pages and across archiv
     await expect(summary).toBeVisible();
     await expect(page.locator('.page-visual-body')).toContainText('2pages inspected');
     await expect(page.getByRole('meter', { name: 'Page titles' })).toHaveAttribute('aria-valuetext', '1 of 1 available pages');
+    await expect(button('Choose prompts')).toHaveCount(1);
+    await page.getByRole('button', { name: /Write page descriptions/ }).click();
+    await expect(page.getByText('Missing a description', { exact: true })).toBeVisible();
+    await expect(page.locator('.page-title-button')).toHaveCount(1);
+    await expect(page.getByText('Documentation', { exact: true }).first()).toBeVisible();
+    await button('Show all pages').click();
+    await expect(page.locator('.page-title-button')).toHaveCount(2);
+    await button('Overview').click();
     await button('Explore pages').click();
     await expect(page.locator('.page-title-button')).toHaveCount(2);
     await expect(page.getByText('Documentation', { exact: true }).first()).toBeVisible();

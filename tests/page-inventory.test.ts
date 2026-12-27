@@ -38,3 +38,32 @@ test('audit filtering preserves unknown evidence while excluding intentional pri
   assert.deepEqual(store.findings(project.id).map(finding => finding.id).sort(), findings.map(finding => finding.id).sort(), 'Navigation never deletes excluded or missing-page evidence');
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
+
+test('overview drilldowns match available page denominators and retain filters on subsequent pages', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'ascited-focus-'));
+  const store = new Store(directory);
+  try {
+    const project = store.createProject(projectInput.parse({ domain: 'example.com', brand: 'Example' }));
+    const job = store.enqueue(jobInput.parse({ projectId: project.id, kind: 'audit' }), 'focused-pages');
+    const pages = [
+      parsePage('https://example.com/docs/intro', 200, '<title>Intro</title>'),
+      parsePage('https://example.com/docs/end', 200, '<meta name="robots" content="noindex">'),
+      parsePage('https://example.com/docs/gone', 404, 'Not found'),
+      parsePage('https://example.com/docs/ready', 200, '<title>Ready</title><meta name="description" content="Page"><script type="application/ld+json">{"@context":"https://schema.org","@type":"Article"}</script>'),
+    ];
+    assert.deepEqual(pages[3].schemaTypes, ['Article']);
+    pages.forEach(page => store.put('page', project.id, job.id, page));
+    const window = { query: '', tab: 'all', grouping: 'folder', offset: 0, limit: 1, groupOffset: 0 } as const;
+    const expected = { missingTitle: [1], missingDescription: [1,0], missingSchema: [1,0], noindex: [1], unavailable: [2] };
+    for (const [key, indices] of Object.entries(expected)) {
+      const focus = key as keyof typeof expected;
+      const results = store.pageCatalog.list(project.id, job.id, { ...window, focus });
+      assert.equal(results.total, indices.length, focus);
+      assert.equal(results.counts.allPages, indices.length);
+      for (const [offset, index] of indices.entries()) {
+        const next = store.pageCatalog.list(project.id, job.id, { ...window, focus, group: results.groups[0].name, offset });
+        assert.deepEqual(next.rows.map(row => row.page.url), [pages[index].url]);
+      }
+    }
+  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});

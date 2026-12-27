@@ -7,6 +7,7 @@ import type { Presentation } from '../server/presentation';
 import type { Finding, Job, Project } from '../server/contracts';
 import type { PublicObservation as Answer } from '../server/public-results';
 import { availableMeasures, groupAnswers, matching, measures, type Measure } from './visibility-model';
+import { OverviewDecisions } from './OverviewDecisions';
 import { CheckTrend } from './CheckTrend';
 import { platformLabel, ProviderIcon } from './provider-ui';
 import { SiteIcon } from './SiteIcon';
@@ -29,6 +30,7 @@ function NextStep({project, observations, next, active, pausedAnalysis, analyzin
   const prompt = next?.consoleEvidence?.prompt ?? observations.find(row => next?.evidenceIds.includes(row.id))?.prompt;
   const answers = observations.filter(r => next?.evidenceIds.includes(r.id));
   const missing = observations.filter(row => answerMatches(row, 'absent'));
+  const hasAlternative = missing.some(row => row.explicitRecommendation !== undefined && row.otherChoices?.length);
   const example = prompt ?? (!next && missing[0]?.prompt);
   const rows = next ? answers : missing;
   const followUp = active && analysisInProgress(active);
@@ -37,16 +39,16 @@ function NextStep({project, observations, next, active, pausedAnalysis, analyzin
     <div className="next-copy">
       <span className="next-step-label"><Lightbulb size={17}/>{busy ? 'Current activity' : 'Next step'}</span>
       <h2>{busy ? active?.status === 'paused' ? 'Your visibility check needs attention' : pausedAnalysis ? 'Your analysis is paused' : 'Your check is in progress' :
-        next?.title ?? (missing.length ? 'See who gets picked instead' : 'Check how your brand comes across')}</h2>
+        next?.title ?? (missing.length ? hasAlternative ? 'See who gets picked instead' : 'Review missed questions' : 'Check how your brand comes across')}</h2>
       <p>{busy ? active?.status === 'paused' && followUp ? 'Review the paused check to continue your recommendations' : active?.progress || pausedAnalysis?.progress || 'Reviewing answers and pages for changes you can make.' :
         next?.opportunity?.benefit ?? next?.description ?? (missing.length ?
-          `${missing.length} of ${observations.length} answers left out ${project.brand}. Look at the choices and sources those answers included.` :
+          `${missing.length} of ${observations.length} answers left out ${project.brand}. Check what information those answers relied on.` :
           'Open the answers to see which features come up, what people might misunderstand and which pages support the claims.')}</p>
       {!busy && example && <blockquote>{example}</blockquote>}
-      {!busy && rows.length > 0 && <button className="text-button" onClick={() => evidence(rows.map(r => r.id), next?.title ?? 'Brand absent')}>
+      {!busy && rows.length > 0 && (next || hasAlternative) && <button className="text-button" onClick={() => evidence(rows.map(r => r.id), next?.title ?? 'Brand absent')}>
         <Quote size={15} />Read {rows.length} {next && 'supporting '}{rows.length === 1 ? 'answer' : 'answers'}</button>}
-      <button className="primary" onClick={() => busy ? visit(active && !followUp ? 'Visibility' : 'Opportunities') : next ? openAction(next) : visit(missing.length ? 'Competitors' : 'Responses')}>
-        {busy ? active?.status === 'paused' ? 'Review paused check' : pausedAnalysis ? 'Review paused analysis' : 'View current check' : next ? 'Review action' : missing.length ? 'Compare competitors' : 'Read answers'}<ArrowRight size={15} />
+      <button className="primary" onClick={() => busy ? visit(active && !followUp ? 'Visibility' : 'Opportunities') : next ? openAction(next) : missing.length && !hasAlternative ? evidence(missing.map(row => row.id), 'Brand absent') : visit(hasAlternative ? 'Competitors' : 'Responses')}>
+        {busy ? active?.status === 'paused' ? 'Review paused check' : pausedAnalysis ? 'Review paused analysis' : 'View current check' : next ? 'Review action' : hasAlternative ? 'Compare competitors' : 'Read answers'}<ArrowRight size={15} />
       </button>
     </div>
   </article>;
@@ -65,6 +67,7 @@ export function OverviewSummary(props: Dashboard) {
   return <div className="overview-grid">
     <CheckTrend rows={observations} history={presentation.history} measurementId={measurementId} projectId={project.id} open={open} selected={selected} select={select} />
     <NextStep {...props} />
+    <OverviewDecisions observations={observations} brand={project.brand} evidence={evidence} visit={visit} />
     <section className="studio-panel topic-heatmap">
       <header><h2>{metric} by {byTopic ? 'topic' : 'prompt'}</h2>
         <button className="text-button" aria-label="Manage prompts" onClick={() => visit('Prompts')}>Prompts <ArrowRight size={14} /></button></header>
@@ -77,11 +80,11 @@ export function OverviewSummary(props: Dashboard) {
             {platforms.map(platform => {
               const cell = rows.filter(r => displayPlatformKey(r.platform) === platform);
               const count = matching(cell,selected).length;
-              return <td key={platform}>{cell.length ?
+              return <td key={platform} data-platform={platformLabel(platform)}>{cell.length ?
                 <button data-tone={Math.ceil(count * 4 / cell.length)} aria-label={name + ', ' + platformLabel(platform) + ', ' + metric + ' in ' + count + ' of ' + cell.length + ' answers'}
                   onClick={() => open(cell, name + ' · ' + platformLabel(platform))}>{count}/{cell.length}</button> : <span aria-label="No answers">—</span>}</td>;
             })}
-            <td>{Math.round(matching(rows, selected).length * 100 / rows.length)}%</td>
+            <td data-platform="Total">{Math.round(matching(rows, selected).length * 100 / rows.length)}%</td>
           </tr>)}</tbody>
         </table>
       </div>

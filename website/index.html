@@ -4,67 +4,61 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AsCited by SurfacedBy | Open-source AI visibility</title>
-<meta name="description" content="See who AI recommends, read the answers and check which pages it cites. Run AsCited on your computer for free.">
+<meta name="description" content="Find out when AI recommends your business, who it picks instead and which pages it cites. Free, open-source software for Windows, Mac and Docker.">
 <link rel="canonical" href="https://ascited.com/">
 <link rel="icon" href="/app-icon.svg">
 <meta property="og:image" content="https://ascited.com/workspace-preview.webp">
-<style>
-@font-face{font-family:Inter;src:url(inter.woff2);font-weight:400;font-display:swap}
-@font-face{font-family:Inter;src:url(inter-bold.woff2);font-weight:700;font-display:swap}
-*{box-sizing:border-box}
-body{margin:0;background:#faf9f3;color:#0d211f;font:16px/1.6 Inter,system-ui,sans-serif}
-header,footer,main{width:min(1140px,90vw);margin:auto}
-header,footer,nav,.actions{display:flex;align-items:center;gap:28px}
-header,footer{justify-content:space-between;padding:28px 0}
-a{color:inherit;text-underline-offset:4px}
-header a,.actions a,footer a{text-decoration:none;font-size:14px;font-weight:700}
-a:hover{text-decoration:underline}
-a:focus-visible{outline:3px solid #06755c;outline-offset:5px}
-header img{width:151px;display:block}
-main{padding:clamp(48px,7vw,106px) 0 60px}
-.hero{display:grid;grid-template-columns:1fr 1.15fr;align-items:center;gap:5%}
-h1{font-size:clamp(52px,5.35vw,78px);line-height:1.01;letter-spacing:-.068em;margin:20px 0 24px}
-h1 span{color:#00624e;display:block}
-p{margin:0;color:#435950;max-width:45ch}
-.lead{font-size:clamp(17px,1.4vw,20px);line-height:1.52;letter-spacing:-.022em}
-.byline{font-size:14px;font-weight:700;color:#00624e}
-.actions{margin:32px 0 14px;flex-wrap:wrap;gap:22px}
-.actions a{display:inline-flex;gap:12px;align-items:center}
-.actions .primary{padding:14px 21px;background:#004638;color:white;border-radius:10px;font-size:16px;letter-spacing:-.02em}
-.primary:hover{background:#00624e;text-decoration:none}
-small{font-size:13px;color:#52665e;display:block}
-.preview{display:block;position:relative;border-radius:26px;background:linear-gradient(135deg,#bee8d5,#69c69d);padding:10% 5%;overflow:hidden}
-.preview img{display:block;width:100%;position:relative;border-radius:10px;box-shadow:0 14px 34px #01362938}
-.preview:before{content:"";position:absolute;width:80%;height:145%;top:-24%;right:-8%;transform:skew(-21deg);background:#b6f6d279;border-radius:42% 0}
-.features{margin-top:clamp(60px,8vw,112px);border-top:1px solid #cbdad2;display:grid;grid-template-columns:repeat(3,1fr);gap:5%;padding-top:40px}
-h2{font-size:23px;letter-spacing:-.045em;line-height:1.2;margin:14px 0 12px}
-article svg{display:block;color:#00624e;width:30px;height:30px}
-footer{border-top:1px solid #cbdad2;flex-wrap:wrap;font-size:14px}
-@media(max-width:900px){.hero{grid-template-columns:1fr;gap:46px}main{max-width:660px}.features{grid-template-columns:1fr;gap:36px}p{max-width:56ch}h1{font-size:clamp(42px,9vw,68px)}}
-@media(max-width:530px){header img{width:113px}nav,header,footer{gap:16px}header a,footer a{font-size:13px}header{padding:22px 0}.actions{gap:16px}.actions .primary{padding:13px 15px}.preview{padding:7% 3%;border-radius:15px}}
-</style>
+<link rel="stylesheet" href="/site.css">
 </head>
 <body>
-<header><img src="wordmark.svg" alt="AsCited"><nav><a href="https://github.com/surfacedby/AsCited/blob/develop/docs/getting-started.md">First steps</a><a href="https://github.com/surfacedby/AsCited">GitHub</a></nav></header>
+<header>
+  <img src="wordmark.svg" alt="AsCited" width="148">
+  <nav aria-label="Main"><a href="#tour">Product tour</a><a href="https://github.com/surfacedby/AsCited/blob/develop/docs/getting-started.md">Guide</a>
+    <a class="source" href="https://github.com/surfacedby/AsCited">GitHub <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+  </nav>
+</header>
 <main>
-<div class="hero">
-<div>
-<p class="byline">Open-source AI visibility by <a href="https://surfacedby.com">SurfacedBy</a></p>
-<h1>Does AI <br>recommend <span>your business?</span></h1>
-<p class="lead">Ask the questions your customers ask. See who gets recommended, which pages get cited and what you can improve on your site.</p>
-<div class="actions">
-<a class="primary" href="https://github.com/surfacedby/AsCited#download">Get AsCited <svg viewBox="0 0 24 24" fill="none" width="19" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
-<a href="https://github.com/surfacedby/AsCited/blob/develop/docs/distribution.md#docker">Self-host with Docker</a>
-</div>
-<small>Windows and Mac beta. Formerly OpenGEO.</small>
-</div>
-<a class="preview" href="workspace-preview.webp" aria-label="View the full-size website overview"><img src="workspace-preview.webp" alt="AsCited running a website health check on example.com"></a>
-</div>
-<section class="features" aria-label="How it works">
-<article><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h18v14H9l-6 4Z M7 8h10M7 12h6"/></svg><h2>Compare answers</h2><p>Ask once or track a set of prompts over time. Read the original answers to see where competitors come up and why.</p></article>
-<article><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><path d="m9 15 6-6m-5-2 3-3a5 5 0 0 1 7 7l-3 3m-3 3-3 3a5 5 0 0 1-7-7l3-3"/></svg><h2>Follow the citations</h2><p>A mention and a link tell different stories. Find the sources behind an answer and check whether customers can reach your website.</p></article>
-<article><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v13H3zM8 21h8m-4 0v-4m-5-7 3 3 6-6"/></svg><h2>Start on your computer</h2><p>Check page titles, headings and indexing for free. Connect an AI service when you want answers. Your provider's rates and limits apply.</p></article>
-</section>
+  <div class="landscape">
+    <div class="intro">
+      <p class="edition">Open-source AI visibility by <a href="https://surfacedby.com">SurfacedBy</a></p>
+      <h1>Does AI recommend<br><em>your business?</em></h1>
+      <p class="lead">Ask what your customers ask. See who gets recommended, which pages get cited and where you can win the next mention.</p>
+      <div class="actions">
+        <a class="button" href="#download"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Get AsCited</a>
+        <a class="button outline" href="#tour">Explore the app <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></a>
+      </div>
+      <small>Free to install · Windows, Mac and Docker</small>
+    </div>
+  </div>
+  <section id="tour" aria-labelledby="tour-label">
+    <div class="tour-head">
+      <h2 id="tour-label">A look inside</h2>
+      <div id="views" hidden></div>
+    </div>
+    <figure>
+      <a id="zoom" href="workspace-preview.webp" target="_blank" rel="noopener">
+        <img id="screen" src="workspace-preview.webp" alt="Website overview after checking example.com">
+      </a>
+      <figcaption aria-live="polite" id="caption">Preview the next Overview. Go from a missing description to the exact pages that need one.</figcaption>
+    </figure>
+  </section>
+  <section class="explain" aria-labelledby="why">
+    <div><p class="edition">Inside an AI answer</p><h2 id="why">A mention is only<br><em>the beginning.</em></h2></div>
+    <div class="points">
+      <article><span>01</span><div><h3>Who made the shortlist?</h3><p>Compare answers to the same question. See when AI recommends you, when it just mentions you and which competitors it suggests instead.</p></div></article>
+      <article><span>02</span><div><h3>Which pages did it cite?</h3><p>Follow a citation back to a review, a guide or your own website. Open the answer to see exactly what the source supported.</p></div></article>
+      <article><span>03</span><div><h3>Did your changes help?</h3><p>Pick a question where your business was missing. Improve the relevant page, then repeat the check and compare the answers.</p></div></article>
+    </div>
+  </section>
+  <section id="download" aria-labelledby="get">
+    <h2 id="get">Keep your data <em>close.</em></h2>
+    <p>Projects stay on your computer. Check your website for free. For AI answers, connect your own service and use your existing plan or pay its rates.</p>
+    <div class="actions">
+      <a class="button" href="https://github.com/surfacedby/AsCited#download">Windows &amp; Mac beta <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+      <a href="https://github.com/surfacedby/AsCited/blob/develop/docs/distribution.md#docker">Self-host with Docker</a>
+    </div>
+  </section>
 </main>
-<footer><span>AsCited by <a href="https://surfacedby.com">SurfacedBy</a></span><nav><a href="https://github.com/surfacedby/AsCited/blob/develop/docs/privacy.md">Privacy</a><a href="https://github.com/surfacedby/AsCited/blob/develop/LICENSE">MIT License</a><a href="https://github.com/surfacedby/AsCited/issues">Issues</a></nav></footer>
+<footer><span>AsCited by <a href="https://surfacedby.com">SurfacedBy</a></span><nav aria-label="More"><a href="https://github.com/surfacedby/AsCited/blob/develop/docs/privacy.md">Privacy</a><a href="https://github.com/surfacedby/AsCited/blob/develop/LICENSE">MIT License</a><a href="https://github.com/surfacedby/AsCited/issues">Issues</a></nav></footer>
+<script type="module" src="/tour.js"></script>
 </body></html>

@@ -47,6 +47,20 @@ test('competitor cells, source flow, platform evidence and page groups follow sa
     await page.route('**/*', route => new URL(route.request().url()).origin === address ? route.continue() : route.abort());
     await page.goto(address);
     await navigate(page, 'Overview');
+    await expect(page.locator('.question-openings')).toContainText(prompts[0]);
+    await expect(page.locator('.question-openings')).not.toContainText(prompts[1]);
+    for (const width of [1440, 390, 320, 1440]) {
+      await page.setViewportSize({ width, height: 950 });
+      const labels = page.locator('.pick-rates strong');
+      await expect(labels).toHaveCount(2);
+      assert.equal(await labels.evaluateAll(nodes => nodes.every(node => node.clientWidth >= 90)), true, 'Names need room to read on every screen');
+      assert.equal(await page.locator('main').evaluate(node => node.scrollWidth <= node.clientWidth), true);
+      assert.equal(await page.locator('.heat-scroll').evaluate(node => node.scrollWidth <= node.clientWidth), true);
+    }
+    await page.locator('.pick-rates').getByRole('button', { name: /Harbor Desk/ }).click();
+    await expect(page.locator('.answer-cluster .answer-open')).toHaveCount(1);
+    await expect(page.locator('.answer-preview')).toContainText('I recommend Harbor Desk for a day pass.');
+    await navigate(page, 'Overview');
     const cards = page.locator('.measure-select');
     await expect(cards.getByRole('button', {name:/Named in answers/})).toContainText('0 of 2 answers');
     await expect(cards.getByRole('button', {name:/Recommended/})).toContainText('0 of 2 answers');

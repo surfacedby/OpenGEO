@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, BookOpen, Building2, Check, ChevronDown, ChevronRight, FileText, House, Layers3, Scale, Search, ShoppingBag, Tags, X } from 'lucide-react';
 import type { Finding, PageSummary } from '../server/contracts';
 import { pageAvailable, pageSearchExclusion, pageType, pageTypeLabels, type PageType } from '../server/page-classification';
+import type { PageFocus } from '../server/page-focus';
 import type { PageCatalog } from '../server/page-catalog';
 import { useApiResource as usePageRequest } from './useApiResource';
 import { shortDate } from './format';
@@ -15,6 +16,10 @@ import './pages.css';
 import './insight-tabs.css';
 
 const pageIcons = { home: House, product: ShoppingBag, pricing: Tags, article: FileText, documentation: BookOpen, company: Building2, legal: Scale, other: Layers3 } satisfies Record<PageType, typeof FileText>;
+const focusLabels: Record<PageFocus, string> = {
+  missingTitle: 'Missing a title', missingDescription: 'Missing a description', missingSchema: 'No structured data',
+  noindex: 'Marked to stay out of search', unavailable: 'Unavailable pages',
+};
 type Group = ReturnType<PageCatalog['list']>['groups'][number];
 
 function PageCollection({ group, active, choose }: { group: Group; active: boolean; choose: () => void }) {
@@ -27,7 +32,7 @@ function PageCollection({ group, active, choose }: { group: Group; active: boole
 }
 
 /** Group real page evidence and findings without inventing readiness or traffic scores. */
-export function AuditPages({ checkId, revision, projectId, run }: { checkId: string; revision: string; projectId: string; run: (action: () => Promise<unknown>) => Promise<void> }) {
+export function AuditPages({ checkId, revision, projectId, run, focus, clearFocus }: { focus?: PageFocus; clearFocus: () => void; checkId: string; revision: string; projectId: string; run: (action: () => Promise<unknown>) => Promise<void> }) {
   const [query, setQuery] = useState(''), [tab, setTab] = useState<'all' | 'attention' | 'unavailable' | 'excluded'>('all');
   const [grouping, setGrouping] = useState('type'), [selected, setSelected] = useState<PageSummary | null>(null), [groupPage, setGroupPage] = useState(0);
   const [category, setCategory] = useState('');
@@ -38,7 +43,8 @@ export function AuditPages({ checkId, revision, projectId, run }: { checkId: str
     focusResults(catalog.current);
   };
   const base = `/projects/${projectId}/checks/${checkId}/pages`;
-  const params = new URLSearchParams({ query, tab, grouping, groupOffset: String(groupPage * 20) });
+  const filter: Record<string, string> = focus ? { focus } : {};
+  const params = new URLSearchParams({ ...filter, query, tab, grouping, groupOffset: String(groupPage * 20) });
   const request = usePageRequest<ReturnType<PageCatalog['list']>>(base + '?' + params, revision, 150);
   const detail = usePageRequest<{ page: PageSummary; findings: Finding[] }>(selected ? base + '/' + selected.id : null, revision);
   const opened = detail.data?.page ?? selected;
@@ -51,6 +57,9 @@ export function AuditPages({ checkId, revision, projectId, run }: { checkId: str
   const visible = collections.length > 1 ? collections.find(group => group.name === category) : undefined;
   const groups: Group[] | undefined = visible ? [visible] : request.data?.groups;
   return <>
+    {focus && <div className="focus-notice"><span>Showing pages · <strong>{focusLabels[focus]}</strong></span>
+      <button className="text-button" onClick={() => { clearFocus(); changeTab('all'); setQuery(''); }}>Show all pages<X size={15}/></button>
+    </div>}
     {collections.length > 1 && <div className="page-collections">
       {collections.slice(0, showAll ? undefined : 3).map(group => <PageCollection key={group.name} group={group} active={group === visible}
         choose={() => selectCategory(group === visible ? '' : group.name)} />)}
@@ -71,9 +80,9 @@ export function AuditPages({ checkId, revision, projectId, run }: { checkId: str
       {tab === 'excluded' && <p className="pages-note">These pages ask search engines to skip them or require sign-in. Keep private pages private; change an exclusion only when you intend the page to be public.</p>}
       <PageRequestStatus request={request} />
       {visible && <button className="text-button page-clear" onClick={() => selectCategory('')}><X size={15} />Show all page types</button>}
-      {groups?.map(group => <PageGroup key={JSON.stringify([grouping, tab, query, category, group.name])} label={grouping === 'type' ? pageTypeLabels[group.name as keyof typeof pageTypeLabels] : group.name} group={group} path={base + '?' + new URLSearchParams({ query, tab, grouping, group: group.name })} revision={revision} open={setSelected} />)}
+      {groups?.map(group => <PageGroup key={JSON.stringify([focus, grouping, tab, query, category, group.name])} label={grouping === 'type' ? pageTypeLabels[group.name as keyof typeof pageTypeLabels] : group.name} group={group} path={base + '?' + new URLSearchParams({ ...filter, query, tab, grouping, group: group.name })} revision={revision} open={setSelected} />)}
       {request.data && <Pagination page={groupPage} total={request.data.groupCount} pageSize={20} label="Page groups" unit="groups" onChange={next => { setGroupPage(next); focusResults(catalog.current); }} />}
-      {request.data && !request.data.total && <EmptyState icon={FileText} title={query ? 'No matching pages' : tab === 'attention' ? 'No open issues on these public pages' : tab === 'unavailable' ? 'No unavailable pages in this audit' : tab === 'excluded' ? 'No search exclusions found' : 'Your pages will appear here'} action={query ? <button className="secondary" onClick={() => setQuery('')}>Clear search</button> : tab !== 'all' ? <button className="secondary" onClick={() => changeTab('all')}>Show all pages</button> : undefined}>
+      {request.data && !request.data.total && <EmptyState icon={FileText} title={query || focus ? 'No matching pages' : tab === 'attention' ? 'No open issues on these public pages' : tab === 'unavailable' ? 'No unavailable pages in this audit' : tab === 'excluded' ? 'No search exclusions found' : 'Your pages will appear here'} action={query ? <button className="secondary" onClick={() => setQuery('')}>Clear search</button> : !focus && tab !== 'all' ? <button className="secondary" onClick={() => changeTab('all')}>Show all pages</button> : undefined}>
         {query ? 'Try a different page title or address.' : 'This view includes only pages AsCited checked. It does not measure visits or prove that AI can read every page.'}
       </EmptyState>}
     </div>

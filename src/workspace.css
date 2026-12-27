@@ -29,17 +29,6 @@
 .insight-banner h2 { font-size: 14px; margin-bottom: 2px; }
 .insight-banner p { color: var(--text); font-size: 13px; }
 .insight-banner > svg { color: var(--primary); }
-.workflow-row { display: flex; align-items: center; text-align: left; width: 100%; padding: 14px 20px; gap: 14px; border-bottom: 1px solid var(--divider); }
-.workflow-row:last-child { border-bottom: 0; }
-.workflow-row:hover:not(:disabled) { background: var(--surface-2); }
-.workflow-row > span:nth-child(2) { flex: 1; display: grid; gap: 2px; min-width: 0; }
-.workflow-row strong { font-size: 13px; font-weight: 600; color: var(--ink); }
-.workflow-row small { font-size: 12px; }
-.workflow-row > svg { color: var(--faint); }
-.workflow-row:disabled { opacity: 1; cursor: default; }
-.workflow-row:disabled strong { color: var(--muted); }
-.step { width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid var(--border-strong); border-radius: 50%; font-size: 12px; font-weight: 600; color: var(--muted); flex: none; background: var(--surface); }
-.step.done { background: var(--primary); border-color: var(--primary); color: #fff; }
 
 /* Activity */
 .jobs { margin: 0; padding: 0; list-style: none; container: activity / inline-size; }
@@ -73,29 +62,6 @@
 @container activity (max-width: 340px) {
   .resume-review .button-row > * { width: 100%; white-space: normal; }
 }
-
-/* Site summary on the overview */
-.audit-summary-body { display: grid; grid-template-columns: minmax(170px, .75fr) minmax(220px, 1fr) minmax(190px, .85fr); gap: 28px; padding: 20px; align-items: center; }
-.page-coverage-visual { border: 1px solid var(--border); background: var(--surface-2); border-radius: 10px; overflow: hidden; }
-.page-visual-header { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; background: var(--surface); }
-.page-visual-header span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.page-visual-body { display: grid; justify-items: center; padding: 18px 14px 16px; gap: 4px; }
-.page-visual-body > strong { font-size: 32px; font-weight: 600; color: var(--ink); letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
-.page-visual-body > span:last-child { font-size: 12px; color: var(--muted); }
-.page-visual-icon { display: grid; place-items: center; color: var(--primary-text); width: 40px; height: 40px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 6px; }
-.page-visual-footer { display: flex; justify-content: center; align-items: center; gap: 6px; font-size: 12px; color: var(--success); padding: 8px; border-top: 1px solid var(--border); background: var(--surface); }
-.audit-signals h3 { font-size: 13px; margin-bottom: 16px; }
-.audit-signal + .audit-signal { margin-top: 14px; }
-.audit-signal > div:first-child { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; margin-bottom: 6px; }
-.audit-signal strong { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
-.audit-signal strong span { font-weight: 400; color: var(--muted); }
-.signal-track { height: 6px; background: var(--surface-3); border-radius: 999px; overflow: hidden; }
-.signal-track > span { height: 100%; display: block; background: var(--primary); border-radius: 999px; }
-.audit-actions-summary { border-left: 1px solid var(--divider); padding-left: 28px; align-self: stretch; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; }
-.audit-action-icon { color: var(--violet); background: var(--violet-50); border-radius: var(--radius-md); padding: 8px; margin-bottom: 10px; display: grid; place-items: center; }
-.audit-actions-summary > strong { font-size: 28px; font-weight: 600; color: var(--ink); letter-spacing: -0.02em; line-height: 1.2; }
-.audit-actions-summary h3 { font-size: 13px; font-weight: 500; margin: 2px 0 6px; }
-.audit-actions-summary p { color: var(--muted); font-size: 12px; line-height: 1.55; }
 
 /* Site audit page */
 .audit-coverage { overflow-wrap: anywhere; display: grid; gap: 8px; font-size: 13px; border-bottom: 1px solid var(--divider); }
@@ -138,14 +104,6 @@
 .managed p { font-size: 13px; color: var(--muted); }
 .managed a { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; margin-top: 4px; width: fit-content; }
 
-@media (max-width: 1200px) {
-  .audit-summary-body { grid-template-columns: minmax(150px, .8fr) minmax(180px, 1fr); gap: 22px; }
-  .audit-actions-summary { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--divider); padding: 16px 0 0; display: grid; grid-template-columns: 38px auto 1fr; gap: 4px 12px; align-items: center; }
-  .audit-action-icon { grid-row: span 2; margin: 0; }
-  .audit-actions-summary > strong { font-size: 24px; }
-  .audit-actions-summary h3 { margin: 0; }
-  .audit-actions-summary p { grid-column: 2 / -1; }
-}
 @media (max-width: 1100px) {
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -161,15 +119,7 @@
   .next-step-card, .insight-banner { align-items: flex-start; flex-wrap: wrap; padding: 16px; }
   .next-step-card > div, .insight-banner > div { flex-basis: calc(100% - 64px); }
   .next-step-card > button, .insight-banner > button { width: 100%; }
-  .workflow-row, .jobs li { padding-left: 14px; padding-right: 14px; }
-  .audit-summary-body { grid-template-columns: 1fr; gap: 20px; padding: 16px; }
-  .page-visual-body { grid-template-columns: 42px auto; justify-items: start; column-gap: 12px; padding: 14px; }
-  .page-visual-icon { grid-row: span 2; margin: 0; }
-  .page-visual-body > strong { font-size: 26px; }
-  .page-visual-body > span:last-child { grid-column: 2; }
-  .audit-actions-summary { grid-column: auto; grid-template-columns: 38px auto; }
-  .audit-actions-summary h3 { grid-column: 2; }
-  .audit-actions-summary p { grid-column: 1 / -1; }
+  .jobs li { padding-left: 14px; padding-right: 14px; }
   .report-grid { grid-template-columns: 1fr; padding: 14px; }
   .report-grid > div + div { border-left: 0; border-top: 1px solid var(--divider); padding-top: var(--space-6); }
 }
