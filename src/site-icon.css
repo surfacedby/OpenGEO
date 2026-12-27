@@ -4,3 +4,7 @@
   font-weight: 650;
   line-height: 1;
 }
+
+.brand-token { display:inline-flex; align-items:center; gap:6px; max-width:100%; min-width:0; vertical-align:middle; overflow-wrap:anywhere; }
+.brand-token + .brand-token { margin-left:5px; }
+.trend-tools .site-icon { display:inline-grid; }

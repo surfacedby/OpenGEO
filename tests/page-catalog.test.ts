@@ -10,6 +10,7 @@ import { createApp } from '../server/app.js';
 import { parsePage, auditFindings } from '../server/audit.js';
 import { projectInput, jobInput } from '../server/contracts.js';
 import { workspacePresentation } from '../server/presentation.js';
+import { PageCatalog } from '../server/page-catalog.js';
 
 const window = { query: '', tab: 'all', grouping: 'type', offset: 0, limit: 10, groupOffset: 0 } as const;
 
@@ -106,5 +107,72 @@ test('older crawl artifacts migrate once without altering their original bytes',
     assert.equal((store.db.prepare('SELECT body FROM artifacts WHERE id=?').get(page.id) as { body: string }).body, original);
     store.close(); store = new Store(directory);
     assert.equal(store.pageCatalog.summary(project.id, job.id).pages, 1);
+  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('noindex on a waiting screen or failed response never hides access problems after an upgrade', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'opengeo-gate-upgrade-'));
+  let store = new Store(directory);
+  try {
+    const project = store.createProject(projectInput.parse({ domain: 'example.com', brand: 'Example' }));
+    const job = store.enqueue(jobInput.parse({ projectId: project.id, kind: 'audit' }), randomUUID());
+    const noindex = '<meta name="robots" content="noindex,nofollow">';
+    const gate = parsePage('https://example.com/', 200, '<title>Just a moment...</title>' + noindex);
+    const error = parsePage('https://example.com/help', 503, '<title>Unavailable</title>' + noindex);
+    const excluded = parsePage('https://example.com/thanks', 200, '<title>Thank you</title>' + noindex);
+    for (const page of [gate, error, excluded]) {
+      store.put('page', project.id, job.id, page);
+      for (const finding of auditFindings(project, job.id, [page])) store.put('finding', project.id, job.id, finding);
+    }
+    store.updateJob(job.id, { status: 'completed' });
+    const check = () => {
+      const result = store.pageCatalog.list(project.id, job.id, { ...window, tab: 'attention' });
+      assert.deepEqual(result.counts, { allPages: 3, attention: 2, unavailable: 2, excluded: 1 });
+      assert.deepEqual(result.rows.map(row => row.page.id), [error.id, gate.id]);
+      assert.deepEqual(store.pageCatalog.findings(project.id, job.id, gate.url).map(f => f.kind), ['access']);
+      assert.equal(store.pageCatalog.summary(project.id, job.id).noindex, 1);
+      assert.equal(store.pageEvidence(project.id, gate.id)?.noindex, true);
+    };
+    check();
+    store.db.exec("UPDATE page_catalog SET excluded='Excluded from search by noindex'; DELETE FROM migrations WHERE version=8");
+    store.close(); store = new Store(directory);
+    check();
+    assert.ok(store.db.prepare('SELECT version FROM migrations WHERE version=8').get());
+  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('existing navigation metadata refreshes atomically without rewriting a saved check', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'opengeo-page-classification-'));
+  let store = new Store(directory);
+  try {
+    const project = store.createProject(projectInput.parse({ domain: 'example.com', brand: 'Example' }));
+    const job = store.enqueue(jobInput.parse({ projectId: project.id, kind: 'audit' }), randomUUID());
+    const pages = [
+      parsePage('https://example.com/', 200, '<title>Just a moment...</title>'),
+      parsePage('https://example.com/de/account/login', 200, '<title>Login</title>'),
+      parsePage('https://example.com/blog/example', 200, '<title>Review</title><h1>Review</h1>'),
+    ];
+    for (const page of pages) store.put('page', project.id, job.id, page);
+    store.updateJob(job.id, { status: 'completed' });
+    const originals = () => store.db.prepare("SELECT body FROM artifacts WHERE kind='page' ORDER BY rowid").all();
+    const before = originals();
+    store.db.exec("UPDATE page_catalog SET excluded=NULL, available=1, page_type='product'; DELETE FROM migrations WHERE version=7");
+    store.db.exec(`CREATE TEMP TRIGGER reject_refresh BEFORE UPDATE ON page_catalog WHEN NEW.excluded IS NOT NULL
+      BEGIN SELECT RAISE(ABORT,'interrupted refresh'); END`);
+    assert.throws(() => new PageCatalog(store.db), /interrupted refresh/);
+    assert.equal(store.db.prepare('SELECT version FROM migrations WHERE version=7').get(), undefined);
+    assert.equal(store.pageCatalog.summary(project.id, job.id).available, 3);
+    assert.deepEqual(originals(), before);
+    store.close(); store = new Store(directory);
+    const result = store.pageCatalog.list(project.id, job.id, window);
+    assert.deepEqual(result.counts, { allPages: 3, attention: 1, unavailable: 1, excluded: 1 });
+    assert.deepEqual(result.groups.map(g => g.name), ['article', 'other', 'home']);
+    assert.deepEqual(store.pageCatalog.suggestions(project.id, job.id, '').map(p => p.id), [pages[2].id]);
+    assert.deepEqual(store.pageCatalog.summary(project.id, job.id), workspacePresentation([], undefined, [], [], 0, pages).audit);
+    assert.deepEqual(originals(), before);
+    assert.ok(store.db.prepare('SELECT version FROM migrations WHERE version=7').get());
+    store.close(); store = new Store(directory);
+    assert.deepEqual(store.pageCatalog.list(project.id, job.id, window), result);
+    assert.deepEqual(originals(), before);
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });

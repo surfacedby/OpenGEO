@@ -1,5 +1,5 @@
 import { displayPlatformKey } from '../server/platforms.js';
-import type { DiscoveredWebsite } from '../server/contracts';
+import type { DiscoveredWebsite, Job } from '../server/contracts';
 import type { PublicObservation as Observation } from '../server/public-results';
 import { citationMatchesDomain } from '../server/presentation';
 
@@ -87,4 +87,21 @@ export function competitorComparison(observations: Observation[], ownDomain: str
     prompts: [...group(rows, 'prompt')].map(([prompt, items]) => ({ prompt, ...counts(items), answers: items.map(row => row.answer) })),
     platforms: [...group(rows, 'platform')].map(([platform, items]) => ({ platform, ...counts(items) })),
   };
+}
+
+export const brandKey = (name: string) => name.normalize('NFKC').toLowerCase().trim();
+
+/** A role review belongs to one measurement. Never derive a request hostname from an answer's prose. */
+export function brandDomains(answers: Observation[], jobs: Pick<Job, "kind" | "id" | "status" | "result" | "measurementJobId">[], measurementId?: string) {
+  const review = jobs.find(job => job.kind === 'competitors' && job.measurementJobId === measurementId && job.status === 'completed')
+    ?? jobs.find(job => job.id === measurementId);
+  const sites = (review?.result as { competitors?: DiscoveredWebsite[] } | null)?.competitors;
+  const domains = new Map<string,string>();
+  if (measurementId && Array.isArray(sites)) {
+    const rows = answers.filter(answer => answer.jobId === measurementId);
+    for (const choice of recommendedAlternatives(rows, sites)) {
+      if (choice.domain) domains.set(brandKey(choice.name), choice.domain);
+    }
+  }
+  return domains;
 }

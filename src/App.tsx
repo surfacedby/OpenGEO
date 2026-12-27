@@ -1,9 +1,10 @@
+import { WorkspaceBrands } from './BrandIcon';
 import { ConnectionReview } from "./ConnectionReview";
 import type { ConnectionRevisions } from "../server/contracts";
-import { answerMatches, outcomeFilters, type AnswerFilter } from './answer-groups';
+import { AnswerExplorer } from './AnswerExplorer';
 import { focusResults } from './ui/focusResults';
 import { useEffect, useLayoutEffect, useState, useRef, useSyncExternalStore, type ReactNode } from "react";
-import { Quote, ChevronRight, LayoutDashboard, ScanSearch, History, ChartNoAxesCombined, MessagesSquare, Link, Lightbulb, FileText, FilePenLine, Users, ChartColumn, Settings, Plus, ArrowUpRight, Play, RefreshCw, ChevronDown, Search, Globe, ArrowRight, Download, X, Menu } from "lucide-react";
+import { Quote, ChevronRight, LayoutDashboard, ScanSearch, History, ChartNoAxesCombined, MessagesSquare, Link, Lightbulb, FileText, FilePenLine, Users, ChartColumn, Settings, Plus, ArrowUpRight, Play, RefreshCw, ChevronDown, Globe, ArrowRight, Download, X, Menu } from "lucide-react";
 import { percent, shortDate } from "./format";
 import { useRemotePrivacy } from "./WorkspaceLock";
 import { api, download, subscribeWorkspaceLock, workspaceLock } from "./api";
@@ -18,7 +19,7 @@ import { Select } from "./Select";
 import { AuditPages } from './AuditPages';
 import { SourceWorkspace } from './SourceWorkspace';
 import { ProviderIcon, providerLabels, providerOptions, providerOrder } from "./provider-ui";
-import { AnswerList, AnswerDistribution, AuditEssentials, CheckHistory, CitationComparison, MeasurementScope, PromptTable, VisibilityChart } from "./DataPresentation";
+import { AnswerDistribution, AuditEssentials, CheckHistory, CitationComparison, MeasurementScope, PromptTable, VisibilityChart } from "./DataPresentation";
 import { SiteIcon } from "./SiteIcon";
 import type { PageFocus } from "../server/page-focus";
 import { AuditSummary, FirstCheck } from "./AuditSummary";
@@ -70,6 +71,7 @@ type Workspace = {
     citations: number;
   };
   measurement: Job | null;
+  measurementBrand: string | null;
   presentation: Presentation;
   comparison: any;
   competitors: {
@@ -118,8 +120,6 @@ export function App() {
     [newProject, setNewProject] = useState(false),
     [jobDialog, setJobDialog] = useState<Job["kind"] | null>(null),
     [revision, setRevision] = useState<any>(null),
-    [query, setQuery] = useState(""),
-    [answerStatus, setAnswerStatus] = useState<AnswerFilter>('all'),
     [evidenceFilter, setEvidenceFilter] = useState<{ ids: string[]; label: string } | null>(null),
     [contentTopic, setContentTopic] = useState(""),
     [contentFinding, setContentFinding] = useState<Finding | null>(null),
@@ -137,7 +137,7 @@ export function App() {
     [navigationError, setNavigationError] = useState(""),
     [editState, setEditState] = useState<EditState>({ dirty: false, busy: false }),
     [session, setSession] = useState<{ remote?: boolean } | null>(null),
-    [setupState, setSetupState] = useState<{ completed: boolean; draft: SetupDraft | null } | null>(null);
+    [setupState, setSetupState] = useState<{ completed: boolean; draft: SetupDraft | null; resume: boolean } | null>(null);
   const sessionReady = !!session;
   useRemotePrivacy(!!session?.remote && !locked);
   const selectedRef = useRef(selected);
@@ -165,7 +165,7 @@ export function App() {
       const next = id ? await api<Workspace>("/projects/" + id + "/workspace?pages=lazy") : null;
       if (sequence !== refreshSequence.current || selectedRef.current !== selection) return;
       // A second window can archive a website while this editor is still open.
-      if (selection && hasUnsavedWork.current && (id !== selection || setup.draft?.projectId && setup.draft.projectId !== selection)) {
+      if (selection && hasUnsavedWork.current && id !== selection) {
         setRefreshError("The website list changed in another window. Keep a copy of your edits and close the editor to refresh.");
         return;
       }
@@ -174,7 +174,11 @@ export function App() {
       setConnectionRevisions(connection.connectionRevisions);
       setRequestEstimate(connection.measurementRequestEstimateUsd);
       setProfiles(connection.chatgpt);
-      setSetupState(setup);
+      // Resume on launch. A draft created by another window must never displace this one on a poll.
+      setSetupState(previous => ({
+        ...setup,
+        resume: !!setup.draft && (!previous || (previous.resume && previous.draft?.projectId === setup.draft.projectId)),
+      }));
       if (selection !== (id ?? "")) { selectedRef.current = id ?? ""; setSelected(id ?? ""); }
       setWorkspace(next);
       setRefreshError("");
@@ -237,18 +241,9 @@ export function App() {
   const viewTopic = p?.topics.find((topic) => topic.id === viewId);
   const { view: topicView, error: topicError } = useTopicView(p?.id, viewTopic ? viewId : null, w?.revision ?? '');
   const lens = lensPage && scoped ? topicView : null, lensLoading = lensPage && !!scoped && !lens;
+  const measurementBrand = (lens ?? w)?.measurementBrand;
   const showLens = !!w && lensPage && w.project.topics.some((topic) => topic.status === "active" || topic.id === scoped);
   const chooseScope = (id: string | null) => { setScope(id); setEvidenceFilter(null); };
-  const evidenceIds = evidenceFilter && new Set(evidenceFilter.ids);
-  const needle = query.trim().toLowerCase();
-  const scopedAnswers = page !== "Responses" ? [] : (lens ?? w)?.observations.filter(answer =>
-    (!evidenceIds || evidenceIds.has(answer.id)) &&
-    (!needle || answer.prompt.toLowerCase().includes(needle) || answer.answer.toLowerCase().includes(needle))) ?? [];
-  const answerFilters = outcomeFilters.filter(({value}) => value === answerStatus || (value === 'recommended'
-    ? scopedAnswers.some(row => row.explicitRecommendation !== undefined)
-    : !['ambiguous','presence'].includes(value) || scopedAnswers.some(row => answerMatches(row,value))))
-    .map(option => ({...option, count: scopedAnswers.filter(row => answerMatches(row,option.value)).length}));
-  const filteredAnswers = scopedAnswers.filter(answer => answerMatches(answer, answerStatus));
   useEffect(() => {
     if (w) setSelectedContent((id) => w.content.some((draft) => draft.id === id) ? id : "");
   }, [w?.project.id, w?.content.map((draft) => draft.id).join(",")]);
@@ -261,7 +256,7 @@ export function App() {
       setPendingContent(null);
     } else if (job && ['failed', 'cancelled'].includes(job.status)) setPendingContent(null);
   }, [w, pendingContent, unsavedDraft]);
-  useEffect(() => { setEvidenceFilter(null); setAnswerStatus('all'); }, [w?.project.id, w?.measurement?.id]);
+  useEffect(() => { setEvidenceFilter(null); }, [w?.project.id, w?.measurement?.id]);
   function navigate(action: () => void) {
     if (editState.busy) { setError('Wait for your changes to finish saving.'); return; }
     if (unsavedDraft || editState.dirty) { setNavigationError(""); setPendingNavigation(() => action); }
@@ -276,7 +271,7 @@ export function App() {
       if (label === "Prompts") setPromptTab("tracked");
       if (label === "Opportunities") setActionView("review");
       setPageFocus(focus);
-      setPage(label); setQuery(""); setAnswerStatus('all'); setEvidenceFilter(null); setTopicPage(null); setAskId(null);
+      setPage(label); setEvidenceFilter(null); setTopicPage(null); setAskId(null);
       if (visibilityScope !== undefined) chooseScope(visibilityScope);
       if (label === 'Content') setSelectedContent('');
     });
@@ -308,20 +303,19 @@ export function App() {
   const ask = useAskController(selected || undefined, (id) => navigate(() => { setPage("Ask history"); setAskId(id); }), connectionRevisions);
   const openConnections = () => navigate(() => {
     setPage("Settings");
-    setQuery("");
     setEvidenceFilter(null);
     setConnectionsRequest(value => value + 1);
   });
   const openEvidence = (ids: string[], label: string) => navigate(() => {
     if (!lens) setScope(null);
-    setPage("Responses"); setQuery(""); setAnswerStatus('all'); setEvidenceFilter({ ids, label });
+    setPage("Responses"); setEvidenceFilter({ ids, label });
   });
   const openOpportunity = (finding: Finding) => navigate(() => {
     if (!lens) setScope(null);
     setActionView(finding.status === 'done' ? 'done' : 'review'); setPage('Opportunities'); setFocusedFinding(finding.id);
   });
   if (!setupState) return <div className="startup-state" role="status"><img src="/logo.svg" width="40" height="40" alt="" /><h1>{identity.name}</h1>{error || refreshError ? <><p role="alert">{error || refreshError}</p><button className="secondary" disabled={refreshing} onClick={() => { setError(""); setRefreshError(""); void api("/session").then(result => { if (sessionReady) return refresh(); setSession(result); }).catch((failure) => setError(failure.message)); }}>Try again</button></> : <p>Opening your workspace...</p>}</div>;
-  if (page !== "Settings" && (!setupState.completed || !projects.length || newProject || editingSetup || setupState.draft)) return <ConnectionReview.Provider value={connectionRevisions}><Onboarding onEditState={setEditingSetup} projects={projects} connected={connected} profiles={profiles} refresh={refresh} draft={setupState.draft} savedProject={projects.find((project) => project.id === setupState.draft?.projectId)} cancel={projects.length && setupState.completed ? () => { setEditingSetup(false); setNewProject(false); } : undefined} finish={async (project, startVisibility, provider) => { setPreselectedProvider(startVisibility ? provider : undefined); if (startVisibility) setJobDialog("measure"); setEditingSetup(false); setNewProject(false); changePage("Overview"); await loadWebsite(project.id); }} /></ConnectionReview.Provider>;
+  if (page !== "Settings" && (!setupState.completed || !projects.length || newProject || editingSetup || setupState.resume)) return <ConnectionReview.Provider value={connectionRevisions}><Onboarding onEditState={setEditingSetup} projects={projects} connected={connected} profiles={profiles} refresh={refresh} draft={setupState.draft} savedProject={projects.find((project) => project.id === setupState.draft?.projectId)} cancel={projects.length && setupState.completed ? () => { setEditingSetup(false); setNewProject(false); } : undefined} finish={async (project, startVisibility, provider) => { setPreselectedProvider(startVisibility ? provider : undefined); if (startVisibility) setJobDialog("measure"); setEditingSetup(false); setNewProject(false); changePage("Overview"); await loadWebsite(project.id); }} /></ConnectionReview.Provider>;
   const audited = !!w?.presentation.audit.pages, measured = !!w?.metrics.completed;
   const completedCheck = w?.jobs.find(completedBrandMeasurement);
   const comparison = w?.comparison?.status === "comparable" && completedCheck?.id === w.measurement?.id ? w.comparison as { previousAt: string; mentionPoints: number | null; citationPoints: number | null } : null;
@@ -383,6 +377,7 @@ export function App() {
   const connecting = headingAction?.action === openConnections;
   return (
     <ConnectionReview.Provider value={connectionRevisions}>
+    <WorkspaceBrands project={p} answers={(lens ?? w)?.observations} jobs={w?.jobs} measurementId={(lens ?? w)?.measurement?.id}>
     <div className="shell">
       <a className="skip-link" href="#main-content">Skip to workspace</a>
       <aside className="sidebar">
@@ -491,6 +486,8 @@ export function App() {
             </div>
           ) : (
             <>
+              {!lensLoading && measurementBrand && measurementBrand !== p?.brand && (lensPage || page === 'Overview' || page === 'Reports') &&
+                <p role="status" className="measurement-subject">These results measured <strong>{measurementBrand}</strong>. Run a new check to measure {p?.brand}.</p>}
               {lensLoading ? <div className="workspace-loading" role="status">{topicError ? <p role="alert">{topicError}</p> : <><span className="visually-hidden">Loading this topic</span><div className="panel skeleton tall" aria-hidden="true" /></>}</div>
               : lens?.measurement && ["Visibility", "Responses", "Sources"].includes(page) ? <MeasurementScope measurement={lens.measurement} observations={lens.observations} missing={lens.metrics.missing} />
               : !lens && w.measurement && ["Visibility", "Responses", "Sources"].includes(page) && <MeasurementScope measurement={w.measurement} observations={w.observations} missing={w.metrics.missing} />}
@@ -590,34 +587,18 @@ export function App() {
                     drafts={w.content} openContent={id => navigate(() => { setPage('Content'); setSelectedContent(id); })}
                     createContent={finding => navigate(() => { setContentFinding(finding); setContentTopic(finding.consoleEvidence?.prompt ?? finding.opportunity?.topic ?? finding.title); setJobDialog('content'); })} /></section>
                 </>}
-                evidence={(topic) => (ids, label) => navigate(() => { setScope(topic.id); setPage("Responses"); setQuery(""); setAnswerStatus('all'); setEvidenceFilter({ ids, label }); })}
+                evidence={(topic) => (ids, label) => navigate(() => { setScope(topic.id); setPage("Responses"); setEvidenceFilter({ ids, label }); })}
                 openPrompts={() => navigate(() => { setPromptTab('tracked'); setPage('Prompts'); })} openCompetitors={() => navigate(() => { setScope(topicPage); setPage("Competitors"); setTopicPage(null); })} />} />}
               {page === "Responses" && !lensLoading && (
                 <section className="panel answer-browser" aria-label="Collected answers">
                   {evidenceFilter && <div className="evidence-filter"><span>Answers for: {evidenceFilter.label}</span><button className="text-button" onClick={() => setEvidenceFilter(null)}>Show all answers <X size={14} /></button></div>}
-                  {(lens ?? w).observations.length > 0 && <div className="response-toolbar">
-                    <label className="search">
-                      <Search size={15} />
-                      <input
-                        aria-label="Search answers"
-                        placeholder="Search answers"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                      />
-                    </label>
-                    <div className="filter-chips" role="group" aria-label="Filter answers by outcome">
-                      {answerFilters.map(option => <button key={option.value} type="button" aria-pressed={answerStatus === option.value} onClick={() => setAnswerStatus(option.value)}>{option.label}<span>{option.count}</span></button>)}
-                    </div>
-                    <Select label="Filter answers by outcome" value={answerStatus} searchable={false}
-                      options={answerFilters.map(o => ({value:o.value,label:o.label+' ('+o.count+')'}))}
-                      onChange={key => setAnswerStatus(key as typeof answerStatus)}/>
-                    <span className="visually-hidden" role="status">{filteredAnswers.length} matching {filteredAnswers.length === 1 ? 'answer' : 'answers'}</span>
-                  </div>}
-                  {filteredAnswers.length ? (
-                    <AnswerList key={JSON.stringify([p?.id, (lens ?? w).measurement?.id, scoped, query, answerStatus, evidenceFilter?.ids])} observations={filteredAnswers} topics={p!.topics} brand={p!.brand} findings={w.findings} openFinding={openOpportunity} summaryAnswers={scopedAnswers} />
+                  {(lens ?? w).observations.length ? (
+                    <AnswerExplorer key={JSON.stringify([p?.id, (lens ?? w).measurement?.id, scoped, evidenceFilter?.ids])}
+                      answers={(lens ?? w).observations} ids={evidenceFilter?.ids} clearEvidence={() => setEvidenceFilter(null)}
+                      topics={p!.topics} brand={measurementBrand ?? undefined} findings={w.findings} openFinding={openOpportunity} />
                   ) : (
-                    <Empty title={(lens ?? w).observations.length ? "No matching answers" : "No collected answers"}>
-                      {(lens ?? w).observations.length ? <>Try another search or clear your filters.<br /><button className="text-button" onClick={() => { setQuery(''); setAnswerStatus('all'); setEvidenceFilter(null); }}>Clear filters</button></> : (lens ? lensCheck : activeScan) ? 'Follow this check in Visibility. Saved answers will appear here.'
+                    <Empty title="No collected answers">
+                      {(lens ? lensCheck : activeScan) ? 'Follow this check in Visibility. Saved answers will appear here.'
                         : lens ? 'This topic has no saved answers yet. A topic check asks only its questions.'
                         : <>See who gets recommended and follow the links in each answer.<br /><button className="primary" onClick={measurementAction.action}>{measurementAction.label}</button></>}
                     </Empty>
@@ -661,8 +642,8 @@ export function App() {
                   revise={draft => { setRevision(draft); setJobDialog('revise'); }}
                   onDraftChange={edit => setUnsavedDraft(edit === null ? null : { projectId: p!.id, ...edit })} />
               </>}
-              {page === "Competitors" && !lensLoading && <Competitors topics={p!.topics} project={p!} jobs={w.jobs} scope={lens ? { prompts: lens.topic.prompts, checkId: lens.measurement?.id } : undefined} run={run} activity={job => <Jobs jobs={[job]} run={run} />} review={measurementId => { setCompetitorCheck(measurementId); setJobDialog('competitors'); }} />}
-              {page === "Reports" && measured && completedCheck && completedCheck.id === w.measurement?.id && <ReportSummary project={p!} presentation={w.presentation} observations={w.observations} measurementId={completedCheck.id} evidence={openEvidence} />}
+              {page === "Competitors" && !lensLoading && <Competitors key={lens?.topic.id} project={p!} jobs={w.jobs} scope={lens ?? undefined} run={run} activity={job => <Jobs jobs={[job]} run={run} />} review={measurementId => { setCompetitorCheck(measurementId); setJobDialog('competitors'); }} />}
+              {page === "Reports" && measured && completedCheck && completedCheck.id === w.measurement?.id && <ReportSummary project={p!} measurementBrand={w.measurementBrand} presentation={w.presentation} observations={w.observations} measurementId={completedCheck.id} evidence={openEvidence} />}
               {page === "Reports" && (
                 <section className="panel">
                   <div className="panel-heading">
@@ -784,6 +765,7 @@ export function App() {
         <button disabled={busy || refreshing} onClick={() => { setMobileNavigation(false); void refresh(); }}><RefreshCw size={20} /><span>Refresh workspace</span></button>
       </div></Modal>}
     </div>
+    </WorkspaceBrands>
     </ConnectionReview.Provider>
   );
 }

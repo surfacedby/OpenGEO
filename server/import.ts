@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { Store } from "./storage.js";
-import { projectInput, providers, jobKinds, contentTask, opportunityDetails, consoleFindingEvidence } from "./contracts.js";
+import { projectInput, providers, jobKinds, contentTask, opportunityDetails, consoleFindingEvidence, ProviderError } from "./contracts.js";
 import { editPlan, matchesEditTarget } from "./page-edits.js";
 import { publicUrl, isPublicEvidenceUrl, viewerDestination } from "./network.js";
 import { portableJobResult } from "./portable-results.js";
@@ -200,9 +200,34 @@ export function previewImport(store: Store, input: unknown) {
   for (const row of [...data.observations, ...data.findings])
     if (!jobs.has(row.jobId) || row.projectId !== data.project.id)
       throw new Error("Evidence belongs to a different project");
+  const comparisons = portableComparisons(data.jobs, data.observations);
+  // Losing a collected answer changes the rates. A genuinely unanswered question belongs in the missing total.
+  const byJob = new Map<string, typeof data.observations>();
+  for (const answer of data.observations) {
+    const rows = byJob.get(answer.jobId);
+    if (rows) rows.push(answer); else byJob.set(answer.jobId, [answer]);
+  }
+  for (const saved of data.jobs) {
+    const measurement = portableJobResult(saved);
+    if (!measurement) continue;
+    const observations = byJob.get(saved.id) ?? [];
+    if (measurement.metrics.completed !== observations.length)
+      throw new ProviderError('evidence', 'The saved answer count does not match the check total. Export the project again or choose another backup.');
+    if (!measurement.reportedPrompts) continue;
+    const counts = new Map<string, number>();
+    for (const prompt of measurement.reportedPrompts) counts.set(prompt, (counts.get(prompt) ?? 0) + 1);
+    if (measurement.reportedPrompts.length !== measurement.metrics.requested)
+      throw new Error('Reported question count does not match the saved check total.');
+    for (const answer of observations) {
+      const remaining = counts.get(answer.prompt) ?? 0;
+      if (!remaining) throw new Error('Saved answer does not match the reported questions.');
+      counts.set(answer.prompt, remaining - 1);
+    }
+  }
   return {
     data,
-    comparisons: portableComparisons(data.jobs, data.observations),
+    byJob,
+    comparisons,
     summary: {
       domain: data.project.domain,
       pages: data.pages.length,
@@ -240,7 +265,7 @@ export function restoreBackup(store: Store, input: unknown) {
 
 /** Imports retain collection provenance and never enqueue historical paid work. */
 export function importProject(store: Store, input: unknown) {
-  const { data, comparisons } = previewImport(store, input);
+  const { data, comparisons, byJob } = previewImport(store, input);
   const digest = createHash("sha256")
     .update(JSON.stringify(data))
     .digest("hex");
@@ -265,33 +290,17 @@ export function importProject(store: Store, input: unknown) {
     const records = new Map<string, { kind: string; owner?: string }>();
     for (const job of data.jobs) records.set(job.id, { kind: ['measure', 'recheck'].includes(job.kind) ? 'measurement' : job.kind });
     for (const page of data.pages) records.set(page.id, { kind: 'page', owner: page.jobId });
-    const byJob = new Map<string, typeof data.observations>();
-    for (const answer of data.observations) {
-      records.set(answer.id, { kind: 'observation', owner: answer.jobId });
-      const rows = byJob.get(answer.jobId);
-      if (rows) rows.push(answer); else byJob.set(answer.jobId, [answer]);
-    }
+    for (const answer of data.observations) records.set(answer.id, { kind: 'observation', owner: answer.jobId });
     for (const old of [...data.jobs].reverse()) {
       const measurement = portableJobResult(old);
       const observations = byJob.get(old.id) ?? [];
-      if (measurement?.reportedPrompts) {
-        const counts = new Map<string, number>();
-        for (const prompt of measurement.reportedPrompts) counts.set(prompt, (counts.get(prompt) ?? 0) + 1);
-        if (measurement.reportedPrompts.length !== measurement.metrics.requested)
-          throw new Error('Reported question count does not match the saved check total.');
-        for (const answer of observations) {
-          const remaining = counts.get(answer.prompt) ?? 0;
-          if (!remaining) throw new Error('Saved answer does not match the reported questions.');
-          counts.set(answer.prompt, remaining - 1);
-        }
-      }
       const review = portableReview(old, (ref, kind, owner) => {
         const record = records.get(ref);
         if (!record || record.kind !== kind || (owner !== undefined && record.owner !== owner))
           throw new Error('Saved review references unrelated or missing evidence.');
         return ids.get(ref)!;
       });
-      const measuredResult = measurement && measurement.metrics.completed === observations.length
+      const measuredResult = measurement
         ? { ...measurement, metrics: summarize(observations, measurement.metrics.requested),
           analysis: measurement.analysis && measurement.analysis.measurementJobId === old.id
             ? { ...measurement.analysis, measurementJobId: ids.get(measurement.analysis.measurementJobId)! } : undefined } : null;

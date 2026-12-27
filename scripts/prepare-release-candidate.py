@@ -25,14 +25,14 @@ files = list(build.glob('*' + suffix))
 assert len(files) == 1
 shutil.copyfile(files[0], candidate)
 # Pin the last published installers so upgrade checks exercise the exact builds users received.
-previous_version = '0.1.0-beta.14'
+previous_version = '0.1.0-beta.15'
 old_hash = {
-    'windows-x64': 'dc004624a46495e45bf3f19b79b82672f3f568dc7a3cace14dbc1f3bb12a88d7',
-    'macos-arm64': '2c1af25a547ee0e4a85a9ef7ce81fbfaedc817c70bfaa5a778c36968b48344ee',
-    'macos-x64': '593c8f21a3ea242034fb1512bf491979f3d0a6c32806e9a8f05657c67853693a',
+    'windows-x64': 'e000c17a436e516a4192775c975c8c687ec6acbb16822e38167a728ab3bd6e73',
+    'macos-arm64': 'acde9c249276d9be02bdd2b184b99e4a031fc660f72eb778eca32dcba95ab70d',
+    'macos-x64': '7539531b1ff9c17c556bc6235d3e5da2b084603e287831c88b2b8c7e0d3d02fd',
 }[target]
 previous = out / ('previous' + suffix)
-download_public(f'https://github.com/surfacedby/AsCited/releases/download/v{previous_version}/OpenGEO-{previous_version}-{target}{suffix}', previous, old_hash)
+download_public(f'https://github.com/surfacedby/AsCited/releases/download/v{previous_version}/AsCited-{previous_version}-{target}{suffix}', previous, old_hash)
 profile = out / 'upgrade-profile'
 profile.mkdir()
 receipt = out / 'upgrade-workspace.json'
@@ -42,7 +42,7 @@ signatures = {}
 
 
 def install(installer):
-    product = 'OpenGEO' if installer == previous else 'AsCited'
+    product = 'AsCited'
     if suffix == '.exe':
         # NSIS requires /D as the final argument, without embedded quotes.
         subprocess.run([str(installer), '/S', '/D=' + str(installation)], check=True, timeout=180)
@@ -92,11 +92,10 @@ if suffix == '.dmg':
     controller = out / 'keychain-fixture'
     subprocess.run(['clang', '-fobjc-arc', '-framework', 'Foundation', '-framework', 'Security', 'scripts/mac-keychain-fixture.m', '-o', str(controller)], check=True, timeout=60)
     try:
-        subprocess.run([str(controller), 'setup', str(out), str(installation / 'OpenGEO.app'), str(built_app)], check=True, timeout=30)
+        subprocess.run([str(controller), 'setup', str(out), str(installation / 'AsCited.app'), str(built_app)], check=True, timeout=30)
         smoke(old_executable, 'seed')
         executable = install(candidate)
         smoke(executable, 'verify')
-        shutil.rmtree(installation / 'OpenGEO.app')
     finally:
         if (out / 'keychain-state.json').exists():
             subprocess.run([str(controller), 'cleanup', str(out)], check=True, timeout=30)

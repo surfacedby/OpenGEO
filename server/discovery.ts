@@ -148,8 +148,11 @@ export async function discoverCompetitors(runner: Runner, job: Job, project: Pro
   for (const [index, answers] of batches.entries()) {
     signal.throwIfAborted();
     const data = await runner.structuredPass(suggestedCompetitors, job, model, prompt, { ...context, answers }, signal, legacy ? "competitors" : "competitors:" + index);
-    candidates.push(...data.competitors);
     const batchIds = new Set(answers.map(answer => answer.id));
+    for (const candidate of data.competitors) {
+      const observationIds = candidate.observationIds.filter(id => batchIds.has(id));
+      if (observationIds.length) candidates.push({ ...candidate, observationIds });
+    }
     namedAlternatives.push(...(data.namedAlternatives ?? []).filter(item => batchIds.has(item.observationId)));
   }
   const sites = confirmedWebsites(project, observations, candidates);
@@ -158,63 +161,89 @@ export async function discoverCompetitors(runner: Runner, job: Job, project: Pro
       !sites.some(site => site.name.toLowerCase() === item.name.toLowerCase() && site.observationIds.includes(item.observationId))) }) };
 }
 
+function nameText(value: string) {
+  return value.normalize('NFKC').toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'").replace(/\s+/g, ' ').trim();
+}
+
+function hostname(value: string) {
+  try { return publicUrl(value).hostname.replace(/^www\./, ''); } catch { return undefined; }
+}
+
 /** Cited evidence determines eligible roles; a reference cannot erase a competing-offering explanation. */
 export function confirmedWebsites(project: Pick<Project, 'domain'>, observations: Observation[], candidates: z.infer<typeof suggestedCompetitors>['competitors']) {
   const confirmed = new Map<string, DiscoveredWebsite>();
+  const sharedHosts = new Set<string>();
+  const byId = new Map(observations.map(answer => [answer.id, answer]));
   const prose = new Map<string, ReturnType<typeof visibleAnswer>>();
-  const categories: { domain: string; category: NonNullable<DiscoveredWebsite['category']>; evidence: NonNullable<DiscoveredWebsite['categoryEvidence']> }[] = [];
-  const nameText = (value: string) => value.normalize('NFKC').toLocaleLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'").replace(/\s+/g, ' ').trim();
+  const categories = new Map<string, Required<Pick<DiscoveredWebsite, 'category' | 'categoryEvidence'>> | null>();
   for (const candidate of candidates) {
-    let domain: string;
-    try { domain = publicUrl(candidate.domain).hostname.replace(/^www\./, ""); } catch { continue; }
-    if (domain === project.domain || domain.endsWith("." + project.domain)) continue;
+    const domain = hostname(candidate.domain);
+    if (!domain || domain === project.domain || domain.endsWith("." + project.domain)) continue;
     const name = nameText(candidate.name);
-    const named = (answer: Observation) => {
-      if (!prose.has(answer.id)) prose.set(answer.id, visibleAnswer(answer.answer));
-      return brandNameEvidence(prose.get(answer.id)!, candidate.name, { domain, citation: 'in_answer' }) === 'confirmed';
-    };
-    const referenceName = (answer: typeof observations[number]) => name === domain || answer.citations.some(citation => {
-      try { return publicUrl(citation.url).hostname.replace(/^www\./, '') === domain && brandNameEvidence(visibleAnswer(citation.title ?? ''), candidate.name, { domain, citation: 'source_title' }) === 'confirmed'; } catch { return false; }
-    });
-    const evidence = observations.filter(answer => candidate.observationIds.includes(answer.id) && (named(answer) || (candidate.role === 'reference' && referenceName(answer))) && answer.citations.some(citation => {
-      try { const host = publicUrl(citation.url).hostname.replace(/^www\./, ""); return host === domain || host.endsWith("." + domain); } catch { return false; }
-    }));
-    if (!evidence.length) continue;
-    const proof = candidate.categoryEvidence;
-    const supportingAnswer = proof && evidence.find(answer => answer.id === proof.observationId);
-    if (candidate.category && proof && supportingAnswer) {
-      const supported = proof.source === 'answer' ? supportingAnswer.answer.includes(proof.quote) : supportingAnswer.citations.some(citation => {
-        try {
-          const host = publicUrl(citation.url).hostname.replace(/^www\./, '');
-          return citation.url === proof.url && (host === domain || host.endsWith('.' + domain)) && !!citation.title?.includes(proof.quote);
-        } catch { return false; }
-      });
-      if (supported) categories.push({ domain, category: candidate.category, evidence: proof });
+    const evidence: string[] = [];
+    for (const id of new Set(candidate.observationIds)) {
+      const answer = byId.get(id);
+      if (!answer) continue;
+      const citations = answer.citations.filter(citation => hostname(citation.url) === domain);
+      if (!citations.length) continue;
+      const text = prose.get(id) ?? visibleAnswer(answer.answer);
+      prose.set(id, text);
+      const named = brandNameEvidence(text, candidate.name, { domain, citation: 'in_answer' }) === 'confirmed';
+      if (!named) {
+        if (candidate.role !== 'reference') continue;
+        if (name !== domain && !citations.some(citation =>
+          brandNameEvidence(visibleAnswer(citation.title ?? ''), candidate.name, { domain, citation: 'source_title' }) === 'confirmed')) continue;
+      }
+      evidence.push(id);
+
+      const { category, categoryEvidence: proof } = candidate;
+      if (!category || proof?.observationId !== id) continue;
+      // An answer can discuss several destinations. A name alone, a hidden code sample
+      // or a passage about a different business cannot establish this site's type.
+      const passage = visibleAnswer(proof.quote);
+      const descriptive = /[\p{L}\p{N}]/u.test(nameText(passage.words).replace(name, ''));
+      const supported = proof.source === 'answer' ? answer.answer.includes(proof.quote)
+        && text.words.includes(passage.words)
+        && brandNameEvidence(passage, candidate.name, { domain, citation: 'in_answer' }) === 'confirmed'
+        : citations.some(citation => citation.url === proof.url && citation.title?.includes(proof.quote));
+      if (!descriptive || !supported) continue;
+      // A contradiction remains unresolved even if later batches repeat one of the labels.
+      const prior = categories.get(domain);
+      if (prior === undefined) categories.set(domain, { category, categoryEvidence: proof });
+      else if (prior?.category !== category) categories.set(domain, null);
     }
+    if (!evidence.length) continue;
     const prior = confirmed.get(domain);
+    // A directory or marketplace can host many sellers. Domain-based tracking
+    // cannot safely assign one seller the other's role, category or quotes.
+    if (prior && nameText(prior.name) !== name) sharedHosts.add(domain);
     const role = prior?.role && candidate.role && prior.role !== candidate.role ? 'both' : candidate.role ?? prior?.role;
     const reason = candidate.role === 'reference' && prior?.role && prior.role !== 'reference'
       ? prior.reason ?? candidate.reason : candidate.reason ?? prior?.reason;
     confirmed.set(domain, { name: prior?.name ?? candidate.name, domain,
       ...(role ? { role } : {}), ...(reason ? { reason } : {}),
-      observationIds: [...new Set([...(prior?.observationIds ?? []), ...evidence.map(answer => answer.id)])] });
+      observationIds: [...new Set([...(prior?.observationIds ?? []), ...evidence])] });
   }
-  // Tracking a domain already covers its subdomains, so a business cited on several of its own hosts is offered once, under its parent domain.
-  const sites = [...confirmed.values()];
-  for (const site of sites) {
-    const owner = sites.filter(other => site.domain.endsWith("." + other.domain)).sort((a, b) => a.domain.length - b.domain.length)[0];
-    if (!owner) continue;
-    const merged = confirmed.get(owner.domain)!;
+  // The original links are still available in Sources.
+  for (const domain of sharedHosts) confirmed.delete(domain);
+  // A subdomain can host a separate business. Collapse only matching identities.
+  for (const site of confirmed.values()) {
+    const parts = site.domain.split('.');
+    let merged: DiscoveredWebsite | undefined;
+    for (let i = parts.length - 2; i > 0; i--) {
+      const parent = confirmed.get(parts.slice(i).join('.'));
+      if (parent && nameText(parent.name) === nameText(site.name)) { merged = parent; break; }
+    }
+    if (!merged) continue;
+    const childType = categories.get(site.domain);
+    if (childType !== undefined && (!childType || categories.get(merged.domain)?.category !== childType.category))
+      categories.set(merged.domain, null);
     const role = merged.role && site.role && merged.role !== site.role ? 'both' : merged.role ?? site.role;
     const reason = merged.role === 'reference' && site.role && site.role !== 'reference' ? site.reason ?? merged.reason : merged.reason ?? site.reason;
-    confirmed.set(owner.domain, { ...merged, ...(role ? { role } : {}), ...(reason ? { reason } : {}),
+    confirmed.set(merged.domain, { ...merged, ...(role ? { role } : {}), ...(reason ? { reason } : {}),
       observationIds: [...new Set([...merged.observationIds, ...site.observationIds])] });
     confirmed.delete(site.domain);
   }
-  return [...confirmed.values()].map(site => {
-    const claims = categories.filter(claim => claim.domain === site.domain || claim.domain.endsWith('.' + site.domain));
-    // Conflicting destination types stay unclassified, including across merged subdomains.
-    return new Set(claims.map(claim => claim.category)).size === 1
-      ? { ...site, category: claims[0].category, categoryEvidence: claims[0].evidence } : site;
-  });
+  // A support forum's category cannot describe its parent business.
+  return [...confirmed.values()].map(site => ({ ...site, ...categories.get(site.domain) }));
 }

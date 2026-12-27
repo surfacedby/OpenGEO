@@ -1,6 +1,6 @@
 @font-face{font-family:Inter;src:url(/inter.woff2);font-weight:400 500;font-display:swap}
 @font-face{font-family:Inter;src:url(/inter-bold.woff2);font-weight:600 800;font-display:swap}
-.demo-nav,.demo-heading,.demo-nav a,.demo-item,.demo-answer>span,.demo-item span{display:flex;align-items:center;gap:8px}
+.demo-nav,.demo-heading,.demo-nav a,.demo-item,.demo-answer>span,.demo-item>span{display:flex;align-items:center;gap:8px}
 .demo-nav{height:60px;padding:0 max(calc((100vw - 1270px)/2),3vw);border-bottom:1px solid var(--border);background:white}
 .demo-nav span{border-left:1px solid var(--border);padding-left:16px;margin-left:10px;color:var(--muted);font-size:13px}
 .demo-nav a:last-child{margin-left:auto;font-weight:600}
@@ -13,6 +13,8 @@ main.demo{max-width:1270px;margin:auto;padding:18px 0;width:94vw;overflow:visibl
 .demo-answer>span{color:var(--muted);font-size:13px}
 .demo-answer h3,.demo-answer p{margin:7px 0}
 .demo-item{width:100%;justify-content:space-between;text-align:left}
-.demo-item span{white-space:nowrap;color:var(--primary-text)}
+.demo-item>span{white-space:nowrap;color:var(--primary-text)}
 .demo-item:hover{text-decoration:underline}
 @media(max-width:520px){.demo-nav{font-size:12px}.demo-nav a:first-child{width:90px}.demo-nav span{font-size:11px;margin:0;padding-left:8px}.demo-nav a:last-child{gap:1px}.demo-heading{gap:3px}.demo-heading h1{font-size:21px}}
+
+.demo-item strong { font-weight:500; }

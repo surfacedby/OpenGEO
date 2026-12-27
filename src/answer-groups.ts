@@ -6,18 +6,26 @@ export const outcomeFilters = [
   { value: 'all', label: 'All answers' }, { value: 'recommended', label: 'Recommended' },
   { value: 'cited', label: 'Cited' }, { value: 'named', label: 'Named only' },
   { value: 'presence', label: 'Other references' }, { value: 'ambiguous', label: 'Name unconfirmed' },
+  { value: 'others', label: 'Others instead' },
   { value: 'absent', label: 'Not mentioned' },
 ] as const;
 export type AnswerFilter = typeof outcomeFilters[number]['value'];
+
+type Picks = Pick<Observation, 'explicitRecommendation' | 'otherChoices' | 'ambiguousName'>;
+
+export function recommendedOthers(row: Picks) {
+  return row.explicitRecommendation === false && !row.ambiguousName && !!row.otherChoices?.some(name => name.trim());
+}
 
 export function answerMatches(answer: Observation, status: AnswerFilter) {
   switch (status) {
     case 'all': return true;
     case 'recommended': return answer.explicitRecommendation === true;
     case 'cited': return answer.cited;
-    case 'named': return (answer.namedInAnswer ?? answer.mentioned) && !answer.explicitRecommendation && !answer.cited;
-    case 'presence': return answer.mentioned && answer.namedInAnswer === false && !answer.cited;
+    case 'named': return answer.namedInAnswer === true && !answer.explicitRecommendation && !answer.cited;
+    case 'presence': return answer.mentioned && !answer.namedInAnswer && !answer.cited;
     case 'ambiguous': return !answer.mentioned && !answer.cited && !!answer.ambiguousName;
+    case 'others': return recommendedOthers(answer);
     case 'absent': return !answer.mentioned && !answer.cited && !answer.ambiguousName && !answer.namedInAnswer && !answer.explicitRecommendation;
   }
 }
@@ -55,4 +63,30 @@ export function signal(answer: Observation) {
   if (answer.cited) return { tone: 'cited', label: 'Website cited' };
   if (answer.mentioned) return { tone: 'named', label: 'Brand present' };
   return { tone: 'absent', label: answer.ambiguousName ? 'Name unconfirmed' : 'Not mentioned' };
+}
+
+export function searchAnswers(rows: Observation[], platform: string, query: string) {
+  const term = query.trim().toLowerCase();
+  const contains = (text: string) => text.toLowerCase().includes(term);
+  return rows.filter(row => (!platform || displayPlatformKey(row.platform) === platform) &&
+    (!term || contains(row.prompt) || contains(row.answer) || row.otherChoices?.some(contains) ||
+      row.citations.some(source => contains(source.url) || !!source.title && contains(source.title))));
+}
+
+/** Count a name once per answer even if a provider repeats it with different casing. */
+export function otherPicks(rows: Picks[]) {
+  const counts = new Map<string, {name: string; count: number}>();
+  for (const row of rows) {
+    const seen = new Set<string>();
+    for (const choice of row.otherChoices ?? []) {
+      const name = choice.trim();
+      const key = name.normalize('NFKC').toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const value = counts.get(key) ?? { name, count: 0 };
+      value.count++;
+      counts.set(key, value);
+    }
+  }
+  return [...counts.values()].sort((a,b) => b.count - a.count || a.name.localeCompare(b.name));
 }

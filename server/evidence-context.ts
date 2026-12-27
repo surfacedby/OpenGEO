@@ -1,6 +1,6 @@
 import type { PageEvidence, ManagedSourceEvidence } from "./contracts.js";
 import { ProviderError } from "./contracts.js";
-import { isSignInPageUrl, publicResearchPage } from './page-classification.js';
+import { isAccessGate, isSignInPageUrl, publicResearchPage } from './page-classification.js';
 
 export function evidenceBatches<T>(items: T[], maximumBytes: number): T[][] {
   const batches: T[][] = [];
@@ -27,7 +27,8 @@ export function evidenceBatches<T>(items: T[], maximumBytes: number): T[][] {
  * Pages are sized at the excerpt length actually sent, so the budget holds as many pages as it can.
  */
 export function contentSources(pages: (PageEvidence | ManagedSourceEvidence)[], subjects: string | string[], maximumBytes: number, requiredUrls: string[] = [], excerptChars = 8000) {
-  const readable = pages.filter(page => ("status" in page ? publicResearchPage(page) : !isSignInPageUrl(page.url)) && page.text.trim());
+  const readable = pages.filter(page => page.text.trim() && ("status" in page
+    ? publicResearchPage(page) : !isSignInPageUrl(page.url) && !isAccessGate(page.title)));
   const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
   const words = (text: string) => new Set([...segmenter.segment(text.normalize("NFKC").toLowerCase())]
     .filter(part => part.isWordLike).map(part => part.segment));

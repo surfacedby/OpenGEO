@@ -1,7 +1,8 @@
 import { displayPlatformKey } from '../server/platforms.js';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowRight, BookOpen, ExternalLink, Plus, RefreshCw, Search, Users, X } from 'lucide-react';
-import type { DiscoveredWebsite, Job, Project, Topic } from '../server/contracts';
+import type { DiscoveredWebsite, Job, Project } from '../server/contracts';
+import type { TopicView } from '../server/topics';
 import type { PublicObservation } from '../server/public-results';
 import { completedBrandMeasurement, completedMeasurement, measurementTime } from '../server/portable-results';
 import { api } from './api';
@@ -26,21 +27,24 @@ function hostname(value: string) {
 }
 
 /** Comparison metrics and discovered roles always use the same saved check. */
-export function Competitors({ project, jobs, review, run, activity, scope, topics = project.topics }: {
-  topics?: Pick<Topic, "id" | "name" | "prompts">[];
+export function Competitors({ project, jobs, review, run, activity, scope }: {
   project: Project; jobs: Job[]; review: (measurementId: string) => void;
   run: (action: () => Promise<unknown>) => Promise<void>;
   activity: (job: Job) => ReactNode;
   /** A topic lens reads only the topic's questions, starting from its latest covering check. */
-  scope?: { prompts: string[]; checkId?: string };
+  scope?: Pick<TopicView, 'topic' | 'measurement' | 'checks'>;
 }) {
-  const checks = jobs.filter(job => ['measure', 'recheck'].includes(job.kind) && (completedMeasurement(job) || ['completed', 'paused', 'failed'].includes(job.status)));
-  const preferred = checks.find(job => job.id === scope?.checkId) ?? checks.find(completedBrandMeasurement) ?? checks[0];
+  // A check that overlaps only some questions cannot stand in for a topic, even in the history picker.
+  const covering = scope && new Map(scope.checks.map(row => [row.jobId, row.metrics.completed]));
+  const checks = covering ? jobs.filter(job => covering.has(job.id)) :
+    jobs.filter(job => ['measure', 'recheck'].includes(job.kind) && (completedMeasurement(job) || ['completed', 'paused', 'failed'].includes(job.status)));
+  const latest = scope?.measurement?.id;
+  const preferred = scope ? checks.find(job => job.id === latest) : checks.find(completedBrandMeasurement) ?? checks[0];
   const [checkId, setCheckId] = useState('');
   const check = checks.find(job => job.id === checkId) ?? preferred;
   const saved = useApiResource<Observation[]>(check ? '/projects/' + project.id + '/checks/' + check.id + '/answers?alternatives=1' : null,
-    JSON.stringify([check?.status, project.brand, project.domain, project.locale, project.aliases]));
-  const prompts = scope && new Set(scope.prompts);
+    JSON.stringify([check?.status, check && covering?.get(check.id), project.brand, project.domain, project.locale, project.aliases]));
+  const prompts = scope && new Set(scope.topic.prompts);
   const savedAnswers = [...new Map((saved.data ?? []).filter(row => !prompts || prompts.has(row.prompt)).map(answer => [answer.id, answer])).values()];
   const loading = saved.loading && !saved.data;
   const [platform, setPlatform] = useState('all');
@@ -51,8 +55,11 @@ export function Competitors({ project, jobs, review, run, activity, scope, topic
   const [selected, setSelected] = useState<string[]>([]), [saving, setSaving] = useState(false), [newDomain, setNewDomain] = useState('');
   const [detail, setDetail] = useState<string | null>(null), [notice, setNotice] = useState('');
   const [category, setCategory] = useState('all');
-  useEffect(() => { setCheckId(''); setCategory('all'); setQuery(''); setNotice(''); setNewDomain(''); }, [project.id, scope?.checkId]);
-  useEffect(() => { setPlatform('all'); setDetail(null); setSelected([]); setError(''); }, [project.id, check?.id, scope?.checkId]);
+  useEffect(() => { setCheckId(''); setCategory('all'); setQuery(''); setNotice(''); setNewDomain(''); }, [project.id, latest]);
+  useEffect(() => { setPlatform('all'); setDetail(null); setSelected([]); setError(''); }, [project.id, check?.id, latest]);
+  if (scope && !check) return <EmptyState icon={Users} title="No check covers this topic yet">
+    Choose a different topic or check all the questions in this one to compare competitors.
+  </EmptyState>;
   const analysis = jobs.find(job => job.kind === 'competitors' && job.measurementJobId === check?.id && job.status === 'completed');
   const pending = jobs.find(job => job.kind === 'competitors' && job.measurementJobId === check?.id && ['queued', 'running', 'paused'].includes(job.status));
   const result = (analysis ?? check)?.result as { competitors?: DiscoveredWebsite[]; references?: DiscoveredWebsite[]; namedAlternatives?: AlternativePassage[] } | null;
@@ -89,17 +96,18 @@ export function Competitors({ project, jobs, review, run, activity, scope, topic
   const measured = { id: project.id, domain: checkedBrand?.domain, brand: checkedBrand?.brand ?? 'The tracked brand' };
   const own = measured.domain ? hostname(measured.domain) : undefined;
   const ownIds = own ? coverage(own) : answers.filter(answer => answer.cited).map(answer => answer.id);
-  const tracked = new Set(project.competitors.map(hostname).filter(domain => domain !== own));
+  const selectedSites = scope?.topic.competitors.length ? scope.topic.competitors : undefined;
+  const tracked = new Set((selectedSites ?? project.competitors).map(hostname).filter(domain => domain !== own));
   const references = new Map((result?.references ?? []).map(inView).filter(site => site.observationIds.length).map(site => [hostname(site.domain), site]));
   const unreviewed = new Map<string, DiscoveredWebsite>();
-  const alternatives = new Map(discovered.map(site => [hostname(site.domain), site]));
+  const alternatives = new Map(discovered.filter(site => !selectedSites || tracked.has(site.domain)).map(site => [site.domain, site]));
   if (own) alternatives.delete(own);
   for (const domain of tracked) if (domain && !alternatives.has(domain) && references.get(domain)?.role !== 'reference')
     alternatives.set(domain, { name: domain, domain, observationIds: [], reason: 'Added to your comparison. Its role has not been confirmed in this check.' });
   const reviewedDomains = [...(own ? [own] : []), ...discovered.map(site => hostname(site.domain)), ...references.keys()];
   for (const domain of cited.keys()) if (!reviewedDomains.some(known => domain === known || domain.endsWith('.' + known)))
     unreviewed.set(domain, { name: domain, domain, observationIds: coverage(domain), reason: 'This site was cited in a saved answer. Its role is unconfirmed.' });
-  const candidates = discovered.filter(site => !tracked.has(hostname(site.domain)));
+  const candidates = selectedSites ? [] : discovered.filter(site => !tracked.has(hostname(site.domain)));
   const filtered = !!query || category !== 'all';
   const rows = [...(tab === 'competitors' ? alternatives : tab === 'references' ? references : unreviewed).values()].filter(site => (category === 'all' || (site.category ?? 'unclassified') === category) && (site.name + ' ' + site.domain).toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => coverage(b.domain).length - coverage(a.domain).length || a.name.localeCompare(b.name));
   async function save(domains: string[], message: string) {
@@ -130,7 +138,8 @@ export function Competitors({ project, jobs, review, run, activity, scope, topic
     {saved.error && <div className="inline-error" role="alert">{saved.error}<button className="secondary compact" onClick={saved.retry}>Try again</button></div>}
     {error && <div className="inline-error" role="alert">{error}</div>}
     {check && !completedMeasurement(check) && <p className="competitor-progress">This check is incomplete. You can still explore its saved answers.</p>}
-    {answers.length > 0 && <CompetitorMatrix key={JSON.stringify([project.id, check?.id, selectedPlatform, scope?.prompts])} project={measured} answers={answers} reviewed={discovered} topics={scope ? [] : topics}
+    {selectedSites && <p className="small">Website comparisons use the competitors selected for this topic. Answers can also recommend other names.</p>}
+    {answers.length > 0 && <CompetitorMatrix key={JSON.stringify([project.id, check?.id, selectedPlatform, scope?.topic.prompts])} project={measured} answers={answers} reviewed={discovered} topics={scope ? [] : project.topics}
       sites={[{ domain: own, name: own ?? 'Tracked website', ids: ownIds }, ...[...alternatives]
         .filter(([domain]) => domain && (tracked.has(domain) || coverage(domain).length))
         .map(([domain, site]) => ({ domain, name: domain, category: site.category, ids: coverage(domain) }))]} />}
@@ -150,7 +159,7 @@ export function Competitors({ project, jobs, review, run, activity, scope, topic
         return <div className="competitor-ranking-row" key={site.domain}>
           <div className="competitor-identity">
             {tab === 'competitors' && !tracked.has(site.domain) && <input type="checkbox" aria-label={'Follow ' + site.name} checked={selected.includes(site.domain)} disabled={saving} onChange={event => setSelected(current => event.target.checked ? [...current, site.domain] : current.filter(value => value !== site.domain))} />}
-            {knownSite && <SiteIcon projectId={project.id} domain={site.domain} size={34} />}
+            <SiteIcon projectId={project.id} domain={knownSite ? site.domain : undefined} label={site.name} size={34}/>
             <div><strong>{site.name}</strong>
               {knownSite ? <a href={'https://' + site.domain} target="_blank" rel="noreferrer">{site.domain === site.name ? 'Open website' : site.domain}<ExternalLink size={11} /></a> : <small>{site.domain} · Unverified website</small>}
               {site.role === 'both' && <small>Competing offering and reference</small>}
@@ -168,7 +177,7 @@ export function Competitors({ project, jobs, review, run, activity, scope, topic
       <div className="panel-heading"><h2>Recommended by name</h2></div>
       <p className="small">These answers recommend a name without a verified website. Open a passage to see what the name refers to.</p>
       {named.map(item => <details className="competitor-profile-section" key={JSON.stringify([item.name, item.observationId])}>
-        <summary><strong>{item.name}</strong> · {platformLabel(item.answer.platform)}</summary>
+        <summary><SiteIcon label={item.name} size={20}/> <strong>{item.name}</strong> · {platformLabel(item.answer.platform)}</summary>
         <blockquote>{item.quote}</blockquote><AnswerCard observation={item.answer} />
       </details>)}
     </section>}

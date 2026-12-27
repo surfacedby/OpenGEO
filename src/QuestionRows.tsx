@@ -1,9 +1,30 @@
 import { Plus, Trash2, MessagesSquare } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Dialog } from "./ui/Dialog";
 import type { SetupDraft } from "../server/contracts";
 import type { useFormFeedback } from "./FormFeedback";
 
 export type QuestionRow = NonNullable<SetupDraft["questionRows"]>[number];
+
+/** An unchecked question stays in the setup draft, but only checked questions survive the final save. */
+export function QuestionSaveButton({ rows, onSave, disabled, className, children, editing = false }: {
+  rows: QuestionRow[]; onSave: () => void; disabled: boolean; className: string; children: ReactNode; editing?: boolean;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const unchecked = rows.filter(row => !row.selected && (editing || row.text.trim())).length;
+  const close = () => setConfirming(false);
+  return <>
+    <button type="button" className={className} disabled={disabled} onClick={() => unchecked ? setConfirming(true) : onSave()}>{children}</button>
+    {confirming && <Dialog title={`Discard ${unchecked} unchecked ${unchecked === 1 ? "question" : "questions"}?`} close={close}>
+      <p>{rows.some(row => row.selected) ? "Only checked questions will be saved." : "You will have no tracked questions."} {editing ? "Unchecked questions will be removed from your list and any topics." : "You will lose the unchecked text when setup ends."}</p>
+      <div className="button-row">
+        <button type="button" className="primary" onClick={close}>Keep editing</button>
+        <button type="button" className="secondary danger-text" disabled={disabled} onClick={() => { close(); onSave(); }}>Discard unchecked and continue</button>
+      </div>
+    </Dialog>}
+  </>;
+}
+
 export function QuestionRows({ rows, onChange, disabled, feedback }: { rows: QuestionRow[]; onChange: (rows: QuestionRow[]) => void; disabled: boolean; feedback?: ReturnType<typeof useFormFeedback> }) {
   const selected = rows.filter(row => row.selected && row.text.trim().length >= 3).length;
   const allSelected = rows.length > 0 && rows.every(row => row.selected);

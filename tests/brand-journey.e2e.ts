@@ -122,7 +122,8 @@ test('adding a second website preserves the first one and restores unfinished qu
     await app.listen({ host: '127.0.0.1', port: 0 });
     const address = app.server.address(); assert.ok(address && typeof address !== 'string');
     const origin = 'http://127.0.0.1:' + address.port;
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
       return url.origin === origin && !url.pathname.endsWith('/site-icon') ? route.continue() : route.abort();
@@ -162,6 +163,11 @@ test('adding a second website preserves the first one and restores unfinished qu
     await navigation.getByRole('button', { name: 'Refresh workspace' }).click();
     await expect(navigation).toHaveCount(0);
     await expect(overview).toBeVisible();
+    const otherTab = await context.newPage();
+    await otherTab.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await otherTab.goto(origin);
+    const otherOverview = otherTab.getByRole('heading', { name: 'Overview', exact: true });
+    await expect(otherOverview).toBeVisible();
     await button('Add website on mobile').click();
     await expect(website).toBeFocused();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -197,6 +203,12 @@ test('adding a second website preserves the first one and restores unfinished qu
     const text = 'Where can I find example domains?';
     await question.fill(text);
     await expect.poll(() => store.setting<{ questionRows?: { text: string }[] } | null>('setupDraft', null)?.questionRows?.[0]?.text).toBe(text);
+    const refreshed = otherTab.waitForResponse(response => response.url().includes('/workspace?pages=lazy'));
+    await otherTab.getByRole('button', { name: 'Refresh workspace', exact: true }).click();
+    await refreshed;
+    await expect(otherTab.getByRole('button', { name: 'Refresh workspace', exact: true })).toBeEnabled();
+    await expect(otherOverview).toBeVisible();
+    await otherTab.close();
     await page.reload();
     await expect(question).toHaveText(text);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);

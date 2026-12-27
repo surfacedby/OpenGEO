@@ -7,11 +7,11 @@ import { api, RequestError } from "./api";
 import { FormFeedback, useFormFeedback } from "./FormFeedback";
 import identity from "../brand/identity.json";
 import { UsagePreference } from "./UsagePreference";
-import { QuestionRows, type QuestionRow } from "./QuestionRows";
+import { QuestionRows, QuestionSaveButton, type QuestionRow } from "./QuestionRows";
 import { promptRows, promptSnapshot, questionProblem, selectedOrigins } from "./prompt-edit";
-import { promptKey } from "../server/prompt-origins";
+import { competitorResults, CompetitorReview, suggestionResults, SuggestionReview, suggestionRows } from "./SetupDiscovery";
 import { BackupControls } from "./WorkflowControls";
-import type { DiscoveredWebsite, Job, Project, Provider, SetupDraft } from "../server/contracts";
+import type { Job, Project, Provider, SetupDraft } from "../server/contracts";
 import { completedMeasurement } from '../server/portable-results';
 
 import { Dialog } from "./ui/Dialog";
@@ -32,10 +32,6 @@ function previewAddress(value: string) {
     return url.hostname.replace(/^www\./, "").replace(/\.$/, "");
   } catch { return ""; }
 }
-
-/** The first check returns only websites offering a substitute; reference-only sources are excluded server-side. */
-const competingSites = (check: Job) => (check.result as { competitors?: DiscoveredWebsite[] }).competitors ?? [];
-const competitorChoicesReady = (check: Job | null) => !!check && completedMeasurement(check) && Array.isArray((check.result as { competitors?: unknown } | null)?.competitors);
 
 export function Onboarding({ connected, profiles, refresh, finish, cancel, projects, draft, savedProject, onEditState }: {
   connected: Record<string, boolean>; profiles: ChatGPTProfiles; refresh: () => Promise<void>;
@@ -65,9 +61,16 @@ export function Onboarding({ connected, profiles, refresh, finish, cancel, proje
     [rows, setRows] = useState<QuestionRow[]>(() => draft?.questionRows ?? promptRows(savedProject ?? undefined)), [project, setProject] = useState<Project | null>(savedProject ?? null),
     [discoveryId, setDiscoveryId] = useState(draft?.discoveryJobId ?? ""), [discovery, setDiscovery] = useState<Job | null>(null), [readingAudit, setReadingAudit] = useState<Job | null>(null),
     [checkId, setCheckId] = useState(draft?.checkJobId ?? ""), [check, setCheck] = useState<Job | null>(null),
-    [budget, setBudget] = useState(""), [selectedCompetitors, setSelectedCompetitors] = useState<string[]>(savedProject?.competitors ?? []), [previewSuggestions, setPreviewSuggestions] = useState(false);
-  const appliedDiscovery = useRef("");
+    [budget, setBudget] = useState(""), [selectedCompetitors, setSelectedCompetitors] = useState<string[]>(savedProject?.competitors ?? []);
+  // A saved empty list can be deliberate. Offer the suggestions again without undoing deletions on reload.
+  const appliedDiscovery = useRef(draft?.questionRows ? draft.discoveryJobId : undefined);
   const [backgroundCrawl, setBackgroundCrawl] = useState(draft?.backgroundCrawl ?? true);
+  function editQuestions(next: QuestionRow[]) {
+    // Clearing a list while discovery is running is a choice, too. Leave the
+    // incoming suggestions for review even when no manual text remains.
+    if (discoveryId) appliedDiscovery.current = discoveryId;
+    setRows(next);
+  }
   const suggestionRequest = useRef<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const feedback = useFormFeedback(), { setError } = feedback;
@@ -100,8 +103,8 @@ export function Onboarding({ connected, profiles, refresh, finish, cancel, proje
             setReadingAudit(audit && ["queued", "running"].includes(audit.status) ? audit : null);
             if (job.status === "completed" && appliedDiscovery.current !== job.id) {
               appliedDiscovery.current = job.id;
-              const questions = (job.result as { questions: { text: string }[] }).questions;
-              if (questions.length) setRows(current => current.length ? current : questions.map(item => ({ id: crypto.randomUUID(), text: item.text, selected: true, source: "suggestion" as const })));
+              const suggestions = suggestionResults(job);
+              if (suggestions?.questions.length) setRows(current => current.length ? current : suggestionRows(suggestions.questions));
             }
           }
         }
@@ -118,7 +121,8 @@ export function Onboarding({ connected, profiles, refresh, finish, cancel, proje
   const [storedRows, setStoredRows] = useState(rows);
   const [storedProvider, setStoredProvider] = useState(provider);
   const pendingDraft = step === 2 && (rows !== storedRows || provider !== storedProvider);
-  const changedCompetitors = competitorChoicesReady(check) && JSON.stringify(selectedCompetitors) !== JSON.stringify(project?.competitors);
+  const competitors = competitorResults(check);
+  const changedCompetitors = !!competitors && JSON.stringify(selectedCompetitors) !== JSON.stringify(project?.competitors);
   const editing = pendingDraft || changedCompetitors || settingsState.dirty || settingsState.busy;
   useCloseProtection(editing);
   useEffect(() => { onEditState(editing || busy); }, [editing, busy, onEditState]);
@@ -167,13 +171,15 @@ export function Onboarding({ connected, profiles, refresh, finish, cancel, proje
     const saved = await api<Project>("/projects/" + id + "/restore", {});
     await finish(saved);
   }
-  const suggestionProvider = provider === "chatgpt" || provider === "console" ? provider : "openrouter";
+  const suggestionProvider = provider === "dataforseo" || provider === "deepseek"
+    ? connected.openrouter ? "openrouter" : connected.chatgpt ? "chatgpt" : connected.console ? "console" : "openrouter"
+    : provider;
   const account = profiles.profiles.find(profile => profile.id === profiles.active)?.email;
   const secondary = useReviewedConnection(suggestionProvider !== provider ? suggestionProvider : undefined);
   const suggestionReview = suggestionProvider === provider ? review : secondary;
   const discovering = Boolean(discoveryId && (!discovery || ["queued","running","paused"].includes(discovery.status)));
   const access = useSuggestionAccess(suggestionProvider, step === 2 && !settings && connected[suggestionProvider] && !suggestionReview.changed);
-  useEffect(() => { if (suggestionReview.changed) setBudget(""); }, [suggestionReview.changed]);
+  useEffect(() => { setBudget(""); }, [suggestionProvider, suggestionReview.changed]);
   const issue = questionProblem(rows);
   async function saveWebsite() {
     if (archived) return restoreWebsite(archived.id);
@@ -210,16 +216,9 @@ export function Onboarding({ connected, profiles, refresh, finish, cancel, proje
     });
     draftRevision.current = job.draftRevision;
     suggestionRequest.current = null;
-    setPreviewSuggestions(false);
     setDiscoveryId(job.id); setDiscovery(job);
   }
-  const newSuggestions = discovery?.status === "completed"
-    ? (discovery.result as { questions: { text: string }[] }).questions.filter(item => !rows.some(row => promptKey(row.text) === promptKey(item.text)))
-    : [];
-  function mergeSuggestions() {
-    setRows(current => [...current, ...newSuggestions.map(item => ({ id: crypto.randomUUID(), text: item.text, selected: true, source: "suggestion" as const }))]);
-    setPreviewSuggestions(false);
-  }
+  const suggestions = suggestionResults(discovery);
   async function drainAutosave() {
     rowRevision.current++;
     await draftSave.current.catch(() => {});
@@ -292,12 +291,25 @@ export function Onboarding({ connected, profiles, refresh, finish, cancel, proje
     await complete(project, Boolean(checkId && !connectionReady));
   }
   const back = () => { setError(""); setRestoring(false); };
+  function setupIntro() {
+    if (restoring) return "Pick up where you left off without running your saved checks again.";
+    if (step === 1) return "See which brands AI recommends when people ask about what you offer.";
+    if (step === 2) {
+      if (provider !== "chatgpt") return "Choose what to ask. You can edit any suggestion or add your own questions.";
+      if (!connectionReady) return "Connect ChatGPT to get questions based on your website and find competitors in your first check. You can also write your own questions now.";
+      return "Start with questions from your website or add your own. Your first check will also look for competitors in the answers.";
+    }
+    if (competitors) return competitors.sites.length ? "Open the dashboard to save your choices and read the full answers." : "Open the dashboard to read the full answers.";
+    if (checkId) return "Follow progress or open the dashboard to see saved answers.";
+    if (localOnly) return "Check public pages for problems that could keep AI from finding your content.";
+    return provider === "chatgpt" ? "Compare brands in the answers and get recommendations for your website." : "You’ll confirm the engine and spending limit before any paid check starts.";
+  }
   return <div className={"setup-shell" + (step !== 3 ? " setup-welcome" : "")}>
     <header className="setup-header">
       <div className="brand"><img src="/logo.svg" width="30" height="30" alt="" /><span>{identity.name}</span></div>
       <div className="button-row">
         {step === 1 && <button className="text-button" disabled={busy} onClick={() => setSettings(true)}><Settings size={16} />App settings</button>}
-        {project && !checkId && <button className="text-button" disabled={busy || !usageReady || !!issue} onClick={() => void run(() => step === 2 ? saveQuestions(true, true) : complete(project, true))}>Finish later</button>}
+        {project && !checkId && <QuestionSaveButton rows={rows} className="text-button" disabled={busy || !usageReady || !!issue} onSave={() => void run(() => step === 2 ? saveQuestions(true, true) : complete(project, true))}>Finish later</QuestionSaveButton>}
         {cancel && !project && <button className="icon-button" aria-label="Cancel website setup" disabled={busy} onClick={() => void run(async () => {
           await clearDraft();
           cancel();
@@ -313,7 +325,7 @@ export function Onboarding({ connected, profiles, refresh, finish, cancel, proje
         <div className="setup-heading">
           {project && <p className="setup-site"><Check size={16} />{project.domain} saved</p>}
           <h1 ref={heading} tabIndex={-1}>{restoring ? "Restore your workspace" : step === 1 ? "Add your website" : step === 2 ? "What do buyers ask?" : check && completedMeasurement(check) ? "Your first answers are ready" : checkId ? check && !["queued","running"].includes(check.status) ? "Review your first check" : "Your first check is underway" : localOnly ? "Check your website" : "Review your first check"}</h1>
-          <p>{restoring ? "Pick up where you left off without running your saved checks again." : step === 1 ? "See which brands AI recommends when people ask about what you offer." : step === 2 ? "Choose the questions you want to track. You can edit them anytime." : checkId ? "Follow progress or open the dashboard to see saved answers." : localOnly ? "Check public pages for problems that could keep AI from finding your content." : provider === "chatgpt" ? "Compare brands in the answers and get recommendations for your website." : "You’ll confirm the engine and spending limit before any paid check starts."}</p>
+          <p>{setupIntro()}</p>
         </div>
         <FormFeedback feedback={feedback} />
         {!restoring && !localOnly && !checkId && connectionReady && review.notice}
@@ -351,28 +363,27 @@ export function Onboarding({ connected, profiles, refresh, finish, cancel, proje
             }))} searchable={false} onChange={value => { setProvider(value as Provider); setBudget(""); suggestionRequest.current = null; }} /></label>
             <button type="button" className={connectionReady ? "secondary" : "primary"} onClick={() => setSettings(true)} disabled={busy}><Settings size={16} />{connectionReady ? "Manage" : "Connect " + providerLabels[provider]}</button>
           </div>
-          {!connectionReady && <p className="small">Choose <strong>Finish later</strong> to save your questions without starting a check. Website health works without an AI account.</p>}
-          {provider === "dataforseo" && connected.openrouter && <p className="small">DataForSEO collects answers. OpenRouter can suggest questions and help with analysis.</p>}
-          {discovery && discovery.status !== "paused" && <div className="question-discovery" role="status">{["queued", "running"].includes(discovery.status) ? <LoaderCircle className="loading-spin" size={21} /> : <Sparkles size={21} />}<div><strong>{discovery.status === "completed" ? "Questions based on your website" : readingAudit ? "Reading your website before suggesting questions" : discovery.progress}</strong><p>{discovery.status === "completed" ? `${(discovery.result as { pagesRead: number }).pagesRead} ${(discovery.result as { pagesRead: number }).pagesRead === 1 ? "page" : "pages"} reviewed. Choose what matters to your business.` : readingAudit ? (readingAudit.status === "running" ? readingAudit.progress : "Starting with your home page and sitemap") : ["queued", "running"].includes(discovery.status) ? "Finding relevant customer questions from your pages." : "Your progress is saved. You can add questions yourself or resume from the dashboard."}</p></div>{["queued", "running"].includes(discovery.status) && <button type="button" className="secondary" disabled={busy} onClick={() => void run(() => api("/jobs/" + discovery.id + "/cancel", {}))}>Stop</button>}</div>}
+          {!connectionReady && <p className="small">Choose <strong>Finish later</strong> to save only the checked questions without starting a check. Website health works without an AI account.</p>}
+          {connectionReady && suggestionProvider !== provider && !connected[suggestionProvider] && <p className="small">{providerLabels[provider]} can answer your questions. For suggestions, connect ChatGPT or OpenRouter first.</p>}
+          {discovery && !suggestions && discovery.status !== "paused" && <div className="question-discovery" role="status">
+            {discovering ? <LoaderCircle className="loading-spin" size={21} /> : <Sparkles size={21} />}
+            <div>
+              <strong>{readingAudit ? "Reading your website before suggesting questions" : discovery.progress}</strong>
+              <p>{readingAudit ? (readingAudit.status === "running" ? readingAudit.progress : "Starting with your home page and sitemap") : discovering ? "Finding relevant customer questions from your pages." : "You can add questions yourself or try again."}</p>
+            </div>
+            {discovering && <button type="button" className="secondary" disabled={busy} onClick={() => void run(() => api("/jobs/" + discovery.id + "/cancel", {}))}>Stop</button>}
+          </div>}
           {discovery?.status === "paused" && !settings && <SuggestionApproval
             key={discovery.id + ":" + discovery.error} job={discovery} busy={busy} run={run} onResume={setDiscovery} />}
+          {suggestions && <SuggestionReview key={discoveryId} result={suggestions} rows={rows} onChange={editQuestions} busy={busy} />}
           {!discovering && <div className="question-tools">
             {access.allowed && <>
-              {provider !== "chatgpt" && <label>Maximum for suggestions (USD)<input type="number" min={access.minimum} step={access.minimum} max="100" value={budget} onChange={event => setBudget(event.target.value)} /></label>}
-              <button type="button" className="secondary" disabled={busy || provider !== "chatgpt" && !(Number(budget) >= access.minimum && Number(budget) <= 100)} onClick={() => void run(() => suggestQuestions(project))}><Sparkles size={15} />{discovery ? "Refresh suggestions" : "Suggest questions"} with {providerLabels[suggestionProvider]}</button>
+              {suggestionProvider !== "chatgpt" && <label>Maximum for suggestions (USD)<input type="number" min={access.minimum} step={access.minimum} max="100" value={budget} onChange={event => setBudget(event.target.value)} /></label>}
+              <button type="button" className={suggestions && suggestionProvider === "chatgpt" ? "text-button" : rows.length || discovery ? "secondary" : "primary"} disabled={busy || suggestionProvider !== "chatgpt" && !(Number(budget) >= access.minimum && Number(budget) <= 100)} onClick={() => void run(() => suggestQuestions(project))}><Sparkles size={15} />{discovery ? "Refresh suggestions" : "Suggest questions"} with {providerLabels[suggestionProvider]}</button>
             </>}
-            {provider === "console" && connected.console && !review.changed && !access.allowed && <p className="small" role="status">{access.message} {access.retry && <button type="button" className="text-button" onClick={access.retry}>Try again</button>}</p>}
-            {newSuggestions.length > 0 && <button type="button" className="secondary" disabled={busy} onClick={() => setPreviewSuggestions(current => !current)} aria-expanded={previewSuggestions}>Review suggestions</button>}
+            {suggestionProvider === "console" && connected.console && !suggestionReview.changed && !access.allowed && <p className="small" role="status">{access.message} {access.retry && <button type="button" className="text-button" onClick={access.retry}>Try again</button>}</p>}
           </div>}
-          {previewSuggestions && newSuggestions.length > 0 && <section className="suggestion-preview" aria-label="Suggested questions">
-            <header><Sparkles size={17} /><h2>Suggested questions</h2></header>
-            <ol>{newSuggestions.map((item, index) => <li key={index}>{item.text}</li>)}</ol>
-            <footer><p>{newSuggestions.length + rows.length > 200 ? "Remove some questions to keep the list under 200." : "Your current questions and selections will stay in place."}</p><div>
-              <button type="button" className="secondary" onClick={() => setPreviewSuggestions(false)}>Keep my questions</button>
-              <button type="button" className="primary" disabled={busy || newSuggestions.length + rows.length > 200} onClick={mergeSuggestions}>Add suggestions<Check size={15} /></button>
-            </div></footer>
-          </section>}
-          <QuestionRows rows={rows} onChange={setRows} disabled={busy} feedback={feedback} />
+          <QuestionRows rows={rows} onChange={editQuestions} disabled={busy} feedback={feedback} />
           {issue && <p className="small" role="status">{issue}</p>}
           {connectionReady && !prompts.length && !issue && !discovering && <p className="small">Select at least one question to review your visibility check.</p>}
         </>}
@@ -383,20 +394,18 @@ export function Onboarding({ connected, profiles, refresh, finish, cancel, proje
             {!localOnly && <div><dt><MessagesSquare size={16} />Questions</dt><dd>
               <details className="setup-details"><summary><ChevronDown size={15} />{project.prompts.length} selected</summary><ol>{project.prompts.map(text => <li key={text}>{text}</li>)}</ol></details>
             </dd></div>}
+            {!localOnly && provider === "chatgpt" && <div><dt><Users size={16} />Competitors</dt>
+              <dd><span>Found automatically</span><small>We’ll show you the brands ChatGPT recommends. You choose which websites to follow.</small></dd>
+            </div>}
           </dl>
           {!localOnly && !connectionReady && <button className="secondary" disabled={busy} onClick={() => setSettings(true)}>Reconnect {providerLabels[provider]}</button>}
         </>}
           {check && <section className="setup-check-status" aria-live="polite">
-            <h2>{competitorChoicesReady(check) ? <Users size={19} /> : ['queued', 'running'].includes(check.status) ? <LoaderCircle className="loading-spin" size={19} /> : <Users size={19} />}{competitorChoicesReady(check) ? 'Choose competitors to follow' : check.progress}</h2>
-            {competitorChoicesReady(check) ? <>
-              <p>Choose businesses from your answers to compare with your brand.</p>
-              {competingSites(check).map(item => <label className="competitor-choice" key={item.domain}>
-                <input type="checkbox" disabled={busy} checked={selectedCompetitors.includes(item.domain)} onChange={event => setSelectedCompetitors(current => event.target.checked ? [...current, item.domain] : current.filter(domain => domain !== item.domain))} />
-                <div><strong>{item.name}</strong><small>{item.domain}</small><p>{item.reason}</p></div>
-              </label>)}
-              {!competingSites(check).length && <p>No competitors had enough supporting evidence in these answers. You can add them later.</p>}
+            {competitors ? <>
+              <CompetitorReview results={competitors} selected={selectedCompetitors} onChange={setSelectedCompetitors} busy={busy} />
               {check.status !== 'completed' && <p>{check.progress} You can continue on the dashboard.</p>}
             </> : <>
+              <h2>{['queued', 'running'].includes(check.status) ? <LoaderCircle className="loading-spin" size={19} /> : <Users size={19} />}{check.progress}</h2>
               <p>{['queued', 'running'].includes(check.status) ? 'Your answers and citations are saved as they arrive.' : 'Saved answers are kept. Open your dashboard to review or resume this check.'}</p>
               {['queued', 'running'].includes(check.status) && <button className="secondary" disabled={busy} onClick={() => void run(() => api('/jobs/' + check.id + '/cancel', {}))}>Stop check</button>}
             </>}
@@ -412,10 +421,10 @@ export function Onboarding({ connected, profiles, refresh, finish, cancel, proje
             {connectionReady && <button className="primary" disabled={busy || review.changed || !prompts.length || !!issue} onClick={() => void run(() => saveQuestions(false))}>Review check<ArrowRight size={16} /></button>}
           </> : <>
             {!checkId && <button className="secondary" disabled={busy} onClick={() => void run(backToQuestions)}><ArrowLeft size={15} />Back to questions</button>}
-            <button className="primary" disabled={busy || !usageReady || (!checkId && !localOnly && (!connectionReady || review.changed))} onClick={() => void run(start)}>
+            <QuestionSaveButton rows={checkId ? [] : rows} className="primary" disabled={busy || !usageReady || (!checkId && !localOnly && (!connectionReady || review.changed))} onSave={() => void run(start)}>
               {busy ? <LoaderCircle className="loading-spin" size={16} /> : <ArrowRight size={16} />}
               {busy ? "Saving…" : checkId ? "Open dashboard" : !localOnly && provider === "chatgpt" ? "Check my questions" : localOnly ? "Check website health" : "Review visibility check"}
-            </button>
+            </QuestionSaveButton>
           </>}
         </div>}
       </section>

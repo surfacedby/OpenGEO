@@ -62,6 +62,30 @@ test("backup restores reviewed suggestions, competitors and recommendation evide
     assert.equal((legacyReview as { measurementJobId?: string })?.measurementJobId, check.id);
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
+test("audit backups preserve coverage warnings without restoring crawl state", () => {
+  const directory = mkdtempSync(join(tmpdir(), "opengeo-audit-restore-")), store = new Store(directory);
+  try {
+    const project = store.createProject(projectInput.parse({ domain: "example.com", brand: "Example" }));
+    const audit = store.enqueue(jobInput.parse({ projectId: project.id, kind: "audit", maxPages: 3 }), "portable-audit");
+    store.put("page", project.id, audit.id, parsePage("https://example.com/", 200, "<title>Example</title>"));
+    const coverage = { attempted: 3, fetched: 1, maxPages: 3, truncated: true, remainingDiscovered: 9,
+      failed: [{ url: "https://example.com/offline", reason: "Timeout" }],
+      excludedByRobots: ["https://example.com/private"], skippedNonHtml: ["https://example.com/file.pdf"] };
+    store.updateJob(audit.id, { status: "completed", result: { coverage, continueCrawl: false, privateNote: "synthetic" } });
+    const saved = exportProject(store, project.id);
+    assert.deepEqual(saved.jobs[0].result, { coverage });
+    const [copy] = restoreBackup(store, { format: "opengeo-backup", version: 1, projects: [saved] });
+    assert.deepEqual(store.jobs(copy.project.id)[0].result, { coverage });
+    assert.deepEqual(exportProject(store, copy.project.id).jobs[0].result, { coverage });
+    const unsafe = { ...coverage, skippedNonHtml: ["http://127.0.0.1/private"] };
+    const untrusted = importProject(store, { ...saved, jobs: [{ ...saved.jobs[0], result: { coverage: unsafe } }] });
+    assert.equal(store.jobs(untrusted.project.id)[0].result, null);
+    const legacy = importProject(store, { ...saved, jobs: [{ ...saved.jobs[0], result: null }] });
+    assert.equal(store.jobs(legacy.project.id)[0].result, null);
+    assert.equal(store.pages(legacy.project.id).length, 1);
+  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
 test("the same backup can restore a deleted copy and subsequent retries reuse the replacement", () => {
   const directory = mkdtempSync(join(tmpdir(), "opengeo-repeat-restore-")), store = new Store(directory);
   try {
@@ -189,6 +213,14 @@ test("restore preserves run order, current drafts, comparable checks and artifac
     assert.equal(comparison && "mentionPoints" in comparison ? comparison.mentionPoints : null, 100);
     assert.match(reportMarkdown(store, restored.id), /Brand presence: 100\.0%/);
     assert.equal(restoredJobs.filter((job) => ["queued", "running", "paused"].includes(job.status)).length, 0);
+    const damaged = { ...source, observations: source.observations.slice(1) };
+    assert.throws(() => previewImport(store, damaged), /answer count does not match/);
+    assert.throws(() => importProject(store, damaged), /answer count does not match/);
+    assert.equal(store.projects().length, 2);
+    const partial = { ...source, jobs: source.jobs.map(job => job.kind === 'recheck'
+      ? { ...job, result: { ...job.result, metrics: summarize(store.observations(project.id, job.id), 2) } } : job) };
+    const incomplete = importProject(store, partial).project;
+    assert.match(reportMarkdown(store, incomplete.id), /Answers collected: 1 of 2\n- Missing answers: 1/);
     const before = store.projects().length;
     const changedPlan = source.jobs.map(job => job.kind === 'measure'
       ? { ...job, result: { ...job.result, reportedPrompts: ['Different question?'] } } : job);

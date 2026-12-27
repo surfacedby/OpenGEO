@@ -144,12 +144,8 @@ main:has(.overview-grid) .page-heading { margin-bottom:16px; }
 .top-sources strong { font-weight:500; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .top-sources>button:hover,.trend-breakdown button:hover { background:var(--surface-2); }
 .top-sources p { padding:var(--panel-space); }
-.cite-meter,.cite-meter i,.report-bars i { display:block; height:6px; background:var(--surface-3); border-radius:6px; }
-.cite-meter i,.report-bars i { background:var(--primary); }
-.report-summary { margin-bottom:var(--section-gap); }
-.report-summary>button { display:grid; align-items:center; gap:14px; width:100%; text-align:left; grid-template-columns:22px 160px 100px 1fr 60px 100px; border-top:1px solid var(--border); padding:17px var(--panel-space); }
-.report-bars { display:grid; gap:3px; }
-.report-bars i+i { background:var(--primary-200); }
+.cite-meter,.cite-meter i { display:block; height:6px; background:var(--surface-3); border-radius:6px; }
+.cite-meter i { background:var(--primary); }
 @media(max-width:1190px) {
   .overview-grid { grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr); }
   .measure-select button { padding:14px; }
@@ -158,9 +154,6 @@ main:has(.overview-grid) .page-heading { margin-bottom:16px; }
 }
 @media(max-width:1000px) {
   .overview-grid { grid-template-columns:minmax(0,1fr); }
-  .report-summary>button { grid-template-columns:18px 1fr auto auto; }
-  .report-summary>button>span:last-child { grid-column:2/-1; }
-  .report-bars { grid-row:2; grid-column:1/-1; }
 }
 @media(max-width:640px) {
   .measure-select button { font-size:12px; padding:12px 9px; align-content:start; }
@@ -169,34 +162,10 @@ main:has(.overview-grid) .page-heading { margin-bottom:16px; }
   .trend-column>span { font-size:10px; }
   .trend-plot { margin:12px 27px 44px 49px; }
   .trend-tools .secondary { margin-left:0; }
-  .report-summary>button { gap:7px; font-size:12px; }
 }
-.report-story { background:linear-gradient(120deg,#e8e3ff,#faf9ff); margin-bottom:var(--section-gap); }
-.report-story>div:first-child { display:grid; gap:16px; justify-items:start; padding:26px; overflow-wrap:anywhere; }
-.report-story>div:first-child { align-content:center; }
-.report-story strong { color:var(--primary-text); font-size:12px; }
-.report-story h2 { font-size:26px; line-height:1.35; max-width:52ch; }
 
-.report-history { margin-bottom:var(--section-gap); }
-.report-history .trend-tools { padding-top:0; }
-.report-history .trend-tools span { overflow-wrap:anywhere; }
-.report-history .trend-tools i { flex:none; }
-.report-plot { --plot-height:176px; display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px; margin:8px var(--panel-space) 0; }
-.report-scale { display:flex; flex-direction:column; justify-content:space-between; align-items:flex-end; height:var(--plot-height); font-size:12px; line-height:0; color:var(--muted); font-variant-numeric:tabular-nums; }
-.report-scroll { overflow-x:auto; scroll-snap-type:x mandatory; padding-bottom:38px; }
-.report-bars-by-check { display:flex; height:var(--plot-height); }
-.report-bars-by-check>div { position:relative; display:flex; justify-content:center; align-items:flex-end; flex:1 0 calc(100% / var(--checks-in-view, 1)); gap:3px; scroll-snap-align:start; background:repeating-linear-gradient(to top,var(--border) 0 1px,transparent 1px 25%); box-shadow:inset 0 1px var(--border), inset 0 -1px var(--border-strong); }
-.report-bars-by-check i { width:min(40%,24px); border-radius:5px 5px 0 0; background:linear-gradient(var(--primary),#9f84fa); }
-.report-bars-by-check i+i { background:linear-gradient(var(--teal),#54bdcf); }
-.report-bars-by-check span { position:absolute; top:calc(100% + 8px); color:var(--muted); white-space:nowrap; font-size:11px; }
-.report-history .chart-data { margin:0; }
-.report-history .chart-note { padding-inline:var(--panel-space); }
-.report-summary button:hover { background:var(--surface-2); }
-.report-summary button svg { color:var(--primary-text); }
 @media(max-width:700px) {
 
-  .report-story>div:first-child { padding:12px 18px 20px; }
-  .report-story h2 { font-size:21px; }
   .measure-select button>span:first-child { min-height:36px; }
 
   .mobile-project-switch .choice-trigger>.site-icon { display:none; }

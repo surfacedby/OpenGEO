@@ -12,6 +12,70 @@ import { jobInput, projectInput, type Observation } from '../server/contracts.js
 import { comparisonKey, summarize } from '../server/analysis.js';
 import { parsePage } from '../server/audit.js';
 import { navigate } from '../scripts/ui-navigation.js';
+import { importProject } from '../server/import.js';
+
+test('topic comparisons require covering checks and honor the selected websites after import', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'opengeo-comparison-topic-'));
+  const store = new Store(directory);
+  const vault = new Vault(directory, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
+  const { app } = await createApp(store, vault);
+  const browser = await chromium.launch({ executablePath: process.env.OPENGEO_TEST_BROWSER || undefined });
+  try {
+    store.set('onboarding', { completed: true });
+    store.set('usageConsent', { enabled: false });
+    store.set('cachedWebsiteIcons', false);
+    const prompts = ['Which desks?', 'Which rooms?', 'Which cities?'];
+    const now = new Date().toISOString();
+    const project = { id: randomUUID(), createdAt: now, ...projectInput.parse({
+      brand: 'Workshop', domain: 'example.com', competitors: ['example.org', 'example.net'], prompts,
+      topics: [
+        { id: randomUUID(), name: 'Expansion', createdAt: now, prompts },
+        { id: randomUUID(), name: 'Offices', createdAt: now, prompts: prompts.slice(0, 2), competitors: ['example.org'] },
+      ],
+    }) };
+    const runs = [1, 2].map(count => {
+      const job = { id: randomUUID(), ...jobInput.parse({ projectId: project.id, kind: 'measure', provider: 'chatgpt' }),
+        createdAt: now, updatedAt: now, spentUsd: 0, status: 'completed' as const, step: 0, progress: '', error: null, result: null };
+      const questions = prompts.slice(0, count);
+      const answers: Observation[] = questions.map(prompt => ({
+        id: randomUUID(), projectId: project.id, jobId: job.id, prompt, provider: 'chatgpt', model: 'fixture',
+        platform: 'chat_gpt', answer: 'Visit example.com for details.', citations: [{ url: 'https://example.net/desks' }],
+        mentioned: true, cited: false, locale: 'en-US', observedAt: now, surface: 'api', costUsd: 0,
+      }));
+      return { answers, check: { id: job.id, kind: job.kind, provider: job.provider, platform: job.platform,
+        createdAt: now, updatedAt: now, spentUsd: 0, status: job.status, result: {
+          metrics: summarize(answers, count), comparisonKey: comparisonKey({ ...project, prompts: questions }, job, answers),
+        } } };
+    });
+    importProject(store, { format: 'opengeo-project', version: 1, exportedAt: now, project,
+      jobs: runs.map(run => run.check), observations: runs.flatMap(run => run.answers), pages: [], findings: [], content: [] });
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 950 } });
+    await page.route('**/*', route => new URL(route.request().url()).origin === address ? route.continue() : route.abort());
+    await page.goto(address);
+    await navigate(page, 'Competitors');
+    const selector = page.getByRole('button', { name: 'Topic', exact: true });
+    const gallery = page.locator('.rival-gallery');
+    await expect(gallery).toContainText('example.net');
+    await selector.click();
+    await page.getByRole('option', { name: /^Expansion/ }).click();
+    await expect(page.getByText('No check covers this topic yet')).toBeVisible();
+    await expect(gallery).toHaveCount(0);
+    await selector.click();
+    await page.getByRole('option', { name: /^Offices/ }).click();
+    await expect(gallery).toContainText('example.org');
+    await expect(gallery).not.toContainText('example.net');
+    await expect(page.locator('.competitor-ranking-row')).toHaveCount(1);
+    await expect(page.locator('.competitor-summary')).toContainText('2 saved answers');
+    await page.getByRole('button', { name: 'Comparison check' }).click();
+    await expect(page.getByRole('option')).toHaveCount(1);
+  } finally {
+    await browser.close();
+    await app.close();
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test('competitor cells, source flow, platform evidence and page groups follow saved data', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'opengeo-comparisons-'));
@@ -49,6 +113,20 @@ test('competitor cells, source flow, platform evidence and page groups follow sa
     await navigate(page, 'Overview');
     await expect(page.locator('.question-openings')).toContainText(prompts[0]);
     await expect(page.locator('.question-openings')).not.toContainText(prompts[1]);
+    const harbor = page.locator('.pick-rates').getByRole('button', { name:/Harbor Desk/ });
+    await expect(harbor.locator('.site-icon')).toHaveAttribute('data-initial','H');
+    await expect(harbor.locator('img')).toHaveCount(0);
+    // The name alone cannot authorize a website. A matching review connects it to an existing citation.
+    const roleReview = store.enqueue(jobInput.parse({ projectId:project.id, kind:'competitors', provider:'chatgpt', measurementJobId:job.id }), randomUUID());
+    store.updateJob(roleReview.id, { status:'completed', result: { competitors:[{
+      name:'Harbor Desk', domain:'example.org', observationIds:[answers[1].id], role:'competitor',
+    }] } });
+    const iconPath = '/api/projects/' + project.id + '/site-icon?domain=example.org';
+    // The reserved fixture host has no reliable icon. Serve static bytes only at the scoped image URL.
+    await page.route(address + iconPath, route => route.fulfill({ path:'assets/app-icon.png', contentType:'image/png' }));
+    await page.reload();
+    await navigate(page,'Overview');
+    await expect(harbor.locator('img')).toHaveAttribute('src','/api/projects/' + project.id + '/site-icon?domain=example.org');
     for (const width of [1440, 390, 320, 1440]) {
       await page.setViewportSize({ width, height: 950 });
       const labels = page.locator('.pick-rates strong');

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Folder, Link, MessageSquareQuote, Minus, ThumbsUp } from 'lucide-react';
+import { ChevronRight, Folder, Link, Minus, ThumbsUp } from 'lucide-react';
 import type { DiscoveredWebsite, Project, Topic, WebsiteCategory } from '../server/contracts';
 import type { PublicObservation as Observation } from '../server/public-results';
 import { comparisonGrid, comparisonRows, outcome, recommendedAlternatives, type ComparisonOutcome } from './competitor-comparison';
@@ -62,17 +62,17 @@ export function CompetitorMatrix({ project, answers, sites, topics, reviewed }: 
               open((recommended ? 'Answers recommending ' : 'Answers citing ') + site.name, site.ids);
             }}>
             <span className="rival-meta"><span>{role}</span>{site.ids.length > 0 && all.length > 1 && <b title={'Ranked ' + rank + ' of ' + all.length}>#{rank}</b>}</span>
-            <strong>{site.domain && <SiteIcon projectId={project.id} domain={site.domain} size={22} />}{site.name}</strong>
+            <strong><SiteIcon projectId={project.id} domain={site.domain} label={site.name} size={22}/>{site.name}</strong>
             <span className="rival-percent"><b>{rate}%</b><small>{site.ids.length} of {countLabel(answers.length)}</small></span>
             <span className="rival-track"><span style={{ width: site.ids.length * 100 / answers.length + '%' }} /></span>
           </button>
         </article>;
       })}
     </div>
-    {rival && <Matchup answers={answers} own={own} rival={rival} others={others} change={setSelected} recommended={recommended} topics={topics} open={open} />}
+    {rival && <Matchup projectId={project.id} answers={answers} own={own} rival={rival} others={others} change={setSelected} recommended={recommended} topics={topics} open={open} />}
     {gaps.length > 0 && <Section className="rival-gaps" title={recommended ? 'Who gets recommended instead?' : 'Which sites get the link instead?'}>
       {gaps.slice(gapIndex * 4, gapIndex * 4 + 4).map(site => <button key={keyFor(site)} onClick={() => open(site.name + (recommended ? ' recommended instead' : ' cited without you'), site.ids)}>
-        {site.domain ? <SiteIcon projectId={project.id} domain={site.domain} size={36} /> : <span className="rival-quote" aria-hidden="true"><MessageSquareQuote size={18} /></span>}
+        <SiteIcon projectId={project.id} domain={site.domain} label={site.name} size={36}/>
         <span><strong>{site.name}</strong><small>{recommended ? 'Recommended when ' + own.name + ' wasn’t' : 'Cited when ' + (own.domain ?? 'your site') + ' wasn’t'}</small></span>
         <span>{countLabel(site.ids.length)}</span><ChevronRight size={15} /></button>)}
       <Pagination page={gapIndex} pageSize={4} total={gaps.length} label={recommended ? 'Recommendation gaps' : 'Citation gaps'} unit={recommended ? 'alternatives' : 'websites'} onChange={setGapPage} />
@@ -91,8 +91,8 @@ function ComparisonAnswers({ answers }: { answers: Observation[] }) {
   </>;
 }
 
-function Matchup({ answers, own, rival, others, change, recommended, topics, open }: {
-  answers: Observation[]; own: Site; rival: Site; others: Site[]; change: (key: string) => void; recommended: boolean; topics: TopicGroup[]; open: Open;
+function Matchup({ projectId, answers, own, rival, others, change, recommended, topics, open }: {
+  projectId:string; answers: Observation[]; own: Site; rival: Site; others: Site[]; change: (key: string) => void; recommended: boolean; topics: TopicGroup[]; open: Open;
 }) {
   const [topic, setTopic] = useState('');
   const [offset, setOffset] = useState(0), [focused, setFocused] = useState('');
@@ -119,12 +119,13 @@ function Matchup({ answers, own, rival, others, change, recommended, topics, ope
   const codes = { ownOnly: 'You', otherOnly: 'Rival', both: 'Both', neither: 'Neither' };
   const highlighted = columns.includes(focused) ? focused : columns[0];
   const pick = (id: string) => { setTopic(id); setOffset(0); setFocused(''); };
+  const icon = (site:Site) => <SiteIcon projectId={projectId} domain={site.domain} label={site.name} size={20}/>;
   const compareLabel = recommended ? 'Compare recommendations' : 'Compare websites';
   return <Section className="rival-matrix" title={recommended ? 'Who gets recommended?' : 'Who gets cited?'}>
-    <div className="rival-picker"><span>{own.name} compared with</span>
-      {others.length === 1 ? <strong>{rival.name}</strong> : others.length <= 3 ? <div className="segmented-control" role="group" aria-label={compareLabel}>
-        {others.map(site => <button type="button" key={keyFor(site)} onClick={() => change(keyFor(site))} aria-pressed={site === rival}>{site.name}</button>)}
-      </div> : <Select label={compareLabel} compact value={keyFor(rival)} onChange={change} options={others.map(site => ({ value: keyFor(site), label: site.name }))} />}
+    <div className="rival-picker"><span>{icon(own)} {own.name} compared with</span>
+      {others.length === 1 ? <strong>{icon(rival)} {rival.name}</strong> : others.length <= 3 ? <div className="segmented-control" role="group" aria-label={compareLabel}>
+        {others.map(site => <button type="button" key={keyFor(site)} onClick={() => change(keyFor(site))} aria-pressed={site === rival}>{icon(site)} {site.name}</button>)}
+      </div> : <Select label={compareLabel} compact value={keyFor(rival)} onChange={change} options={others.map(site => ({ value: keyFor(site), label: site.name, icon:icon(site) }))} />}
     </div>
     <div className="rival-legend">{(Object.keys(labels) as ComparisonOutcome[]).map(key =>
       <span key={key}><i data-result={key} />{key === 'otherOnly' ? 'Rival: ' + rival.name : key === 'ownOnly' ? 'You: ' + own.name : labels[key]} · {grid[key]}</span>)}</div>

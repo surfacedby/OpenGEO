@@ -2,6 +2,7 @@ import { ProviderError, type Topic, type Job, type Observation, type PageSummary
 import { comparisonKey, competitorEvidence, summarize } from "./analysis.js";
 import { historyPoint, workspacePresentation, type HistoryPoint } from "./presentation.js";
 import { completedMeasurement, measurementPrompts, measurementTime, portableJobResult } from "./portable-results.js";
+import { brandAtCheck } from "./portable-reviews.js";
 import type { Store } from "./storage.js";
 import { z } from "zod";
 import { publicUrl, sameSiteHost } from "./network.js";
@@ -121,6 +122,7 @@ export function topicView(store: Store, project: Project, topic: Topic) {
   return {
     topic,
     measurement: latest?.job ?? null,
+    measurementBrand: latest ? brandAtCheck(store, latest.job.id)?.brand ?? null : null,
     observations,
     metrics,
     presentation: { ...presentation, history, historyScopeAvailable: key !== null },

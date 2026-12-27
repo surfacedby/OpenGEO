@@ -1,3 +1,4 @@
+import { SiteIcon } from './SiteIcon';
 import { useId, useMemo, useState } from 'react';
 import { Plus, Save, Search, Trash2, X } from 'lucide-react';
 import type { Topic, PageSummary, Project } from '../server/contracts';
@@ -69,7 +70,7 @@ export function TopicDialog({ project, auditId, revision, pageCount, topic, init
         </fieldset>
         <fieldset className="topic-competitors">
           <legend>Competitors <span>Leave all unchecked to compare with every competitor</span></legend>
-          {project.competitors.length ? <div className="topic-choices compact">{project.competitors.map(domain => <label className="checkbox-field" key={domain}><input type="checkbox" checked={competitors.includes(domain)} onChange={event => setCompetitors(current => event.target.checked ? [...current, domain] : current.filter(item => item !== domain))} />{domain}</label>)}</div> : <p>Add websites in Competitors to compare them here.</p>}
+          {project.competitors.length ? <div className="topic-choices compact">{project.competitors.map(domain => <label className="checkbox-field" key={domain}><input type="checkbox" checked={competitors.includes(domain)} onChange={event => setCompetitors(current => event.target.checked ? [...current, domain] : current.filter(item => item !== domain))} /><SiteIcon projectId={project.id} domain={domain} size={20}/>{domain}</label>)}</div> : <p>Add websites in Competitors to compare them here.</p>}
         </fieldset>
         <div className="form-grid">
           <label>Review by<input type="date" name="reviewBy" value={reviewBy} onChange={event => setReviewBy(event.target.value)} {...feedback.field('reviewBy')} /><small>When to look at this topic's results again.</small></label>

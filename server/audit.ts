@@ -7,6 +7,7 @@ import { CrawlBackoff, crawlFetch, publicUrl, sameSiteHost } from "./network.js"
 import { loadRobots } from "./robots.js";
 import { sitemapPages } from "./sitemap.js";
 import { structuredTypes } from './structured-data.js';
+import { isAccessGate } from './page-classification.js';
 import type { PageEvidence, Finding, Project, AuditCoverage } from "./contracts.js";
 export type CrawlCheckpoint = {
   base: string; maxPages: number; queue: string[]; seen: string[]; visited: string[];
@@ -315,6 +316,16 @@ export function auditFindings(
         "The page returned HTTP " + p.status + ".",
         "high",
         ["Confirm whether this URL should still exist. Restore the page or update links to its replacement.", "Recheck the URL."],
+      );
+      continue;
+    }
+    if (isAccessGate(p.title)) {
+      add(
+        "access",
+        "The website showed an access check",
+        "AsCited received a security or waiting screen. We could not assess the page behind it.",
+        "high",
+        ["Open the URL in your browser to check access.", "If the page is public, try a website check with browser rendering before editing the page."],
       );
       continue;
     }

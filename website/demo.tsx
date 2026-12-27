@@ -1,3 +1,5 @@
+import { StaticIcons, SiteIcon } from '../src/SiteIcon';
+import { BrandDirectory, BrandIcon } from '../src/BrandIcon';
 import { createRoot } from 'react-dom/client';
 import { useState } from 'react';
 import { ArrowUpRight, ChevronRight } from 'lucide-react';
@@ -13,6 +15,14 @@ import { recommendedAlternatives } from '../src/competitor-comparison';
 import { groupAnswers } from '../src/visibility-model';
 import { checks, current, presentation, project } from './scenario';
 import './demo.css';
+
+// Only the tour's fixed public examples use bundled favicons. No visitor data leaves the page.
+const icons = new Map(Object.entries(import.meta.glob<string>('./favicons/*.png', {eager:true, query:'?inline', import:'default'}))
+  .map(([file,url]) => [file.slice('./favicons/'.length,-4),url]));
+const brands = { own:'notion.com', domains:new Map([
+  ['clickup','clickup.com'], ['obsidian','obsidian.md'], ['asana','asana.com'],
+  ['coda','coda.io'], ['confluence','atlassian.com'],
+]) };
 
 type Selection = { title: string; rows: typeof current.rows };
 const { rows, point } = current;
@@ -31,7 +41,7 @@ function Demo() {
       <span>Interactive demo</span><a href="/#download">Get AsCited <ArrowUpRight size={15}/></a>
     </nav>
     <main className="demo">
-      <div className="demo-heading"><h1>Notion <span>/</span> Overview</h1>
+      <div className="demo-heading"><h1><BrandIcon name="Notion" own size={30}/> Notion <span>/</span> Overview</h1>
         <p>{overviewCaption(rows, 0, false)} Illustrative data.</p></div>
       <OverviewSummary project={project} presentation={presentation} observations={rows} measurementId={point.jobId}
         analyzing={false} evidence={open} visit={showList}
@@ -50,9 +60,9 @@ function Demo() {
       </article>)}
     </Dialog> : list && <Dialog title={list} variant="drawer" close={() => showList('')}>
       {items.map(item => <button className="demo-item" key={item.name} onClick={() => open(item.ids,item.name)}>
-        {item.name}<span>{item.ids.length} answers <ChevronRight size={15}/></span>
+        <strong>{list === 'Competitors' ? <BrandIcon name={item.name}/> : list === 'Sources' && <SiteIcon domain={item.name}/>} {item.name}</strong><span>{item.ids.length} answers <ChevronRight size={15}/></span>
       </button>)}
     </Dialog>}
   </>;
 }
-createRoot(document.getElementById('demo')!).render(<Demo/>);
+createRoot(document.getElementById('demo')!).render(<StaticIcons.Provider value={icons}><BrandDirectory.Provider value={brands}><Demo/></BrandDirectory.Provider></StaticIcons.Provider>);

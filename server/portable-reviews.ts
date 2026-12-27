@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { projectInput, websiteCategories, type Job, type Observation } from './contracts.js';
+import { auditCoverage, projectInput, websiteCategories, type Job, type Observation } from './contracts.js';
 import { supportedAlternatives, type AlternativePassage } from './named-alternatives.js';
 import type { Store } from './storage.js';
 import { isPublicEvidenceUrl, publicUrl } from './network.js';
@@ -10,6 +10,10 @@ type ReferenceKind = 'measurement' | 'audit' | 'page' | 'observation';
 type Reference = (id: string, kind: ReferenceKind, owner?: string) => string;
 const id = z.string().min(1);
 const url = z.string().refine(isPublicEvidenceUrl);
+// Coverage links open directly from the page inventory. Keep crawl state and private addresses out of backups.
+const audit = z.object({ coverage: auditCoverage.refine(coverage =>
+  coverage.failed.every(entry => isPublicEvidenceUrl(entry.url)) &&
+  coverage.excludedByRobots.every(isPublicEvidenceUrl) && coverage.skippedNonHtml.every(isPublicEvidenceUrl)) });
 const discovery = z.object({
   version: z.number().int(), pagesRead: z.number().int().nonnegative(), auditJobId: id,
   questions: z.array(z.object({
@@ -101,6 +105,7 @@ export function portableComparisons(jobs: ReviewJob[], observations: Evidence[],
 /** Only user-facing reviews cross the backup boundary. Their links follow the evidence into the new workspace. */
 export function portableReview(job: ReviewJob, reference: Reference = value => value) {
   if (job.status !== 'completed') return null;
+  if (job.kind === 'audit') return audit.safeParse(job.result).data ?? null;
   if (job.kind === 'diagnose') {
     const review = completedAnalysisResult(job);
     return review && { ...review, measurementJobId: reference(review.measurementJobId, 'measurement') };

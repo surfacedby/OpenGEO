@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { chromium } from 'playwright';
+import { expect } from '@playwright/test';
+import { Store } from '../server/storage.js';
+import { Vault } from '../server/vault.js';
+import { createApp } from '../server/app.js';
+import type { SetupDraft } from '../server/contracts.js';
+
+test('unchecked questions survive cancellation and reload until their removal is confirmed', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'opengeo-questions-'));
+  const store = new Store(directory);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  store.set('usageConsent', { enabled: false });
+  const vault = new Vault(directory, { encrypt: text => Buffer.from(text), decrypt: bytes => bytes.toString() });
+  const { app } = await createApp(store, vault, undefined, resolve('dist'));
+  const browser = await chromium.launch({ executablePath: process.env.OPENGEO_TEST_BROWSER || undefined });
+  try {
+    const origin = await app.listen({ host: '127.0.0.1', port: 0 });
+    const page = await browser.newPage({ viewport: { width: 390, height: 760 } });
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url());
+      return url.origin === origin && !url.pathname.endsWith('/site-icon') ? route.continue() : route.abort();
+    });
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const field = (name: string) => page.getByRole('textbox', { name, exact: true });
+    const confirm = button('Discard unchecked and continue');
+    const first = 'Where can I buy coffee?', second = 'Can I order online?';
+    await page.goto(origin);
+    await field('Website').fill('example.com');
+    await button('Save website').click();
+    await button('Add a question').click();
+    await field('Question 1').fill(first);
+    await button('Add a question').click();
+    await field('Question 2').fill(second);
+    const include = page.getByRole('checkbox', { name: 'Include question 2' });
+    await include.uncheck();
+    await button('Finish later').click();
+    const dialog = page.getByRole('dialog', { name: 'Discard 1 unchecked question?' });
+    await expect(dialog).toBeVisible();
+    assert.equal(await dialog.evaluate(element => element.scrollWidth > element.clientWidth), false);
+    await button('Keep editing').click();
+    await expect(field('Question 2')).toHaveText(second);
+    await expect.poll(() => store.setting<SetupDraft | null>('setupDraft', null)?.questionRows?.[1]?.selected).toBe(false);
+    await page.reload();
+    await expect(field('Question 2')).toHaveText(second);
+    await expect(include).not.toBeChecked();
+    await button('Review website health').click();
+    await button('Check website health').click();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await button('Back to questions').click();
+    await button('Finish later').click();
+    await confirm.click();
+    await expect(page.getByRole('heading', { name:'Choose where to ask' })).toBeVisible();
+    await expect(page.getByText('You’ve saved 1 question. Connect an AI service to see its answers and the websites it cites.', {exact:true})).toBeVisible();
+    await expect(button('Connect for AI checks')).toBeVisible();
+    const [site] = store.projects();
+    assert.deepEqual(site.prompts, [first]);
+    assert.deepEqual(store.jobs(), []);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await button('Prompts').click();
+    await button('Add or edit prompts').click();
+    await button('Unselect all').click();
+    await button('Save prompts').click();
+    await expect(dialog).toContainText('You will have no tracked questions.');
+    await button('Keep editing').click();
+    assert.deepEqual(store.project(site.id).prompts, [first]);
+    await button('Save prompts').click();
+    await confirm.click();
+    await expect(page.getByRole('heading', { name: 'What would your customers ask?' })).toBeVisible();
+    assert.deepEqual(store.project(site.id).prompts, []);
+  } finally { await browser.close(); await app.close(); }
+});

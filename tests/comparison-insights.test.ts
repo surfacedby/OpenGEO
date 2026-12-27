@@ -3,13 +3,17 @@ import assert from 'node:assert/strict';
 import { sourceCoverage } from '../server/presentation.js';
 import { answerMatches, answerGroups, platformReadings, signal } from '../src/answer-groups.js';
 import { platformSources, sourceFlow } from '../src/source-platforms.js';
-import { comparisonGrid, comparisonRows, competitorComparison, outcome, recommendedAlternatives } from '../src/competitor-comparison.js';
+import { brandDomains, comparisonGrid, comparisonRows, competitorComparison, outcome, recommendedAlternatives } from '../src/competitor-comparison.js';
 import type { PublicObservation } from '../server/public-results.js';
 
 test('a recommended name gets a website and product label only with matching review evidence', () => {
   const row = { ...a, explicitRecommendation: false, otherChoices: ['Pine'] };
   const site = { domain: 'pine.example', name: 'Pine', observationIds: [a.id], category: 'product' as const,
     categoryEvidence: { observationId: a.id, source: 'answer' as const, quote: 'Pine' } };
+  const snap = { id:'check', kind:'measure', result:{competitors:[site]}, status:'completed' } as const;
+  assert.equal(brandDomains([row],[snap],'check').get('pine'), site.domain);
+  assert.equal(brandDomains([row],[snap],'different').size, 0);
+  assert.equal(brandDomains([row],[{ ...snap, result: {competitors:[site,{...site,domain:'other.example'}]} }],'check').size, 0);
   assert.deepEqual(recommendedAlternatives([row], [site]), [{name:'Pine', domain:site.domain, ids:[a.id], category:'product'}]);
   for (const unconfirmed of [[{...site, observationIds: [b.id]}], [{ ...site, role: 'reference' as const }], [site, {...site, domain:'other.example'}]]) {
     assert.deepEqual(recommendedAlternatives([row], unconfirmed), [{name:'Pine', ids:[a.id]}]);
@@ -25,6 +29,16 @@ const b = answer('b', 'gemini', 'Which tool?', 'example.org');
 const c = answer('c', 'chat_gpt', 'What else?', 'example.com');
 const d = answer('d', 'chat_gpt', 'Which tool?');
 const e = answer('e', 'other', 'What else?');
+
+test('legacy brand presence without name classification remains an other reference', () => {
+  const legacy = { ...d, answer: 'Visit example.com for details.', mentioned: true };
+  assert.equal(answerMatches(legacy, 'named'), false);
+  assert.equal(answerMatches(legacy, 'presence'), true);
+  assert.equal(answerMatches({ ...legacy, cited: true }, 'presence'), false);
+  const named = { ...legacy, answer: 'Workshop offers day passes.', namedInAnswer: true };
+  assert.equal(answerMatches(named, 'named'), true);
+  assert.equal(answerMatches(named, 'presence'), false);
+});
 
 test('a named or recommended answer never appears in the absent group, even with a different managed presence score', () => {
   assert.equal(answerMatches(a, 'absent'), true);

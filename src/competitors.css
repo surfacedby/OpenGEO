@@ -87,7 +87,6 @@
 .rival-measure { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .rival-measure .segmented-control { flex-wrap: wrap; }
 .rival-measure p { flex: 1 1 300px; color: var(--muted); font-size: 13px; }
-.rival-quote { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-md); color: var(--primary-text); background: var(--primary-50); }
 .rival-gallery { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: var(--space-4); }
 .rival-card { display: flex; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-xs); --bar: #96a2b4; }
 .rival-card.competitor-own-benchmark { --bar: var(--primary); }

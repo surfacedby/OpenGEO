@@ -545,6 +545,7 @@ export async function createApp(
       metrics,
       presentation: { ...presentation, history: withTopicChecks(presentation.history, jobs, project) },
       measurement: measure ? publicJob(measure) : null,
+      measurementBrand: measure ? brandAtCheck(store, measure.id)?.brand ?? null : null,
       comparison: recheckComparison(brandJobs),
       competitors: competitorEvidence(project, observations),
       topics: topicSummaries(store, project, jobs),

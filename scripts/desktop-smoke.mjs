@@ -29,16 +29,9 @@ try {
   });
   application.process().stderr?.on('data', bytes => { browserError = (browserError + bytes.toString()).slice(-65536); });
   const page = await application.firstWindow();
-  // Upgrade seeding opens the previous published installer. Drop this branch
-  // when the oldest supported upgrade already uses website-first setup.
-  const legacy = phase === "seed" && await page.getByRole("heading", { name: "Power your AI visibility workspace", exact: true })
-    .or(page.getByRole("heading", { name: "Add your website", exact: true })).innerText({ timeout: 30000 }) === "Power your AI visibility workspace";
   if (phase !== "verify") {
-  if (legacy) await page.getByRole("button", { name: "Continue without AI", exact: true }).click();
-  else {
-    await page.getByRole("heading", { name: "Add your website", exact: true }).waitFor({ timeout: 30000 });
-    await page.getByText("Brand name and language", { exact: true }).click();
-  }
+  await page.getByRole("heading", { name: "Add your website", exact: true }).waitFor({ timeout: 30000 });
+  await page.getByText("Brand name and language", { exact: true }).click();
   await page
     .getByRole("textbox", { name: "Website", exact: true })
     .fill("example.com");
@@ -46,10 +39,10 @@ try {
     .getByRole("textbox", { name: "Brand name", exact: true })
     .fill("Example Domain");
   await page
-    .getByRole("button", { name: legacy ? "Continue" : "Save website", exact: true })
+    .getByRole("button", { name: "Save website", exact: true })
     .click();
-  if (!legacy) await page.getByRole("button", { name: "Review website health", exact: true }).click();
-  await declineReviewUsage(page, phase === "seed" ? "OpenGEO" : "AsCited");
+  await page.getByRole("button", { name: "Review website health", exact: true }).click();
+  await declineReviewUsage(page, identity.name);
   await page.getByRole("button", { name: "Check website health", exact: true }).click();
   }
   await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();
@@ -76,7 +69,7 @@ try {
   const backup = await api("/backup");
   if (backup.format !== "opengeo-backup" || backup.projects.length !== 1 || JSON.stringify(backup).includes(token))
     throw new Error("The packaged backup is incomplete or contains session credentials");
-  await page.getByRole("button", { name: legacy ? "Settings" : "App settings", exact: true }).click();
+  await page.getByRole("button", { name: "App settings", exact: true }).click();
   await page.getByRole("tab", { name: "Data & privacy", exact: true }).click();
   await page
     .getByRole("heading", { name: "Backup and restore", exact: true })

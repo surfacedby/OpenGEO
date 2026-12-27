@@ -1,4 +1,5 @@
 import type { Finding, Job, Observation, PageSummary } from "./contracts.js";
+import { pageAvailable } from "./page-classification.js";
 import { portableJobResult, completedMeasurement, completedAnalysisResult, analysisMeasurementId, analysisBasisCheck, analysisInProgress } from "./portable-results.js";
 
 export type SourceRow = {
@@ -253,7 +254,7 @@ export function workspacePresentation(
   requested: number,
   auditPages: PageSummary[] = [],
 ): Presentation {
-  const availablePages = auditPages.filter(page => page.status >= 200 && page.status < 300);
+  const availablePages = auditPages.filter(pageAvailable);
   return {
     ...sourceCoverage(observations),
     prompts: promptCoverage(prompts, observations, requested),

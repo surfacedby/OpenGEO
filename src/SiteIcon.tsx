@@ -1,20 +1,26 @@
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import "./site-icon.css";
+
+export const StaticIcons = createContext<ReadonlyMap<string,string>>(new Map());
 
 /** The local backend enforces website scope and the saved icon lookup preference. */
 export function SiteIcon({
   projectId,
-  domain,
+  domain, label,
   size = 24,
 }: {
   projectId?: string;
-  domain: string;
+  domain?: string; label?: string;
   size?: number;
 }) {
-  return <SiteImage key={projectId + ':' + domain} projectId={projectId} domain={domain} size={size} />;
+  const assets = useContext(StaticIcons);
+  const src = domain && (projectId
+    ? `/api/projects/${encodeURIComponent(projectId)}/site-icon?domain=${encodeURIComponent(domain)}`
+    : assets.get(domain));
+  return <SiteImage key={src} src={src} label={label || domain || ''} size={size} />;
 }
 
-function SiteImage({ projectId, domain, size }: { projectId?: string; domain: string; size: number }) {
+function SiteImage({ src, label, size }: { src?: string; label: string; size: number }) {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   return (
@@ -22,11 +28,11 @@ function SiteImage({ projectId, domain, size }: { projectId?: string; domain: st
       className="site-icon"
       style={{ width: size, height: size, fontSize: Math.round(size * .49) }}
       aria-hidden="true"
-      data-initial={loaded ? undefined : domain.replace(/^www\./, '').slice(0, 1).toUpperCase()}
+      data-initial={loaded ? undefined : label.replace(/^www\./, '').slice(0, 1).toUpperCase()}
     >
-      {projectId && !failed && (
+      {src && !failed && (
         <img
-          src={`/api/projects/${encodeURIComponent(projectId)}/site-icon?domain=${encodeURIComponent(domain)}`}
+          src={src}
           alt=""
           width={size - 6}
           height={size - 6}

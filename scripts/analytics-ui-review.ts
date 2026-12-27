@@ -531,6 +531,7 @@ try {
   await page.getByRole("textbox", { name: "Question 1", exact: true }).fill(editedQuestion);
   await page.getByRole("checkbox", { name: "Include question 4", exact: true }).uncheck();
   await page.getByRole("button", { name: "Save prompts", exact: true }).click();
+  await page.getByRole("dialog", { name: "Discard 1 unchecked question?" }).getByRole("button", { name: "Discard unchecked and continue" }).click();
   await page.getByText("Prompts saved. Your next visibility check will use this list.", { exact: true }).waitFor();
   assert.deepEqual(runtime.store.project(project.id).prompts, [
     editedQuestion,

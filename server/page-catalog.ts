@@ -42,7 +42,25 @@ export class PageCatalog {
           after = rows[rows.length - 1].rowid;
         }
         db.prepare('INSERT INTO migrations VALUES(4)').run();
+      } else if (!db.prepare('SELECT version FROM migrations WHERE version=7').get() ||
+                 !db.prepare('SELECT version FROM migrations WHERE version=8').get()) {
+        // Upgrade derived labels in bounded batches. Never rewrite the saved audit
+        // or its findings, which are also evidence for historical recommendations.
+        const read = db.prepare('SELECT rowid,summary FROM page_catalog WHERE rowid>? ORDER BY rowid LIMIT 100');
+        const update = db.prepare(`UPDATE page_catalog SET page_type=@type, excluded=@exclusion, available=@available
+          WHERE rowid=@id AND (page_type!=@type OR excluded IS NOT @exclusion OR available!=@available)`);
+        let after = 0;
+        for (;;) {
+          const rows = read.all(after) as { rowid: number; summary: string }[];
+          if (!rows.length) break;
+          for (const row of rows) {
+            const page: PageSummary = JSON.parse(row.summary);
+            update.run({ id: row.rowid, type: pageType(page), exclusion: pageSearchExclusion(page), available: Number(pageAvailable(page)) });
+          }
+          after = rows[rows.length - 1].rowid;
+        }
       }
+      db.prepare('INSERT OR IGNORE INTO migrations VALUES(7),(8)').run();
     })();
   }
 

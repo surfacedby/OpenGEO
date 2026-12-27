@@ -49,6 +49,10 @@ try {
       await page.locator('.trend-foot button').click();
       await expectRows(hits);
     }
+    const marks = page.locator('.pick-rates .site-icon img,.top-sources .site-icon img');
+    assert.equal(await marks.count(),10);
+    await marks.evaluateAll(images => Promise.all(images.map(image => { image.loading='eager'; return image.decode(); })));
+    assert.equal(await marks.evaluateAll(images => new Set(images.map(image => image.src)).size), 9);
     const last = page.locator('.trend-column button').last();
     await last.hover();
     const before = await last.boundingBox();

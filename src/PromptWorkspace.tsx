@@ -6,7 +6,7 @@ import { promptKey } from '../server/prompt-origins';
 import type { PublicObservation as Observation } from '../server/public-results';
 import type { TopicSummary } from '../server/topics';
 import { api, RequestError } from './api';
-import { QuestionRows, type QuestionRow } from './QuestionRows';
+import { QuestionRows, QuestionSaveButton, type QuestionRow } from './QuestionRows';
 import { FormFeedback, useFormFeedback } from './FormFeedback';
 import { Select } from './Select';
 import { platformLabel, ProviderIcon, providerOptions } from './provider-ui';
@@ -83,6 +83,20 @@ export function PromptWorkspace({ project, jobs, connected, refresh, openConnect
     setEditing(true);
     feedback.setError('');
     setMessage('');
+  }
+  async function savePrompts() {
+    if (JSON.stringify(baseline.current) !== JSON.stringify(promptSnapshot(project)))
+      throw new Error('This list changed while you were editing. Copy your edits, cancel and reopen the updated list.');
+    let patch;
+    try { patch = promptPatch(original.current, rows, project.topics); }
+    catch (failure) {
+      const message = (failure as Error).message;
+      throw new RequestError(message, [{ path: ['prompts'], message }]);
+    }
+    await api('/projects/' + project.id, { ...patch, promptOrigins: selectedOrigins(rows), expectedPrompts: baseline.current }, 'PATCH');
+    setQuery(''); setFilter(null); setOrigin(''); setTopicSelection([]);
+    setEditing(false);
+    setMessage(patch.prompts.length ? 'Prompts saved. Your next visibility check will use this list.' : 'No prompts tracked. Add a question to run a visibility check.');
   }
   async function perform(action: () => Promise<void>) {
     if (inFlight.current) return;
@@ -177,19 +191,13 @@ export function PromptWorkspace({ project, jobs, connected, refresh, openConnect
         <button className="text-button" onClick={() => setTopicSelection([])}>Clear selection</button>
         <button className="secondary" onClick={() => editTopic(null, selectedPrompts)}><Flag size={15} />Create topic ({selectedPrompts.length})</button>
       </div>}
-      {editing ? <form onSubmit={event => { event.preventDefault(); void perform(async () => {
-        if (JSON.stringify(baseline.current) !== JSON.stringify(promptSnapshot(project)))
-          throw new Error('This list changed while you were editing. Copy your edits, cancel and reopen the updated list.');
-        let patch;
-        try { patch = promptPatch(original.current, rows, project.topics); }
-        catch (failure) {
-          const message = (failure as Error).message;
-          throw new RequestError(message, [{ path: ['prompts'], message }]);
-        }
-        await api('/projects/' + project.id, { ...patch, promptOrigins: selectedOrigins(rows), expectedPrompts: baseline.current }, 'PATCH');
-        setQuery(''); setFilter(null); setOrigin(''); setTopicSelection([]);
-        setEditing(false); setMessage('Prompts saved. Your next visibility check will use this list.');
-      }); }}><QuestionRows rows={rows} onChange={setRows} disabled={busy} feedback={feedback} /><div className="button-row"><button className="primary" disabled={busy || !dirty}><Save size={16} />Save prompts</button><button type="button" className="secondary" disabled={busy} onClick={() => { setEditing(false); feedback.setError(""); }}>Cancel</button></div></form>
+      {editing ? <div>
+        <QuestionRows rows={rows} onChange={setRows} disabled={busy} feedback={feedback} />
+        <div className="button-row">
+          <QuestionSaveButton editing rows={rows} className="primary" disabled={busy || !dirty} onSave={() => void perform(savePrompts)}><Save size={16} />Save prompts</QuestionSaveButton>
+          <button type="button" className="secondary" disabled={busy} onClick={() => { setEditing(false); feedback.setError(""); }}>Cancel</button>
+        </div>
+      </div>
       : project.prompts.length ? <>
         {observations.length > 0 && <p className="prompt-result-note">{showRecommendations ? 'Icons show which engines recommended your brand.' : countsNames ? 'Icons show who mentioned your brand.' : 'Icons show which engines named your brand or included your website.'} Citations link to your website.</p>}
         <div className="prompt-list-label">

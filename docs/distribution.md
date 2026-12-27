@@ -15,15 +15,15 @@ If your workspace looks empty, quit and check the original system account, folde
 
 ## Desktop downloads
 
-Choose the AsCited download for your computer. The two Mac files named OpenGEO on GitHub contain the same app and let older versions update.
+Choose the AsCited download for your computer. On a Mac running OpenGEO beta.14 or earlier, download the new disk image manually. AsCited beta.15 and newer can download it in the app.
 
-Download from the [official GitHub release](https://github.com/surfacedby/AsCited/releases/tag/v0.1.0-beta.15).
+Download from the [official GitHub release](https://github.com/surfacedby/AsCited/releases/tag/v0.1.0-beta.16).
 
 | Computer | File |
 | --- | --- |
-| Windows x64 | `AsCited-0.1.0-beta.15-windows-x64.exe` |
-| Mac with an Apple M-series chip | `AsCited-0.1.0-beta.15-macos-arm64.dmg` |
-| Mac with an Intel processor | `AsCited-0.1.0-beta.15-macos-x64.dmg` |
+| Windows x64 | `AsCited-0.1.0-beta.16-windows-x64.exe` |
+| Mac with an Apple M-series chip | `AsCited-0.1.0-beta.16-macos-arm64.dmg` |
+| Mac with an Intel processor | `AsCited-0.1.0-beta.16-macos-x64.dmg` |
 
 This beta has no Linux desktop download. Use [Docker](#docker) or [run from source](development.md#run-from-source) instead. Store listings are optional future distribution channels.
 
@@ -34,13 +34,13 @@ Download `SHA256SUMS.txt` and `release-manifest.json` from the same release. The
 On Windows, run this in PowerShell from your Downloads folder:
 
 ```powershell
-Get-FileHash .\AsCited-0.1.0-beta.15-windows-x64.exe -Algorithm SHA256
+Get-FileHash .\AsCited-0.1.0-beta.16-windows-x64.exe -Algorithm SHA256
 ```
 
 On a Mac, run this in Terminal, using `x64` instead of `arm64` for Intel:
 
 ```sh
-shasum -a 256 ~/Downloads/AsCited-0.1.0-beta.15-macos-arm64.dmg
+shasum -a 256 ~/Downloads/AsCited-0.1.0-beta.16-macos-arm64.dmg
 ```
 
 Compare the complete result with `SHA256SUMS.txt`. A matching hash confirms you received the published file. It is not a publisher certificate or a guarantee that software is safe.

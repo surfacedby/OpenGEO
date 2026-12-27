@@ -1,3 +1,4 @@
+import { BrandIcon } from './BrandIcon';
 import { useId, useState, useRef, useLayoutEffect } from 'react';
 import { ArrowDown, ArrowUp, ChevronRight, Info } from 'lucide-react';
 import type { PublicObservation as Answer } from '../server/public-results';
@@ -100,7 +101,7 @@ export function CheckTrend({ openCheck, rows, history, projectId, measurementId,
     </div>
     <div className="trend-tools">
       <span><i />{label}</span>
-      {compare && trend && <span><i className="secondary-key" />{secondName}</span>}
+      {compare && trend && <span><i className="secondary-key" />{peer && <BrandIcon name={peer} size={18}/>}{secondName}</span>}
       {trend && <button className="secondary" aria-pressed={compare} onClick={() => setCompare(!compare)}>{compare ? 'Hide comparison' : peer ? 'Compare with ' + peer : second === 'citationRate' ? 'Compare with citations' : 'Compare with brand presence'}</button>}
       {points.length > 8 || end >= 8 ? <select aria-label="Check history length" value={limit === 32 && end < 16 ? 16 : limit} onChange={e => setLimit(Number(e.target.value))}>
         {[8,16,32].filter(n => n === 8 || end >= n/2).map(n => <option key={n} value={n}>Last {Math.min(n, end+1)} checks</option>)}

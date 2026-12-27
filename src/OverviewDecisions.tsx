@@ -1,3 +1,4 @@
+import { BrandIcon, BrandNames } from './BrandIcon';
 import { ArrowRight, ChevronRight, MessagesSquare } from 'lucide-react';
 import type { PublicObservation as Answer } from '../server/public-results';
 import { answerGroups, answerMatches } from './answer-groups';
@@ -31,7 +32,7 @@ export function OverviewDecisions({ observations, brand, evidence, visit }: Prop
       <header><h2>Recommended brands</h2><button className="text-button" onClick={() => visit('Competitors')}>Compare <ArrowRight size={14}/></button></header>
       <p>Share of {plural(total)} that picked each brand.</p>
       {[{ name: brand, ids: own, ownBrand: true }, ...peers.slice(0,4).map(peer => ({...peer, ownBrand: false}))].sort((a,b) => b.ids.length - a.ids.length).map(({name, ids, ownBrand}, index) => {
-        const row = <><small>{ranks.indexOf(ids.length)+1}</small><strong>{name}{ownBrand && <small> · You</small>}</strong><span className="coverage-track"><span style={{width: ids.length * 100 / total + '%'}}/></span>
+        const row = <><small>{ranks.indexOf(ids.length)+1}</small><strong className="brand-token"><BrandIcon name={name} own={ownBrand} size={23}/><span>{name}{ownBrand && <small> · You</small>}</span></strong><span className="coverage-track"><span style={{width: ids.length * 100 / total + '%'}}/></span>
           <span title={plural(ids.length)}>{Math.round(ids.length * 100 / total)}%</span>{!!ids.length && <ChevronRight size={15}/>}</>;
         return ids.length ? <button data-peer={!ownBrand} key={name} title={name + " · " + plural(ids.length)} onClick={() => evidence(ids, 'Recommended · ' + name)}>{row}</button>
           : <div key={index}>{row}</div>;
@@ -43,7 +44,7 @@ export function OverviewDecisions({ observations, brand, evidence, visit }: Prop
       {gaps.slice(0,4).map(({prompt, ids, choices}) =>
         <button key={prompt} onClick={() => evidence(ids, prompt)}>
           <MessagesSquare size={17}/><span><strong>{prompt}</strong>
-            {choices.length > 0 && <small>Recommended {choices.slice(0,2).map(choice => choice.name).join(', ')}{choices.length > 2 ? ' and ' + (choices.length-2) + ' more' : ''}</small>}
+            {choices.length > 0 && <small>Recommended <BrandNames names={choices.slice(0,2).map(choice => choice.name)}/>{choices.length > 2 ? ' and ' + (choices.length-2) + ' more' : ''}</small>}
           </span><span>{plural(ids.length)}</span><ChevronRight size={15}/>
         </button>)}
       {gaps.length > 4 && <button className="text-button" onClick={() => evidence(gaps.flatMap(row => row.ids), 'Prompts with no brand mentions')}>Read answers for all {gaps.length} prompts <ArrowRight size={15}/></button>}
