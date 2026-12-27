@@ -25,11 +25,11 @@ files = list(build.glob('*' + suffix))
 assert len(files) == 1
 shutil.copyfile(files[0], candidate)
 # Pin the last published installers so upgrade checks exercise the exact builds users received.
-previous_version = '0.1.0-beta.15'
+previous_version = '0.1.0-beta.16'
 old_hash = {
-    'windows-x64': 'e000c17a436e516a4192775c975c8c687ec6acbb16822e38167a728ab3bd6e73',
-    'macos-arm64': 'acde9c249276d9be02bdd2b184b99e4a031fc660f72eb778eca32dcba95ab70d',
-    'macos-x64': '7539531b1ff9c17c556bc6235d3e5da2b084603e287831c88b2b8c7e0d3d02fd',
+    'windows-x64': 'ff89ec6c42cef5d5ccb58f07d292a03eb9fa0799855601d5ec3ffa419ae0e704',
+    'macos-arm64': '569019df277d7e64f41b35c587e19ba56dc530c35ddcd3a2698de57d95ce2513',
+    'macos-x64': '65c6bcf2d0bf975cd08548097ca89996fa63550b13346db843a243d4b430bb4f',
 }[target]
 previous = out / ('previous' + suffix)
 download_public(f'https://github.com/surfacedby/AsCited/releases/download/v{previous_version}/AsCited-{previous_version}-{target}{suffix}', previous, old_hash)

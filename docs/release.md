@@ -8,7 +8,7 @@ Public v1 requires the complete workflow, working desktop/Docker distributions, 
 
 ## Upgrade identity
 
-The beta.16 installer test starts with the published AsCited beta.15 hashes. Keep the repository redirect intact. Never create another repository at the previous URL. The Mac update feed for beta.15 also lists byte-identical disk images under the filenames expected by beta.14. Later releases use AsCited filenames only. Users skipping the transition can still install the latest disk image manually.
+The beta.17 installer test starts with the published AsCited beta.16 hashes. Keep the repository redirect intact. Never create another repository at the previous URL. The Mac update feed for beta.15 also lists byte-identical disk images under the filenames expected by beta.14. Later releases use AsCited filenames only. Users skipping the transition can still install the latest disk image manually.
 
 ## GitHub beta scope
 
